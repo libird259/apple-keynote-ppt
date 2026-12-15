@@ -147,20 +147,38 @@ def shoot(scene, out, parts):
     cam.dof.use_dof = True
     cam.dof.aperture_blades = 9
     cam.dof.aperture_fstop = 1.45
-    # The camera arcs up from a grazing detail to a wide product portrait.
-    for frame in ([0, 42, 89] if args.mode == "proof" else range(args.start, args.end+1)):
-        t = frame/89
-        p = t*t*t*(10+t*(-15+6*t))
+    # Animate real camera transforms on either side of the shutter interval.
+    # Cycles samples moving geometry at subframes. Never blend rendered PNGs.
+    scene.render.fps = 60
+    scene.render.use_motion_blur = True
+    scene.render.motion_blur_shutter = .52
+    scene.frame_end = 239
+    for frame in range(-1, 241):
+        t = max(0., min(frame / 239., 1.))
+        # Almost constant optical travel with gentle starts and stops. A
+        # logarithmic dolly avoids rushing through the closest grille details.
+        p = .5 - .5 * math.cos(math.pi * t)
         angle = -.85 + p*1.015
-        length = 3.45 + p*6.25
-        height = .88 + 3.37*p
+        length = 1.15 + 2.30 * (8.55/2.30)**p
+        distance_progress = (length-3.45) / 6.25
+        height = .88 + 3.37 * (.72*distance_progress + .28*p)
         target = (0, 0, .24*(1-p))
         point(camera, (length*math.sin(angle), -length*math.cos(angle), height), target)
         cam.shift_x = -.04 - .146*p
         cam.dof.focus_distance = (camera.location-Vector(target)).length - 1.19*(1-p)
         cam.dof.aperture_fstop = 1.25+2*p
-        point(sweep, (4.6*math.sin(1.9*t-0.78), -4.6*math.cos(1.9*t-0.78), 2.05))
-        sweep.data.energy = 52+192*math.sin(math.pi*t*.86)
+        # Finish the highlight with the body so the end plate cuts cleanly.
+        phase = .38*t + .62*p
+        point(sweep, (4.6*math.sin(1.9*phase-.78), -4.6*math.cos(1.9*phase-.78), 2.05))
+        sweep.data.energy = 52+192*math.sin(math.pi*phase*.86)
+        for obj in (camera, sweep):
+            for prop in ("location", "rotation_euler"):
+                obj.keyframe_insert(data_path=prop, frame=frame)
+        for obj, prop in [(cam, "shift_x"), (cam.dof, "focus_distance"),
+                          (cam.dof, "aperture_fstop"), (sweep.data, "energy")]:
+            obj.keyframe_insert(data_path=prop, frame=frame)
+    for frame in ([0, 118, 239] if args.mode == "proof" else range(args.start, args.end+1)):
+        scene.frame_set(frame)
         render(f"arc_{frame:03d}")
 
 
@@ -169,7 +187,7 @@ if __name__ == "__main__":
     ap.add_argument("--mode", choices=["proof", "plates", "arc"], default="proof")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--start", type=int, default=0)
-    ap.add_argument("--end", type=int, default=89)
+    ap.add_argument("--end", type=int, default=239)
     ap.add_argument("--width", type=int, default=960)
     ap.add_argument("--samples", type=int, default=10)
     args = ap.parse_args(sys.argv[sys.argv.index("--")+1:])

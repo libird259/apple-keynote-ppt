@@ -10,11 +10,11 @@ description: >-
   Do not force Apple styling onto plain corporate or standard template decks unless requested.
 license: MIT
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote PPT (`apple-keynote-ppt` v2.2.0 — Motion Continuity)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.3.0 — Motion Continuity)
 
 Build **editable, presentation-ready `.pptx` decks** where visual subjects continuously move, split, merge, zoom, and hand off focus across scenes—backed by `ArtDirection`, 36 named spatial relay transitions, auto-advancing Bridge Slides, OOXML motion timelines, optional Blender 3D & PowerPoint COM rendering, and 3-tier automated QA.
 
@@ -31,6 +31,8 @@ Build **editable, presentation-ready `.pptx` decks** where visual subjects conti
 
 ## Choose the playback path
 
+- Use the [launch scenes](./scripts/launch_scenes.py) as examples of physically anchored Morph. Keep a dial value attached to its display, preserve the same sample bars as a waveform moves, and keep captions outside a rotating object’s entire path. Replace example hardware, labels and readings with user content before delivery.
+- For the seven-slide Graphite recording, compare the movie and PowerPoint export at the frame level. Follow [mastering instructions](./references/graphite.md) if the Office timebase causes repeated frames.
 - Start with [Graphite](./references/graphite.md) for premium hardware, a moving studio reflection, registered part reveals or a supplied product photograph. Use [build_graphite.py](./examples/motion_showcase/build_graphite.py) as a working example. Default to the native-only edition for manual talks. Use the film edition when embedded video and automatic advance are appropriate. Use the reduced version for motion sensitivity.
 - Use the user's PNG or JPEG through `deck.transition(artwork=path, effect="infinite_push_in")` or `deck.sequence()`. IDs 13–18, 20 and 34–36 support intact image media with editable crops. Keep one focal point legible as the next one enters. Inspect midpoints and the final resting pose in a rendered video.
 

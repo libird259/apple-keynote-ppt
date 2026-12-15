@@ -1,4 +1,4 @@
-"""36-Transition Standalone Gallery & Category Contact Sheet Builder (`apple-keynote-ppt` v2.2.0)."""
+"""36-Transition Standalone Gallery & Category Contact Sheet Builder (`apple-keynote-ppt` v2.3.0)."""
 from __future__ import annotations
 
 import argparse
@@ -83,7 +83,7 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
     previews_dir.mkdir(parents=True, exist_ok=True)
 
     manifest_items: list[dict[str, object]] = []
-    master = DeckBuilder("Apple Keynote PPT v2.2.0 — 36-Transition Gallery", theme="keynote_dark", motion_intensity=MotionIntensity.SHOWCASE, cache_dir=out_dir / ".cache")
+    master = DeckBuilder("Apple Keynote PPT v2.3.0 — 36-Transition Gallery", theme="keynote_dark", motion_intensity=MotionIntensity.SHOWCASE, cache_dir=out_dir / ".cache")
     com_ok = use_com and is_powerpoint_available()
 
     master_slide_spans: list[tuple[str, str, int, int]] = []
@@ -94,8 +94,6 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
         d.transition(
             effect=tid,
             actor=f"g{spec.number:02d}",
-            title_a=f"{spec.number:02d}. {spec.display_name} — Before",
-            title_b=f"{spec.number:02d}. {spec.display_name} — After",
         )
         pptx_path = standalone_dir / f"{spec.number:02d}_{tid}.pptx"
         d.save(pptx_path)
@@ -105,8 +103,6 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
         master.transition(
             effect=tid,
             actor=f"m{spec.number:02d}",
-            title_a=f"{spec.number:02d}. {spec.display_name} (Start)",
-            title_b=f"{spec.number:02d}. {spec.display_name} (After)",
         )
         end_idx = len(master.prs.slides)
         master_slide_spans.append((spec.category, f"{spec.number:02d} {spec.display_name}", start_idx, end_idx))
@@ -137,9 +133,11 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
             png_width=960,
             png_height=540,
             export_mp4_path=out_dir / "renders" / "transition_gallery_36.mp4",
-            default_slide_duration=1.6,
-            mp4_resolution=720,
-            mp4_fps=30,
+            default_slide_duration=1.1,
+            mp4_resolution=1080,
+            mp4_fps=60,
+            mp4_quality=96,
+            video_timeout_sec=540,
             use_timings=True,
         )
         cat_pairs: dict[str, list[tuple[str, list[Path]]]] = {c[0]: [] for c in CATEGORIES}

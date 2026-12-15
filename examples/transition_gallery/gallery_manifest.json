@@ -13,16 +13,16 @@
       "morph": 37,
       "hard_cut": 35
     },
-    "6_morph_subject_matches": 174,
-    "visible_subject_matches": 158,
+    "6_morph_subject_matches": 349,
+    "visible_subject_matches": 333,
     "7_total_animation_duration_ms": 38870,
     "8_static_reading_time_sec": 119.53,
     "9_bridge_slide_count": 1,
-    "10_total_subject_travel_in": 314.94,
+    "10_total_subject_travel_in": 635.73,
     "11_unexpected_hard_cut_count": 35,
     "12_trajectory_collision_count": 0,
-    "13_meaningless_bg_match_count": 66,
-    "distinct_choreography_variants": 11,
+    "13_meaningless_bg_match_count": 46,
+    "distinct_choreography_variants": 9,
     "physical_slides": 73,
     "content_slides": 72
   },
@@ -43,10 +43,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Hero centered large; feature cards occluded underneath hero.",
-      "end_state": "Hero docked left; feature cards fanned out right with staggered copy.",
-      "naming_strategy": "!!{actor}, !!{actor}_feat_1..3",
-      "z_order_rule": "Hero sits above occluded seeds on Slide A.",
+      "start_state": "One centered product.",
+      "end_state": "Three components slide out beside the product.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "The assembled body hides the smaller parts.",
       "use_cases": [
         "Product intro -> feature breakdown",
         "Hardware overview -> key specs"
@@ -69,10 +69,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Compact feature card among siblings on Slide A.",
-      "end_state": "Selected card expands into full detail panel while siblings glide off-canvas.",
-      "naming_strategy": "!!{actor}_focus, !!{actor}_sib_1..2",
-      "z_order_rule": "Focus card elevated above receding siblings.",
+      "start_state": "Three component photos.",
+      "end_state": "The copper heat sink expands into a macro view.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Adjacent modules move beyond the frame.",
       "use_cases": [
         "Drill-down into one capability",
         "Module deep dive"
@@ -95,10 +95,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Enlarged detail panel dominating Slide A.",
-      "end_state": "Detail shrinks cleanly into its overview grid slot while surrounding modules enter.",
-      "naming_strategy": "!!{actor}_focus, !!{actor}_ov_1..3",
-      "z_order_rule": "Overview siblings staged off-canvas or occluded behind focus.",
+      "start_state": "A single impeller fills the frame.",
+      "end_state": "The impeller returns to a row of three parts.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Siblings start outside the frame.",
       "use_cases": [
         "Return from deep dive to system map"
       ],
@@ -120,10 +120,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 950,
-      "start_state": "Source visual silhouette at left/center.",
-      "end_state": "Target visual shares matching silhouette/centroid & takes over color/role.",
-      "naming_strategy": "!!{actor}_morph_bridge",
-      "z_order_rule": "Single persistent geometric carrier matched 1-to-1.",
+      "start_state": "The display sits beside a wake prompt.",
+      "end_state": "The enlarged dial moves left to reveal its function.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "The dial remains in front of the light.",
       "use_cases": [
         "Metaphor handoff",
         "Icon-to-hardware relay"
@@ -146,10 +146,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1000,
-      "start_state": "Centered hero object dominating Slide A.",
-      "end_state": "Object shrinks into headline badge slot while giant display type steals focus.",
-      "naming_strategy": "!!{actor}_badge",
-      "z_order_rule": "Badge sits cleanly beside giant headline.",
+      "start_state": "A small reading sits on the display.",
+      "end_state": "The value takes over the frame.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "The number sits above the product.",
       "use_cases": [
         "Visual hook -> bold thesis statement"
       ],
@@ -157,7 +157,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/05_object_to_typography.pptx",
       "tier1_passed": true,
-      "continuity_matches": 1,
+      "continuity_matches": 3,
       "master_slides": [
         9,
         10
@@ -171,10 +171,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Giant headline centered; hero object occluded underneath a clean backing pill.",
-      "end_state": "Headline shrinks into compact eyebrow pill while hero object emerges forward.",
-      "naming_strategy": "!!{actor}_anchor, !!{actor}_subject",
-      "z_order_rule": "Subject ordered behind anchor pill on Slide A, forward on Slide B.",
+      "start_state": "A large sound level reading.",
+      "end_state": "The value returns to the physical display.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "The number sits above the product.",
       "use_cases": [
         "Thesis statement -> product reveal"
       ],
@@ -182,7 +182,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/06_typography_to_object.pptx",
       "tier1_passed": true,
-      "continuity_matches": 2,
+      "continuity_matches": 3,
       "master_slides": [
         11,
         12
@@ -196,10 +196,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1150,
-      "start_state": "Core hero covers N occluded child modules strictly inside opaque bounds.",
-      "end_state": "Core centers; child modules radiate symmetrically without crossing paths.",
-      "naming_strategy": "!!{actor}_core, !!{actor}_part_1..N",
-      "z_order_rule": "part_1..N created BEFORE core on Slide A (z_seed < z_core).",
+      "start_state": "A single product.",
+      "end_state": "Four components radiate around its center.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "The product covers all seeds.",
       "use_cases": [
         "Hardware teardown",
         "Subsystem architecture"
@@ -222,10 +222,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "Peripheral modules arranged around canvas edges.",
-      "end_state": "Modules converge inward behind emerging unified product core.",
-      "naming_strategy": "!!{actor}_core, !!{actor}_part_1..N",
-      "z_order_rule": "Converging parts tuck behind core on Slide B.",
+      "start_state": "Four alternating parts.",
+      "end_state": "All four disappear behind a growing product.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "The body stays in front.",
       "use_cases": [
         "Architecture synthesis -> unified product"
       ],
@@ -273,10 +273,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Cards stacked tightly with subtle angular/pixel offset.",
-      "end_state": "Cards deal out sequentially side-by-side in monotonic order.",
-      "naming_strategy": "!!{actor}_card_1..N",
-      "z_order_rule": "Top card sits highest on Slide A, fanned left-to-right on Slide B.",
+      "start_state": "Four stacked details.",
+      "end_state": "A stepped row of macro crops.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Dial on top.",
       "use_cases": [
         "Multi-feature card deck",
         "Workflow steps"
@@ -285,7 +285,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/10_stack_peel.pptx",
       "tier1_passed": true,
-      "continuity_matches": 4,
+      "continuity_matches": 6,
       "master_slides": [
         19,
         20
@@ -299,10 +299,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1000,
-      "start_state": "Fanned cards distributed across canvas.",
-      "end_state": "Cards collapse cleanly back into one unified hero stack/anchor.",
-      "naming_strategy": "!!{actor}_card_1..N",
-      "z_order_rule": "Converging stack yields focus to top card.",
+      "start_state": "Four staggered images.",
+      "end_state": "Images slide into a stack.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Dial on top.",
       "use_cases": [
         "Consolidating options -> chosen path"
       ],
@@ -310,7 +310,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/11_stack_collapse.pptx",
       "tier1_passed": true,
-      "continuity_matches": 4,
+      "continuity_matches": 6,
       "master_slides": [
         21,
         22
@@ -324,10 +324,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1150,
-      "start_state": "4+2 distributed feature tiles and off-canvas strip.",
-      "end_state": "Asymmetric zero-waste Apple Bento panorama + verification strip.",
-      "naming_strategy": "!!bento_a, !!bento_b, !!bento_c, !!bento_d, !!bento_e, !!bento_strip",
-      "z_order_rule": "All Bento tiles non-crossing monotonic assignment.",
+      "start_state": "A two by two photo grid.",
+      "end_state": "A wide grille and tall product frame above two details.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Keep each plate above its backing.",
       "use_cases": [
         "Executive feature summary",
         "At-a-glance recap"
@@ -563,7 +563,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/21_device_to_fullscreen.pptx",
       "tier1_passed": true,
-      "continuity_matches": 35,
+      "continuity_matches": 55,
       "master_slides": [
         41,
         42
@@ -588,7 +588,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/22_fullscreen_to_device.pptx",
       "tier1_passed": true,
-      "continuity_matches": 35,
+      "continuity_matches": 55,
       "master_slides": [
         43,
         44
@@ -602,10 +602,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "Active UI window on Desktop (`!!hand_ui`) with Phone staged off-canvas right.",
-      "end_state": "Desktop recedes left while identical `!!hand_ui` transfers cleanly onto Phone screen.",
-      "naming_strategy": "!!{actor}_ui, !!{actor}_desk::frame, !!{actor}_phone::frame",
-      "z_order_rule": "Shared UI card sits above target bezel.",
+      "start_state": "Speed control on a phone.",
+      "end_state": "The same control docks on the dial.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "Value above glass.",
       "use_cases": [
         "Ecosystem continuity Desktop -> Tablet -> Phone"
       ],
@@ -613,7 +613,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/23_cross_device_handoff.pptx",
       "tier1_passed": true,
-      "continuity_matches": 3,
+      "continuity_matches": 2,
       "master_slides": [
         45,
         46
@@ -627,10 +627,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Full UI dashboard containing widget `!!{actor}_widget`.",
-      "end_state": "Dashboard recedes & dims left while widget extracts and scales up right.",
-      "naming_strategy": "!!{actor}_host, !!{actor}_widget",
-      "z_order_rule": "Extracted widget z-order > host UI.",
+      "start_state": "A compact sound waveform.",
+      "end_state": "The waveform expands beside the product.",
+      "naming_strategy": "!!{actor}::wave0..50",
+      "z_order_rule": "51 editable samples slide together.",
       "use_cases": [
         "Explaining one interactive control"
       ],
@@ -638,7 +638,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/24_ui_element_extraction.pptx",
       "tier1_passed": true,
-      "continuity_matches": 2,
+      "continuity_matches": 54,
       "master_slides": [
         47,
         48
@@ -652,10 +652,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Enlarged spotlight widget on Slide A.",
-      "end_state": "Widget shrinks cleanly back into its exact host UI slot as dashboard restores.",
-      "naming_strategy": "!!{actor}_host, !!{actor}_widget",
-      "z_order_rule": "Widget stays above host slot.",
+      "start_state": "An expanded sound waveform.",
+      "end_state": "The samples return to the console.",
+      "naming_strategy": "!!{actor}::wave0..50",
+      "z_order_rule": "51 editable samples slide together.",
       "use_cases": [
         "Returning control back to full dashboard"
       ],
@@ -663,7 +663,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/25_ui_element_reintegration.pptx",
       "tier1_passed": true,
-      "continuity_matches": 2,
+      "continuity_matches": 54,
       "master_slides": [
         49,
         50
@@ -677,10 +677,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1150,
-      "start_state": "Small concentric ring `!!wake_ring` centered over device action button.",
-      "end_state": "Ring blooms 7x into soft ambient stage halo while active UI peels out.",
-      "naming_strategy": "!!wake_ring, !!{actor}_ui",
-      "z_order_rule": "Halo expands smoothly behind foreground UI.",
+      "start_state": "Compact rings behind the display.",
+      "end_state": "Four rings radiate from the growing device.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "Device in front.",
       "use_cases": [
         "Tap/wake interaction -> active console"
       ],
@@ -688,7 +688,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/26_wake_ripple.pptx",
       "tier1_passed": true,
-      "continuity_matches": 2,
+      "continuity_matches": 5,
       "master_slides": [
         51,
         52
@@ -702,10 +702,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Giant metric pill (`!!{actor}_metric`) centered on Slide A.",
-      "end_state": "Metric pill docks as highlighted bar/label on full comparison chart.",
-      "naming_strategy": "!!{actor}_metric, !!{actor}_bar_hi",
-      "z_order_rule": "Chart context bars staged off-canvas or fade-in.",
+      "start_state": "A centered reading.",
+      "end_state": "Seven sample bars expand beside the value.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "Final bar carries the accent.",
       "use_cases": [
         "Headline claim -> empirical chart proof"
       ],
@@ -713,7 +713,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/27_number_to_chart.pptx",
       "tier1_passed": true,
-      "continuity_matches": 1,
+      "continuity_matches": 9,
       "master_slides": [
         53,
         54
@@ -727,10 +727,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Full bar chart with highlighted winning bar (`!!{actor}_metric`).",
-      "end_state": "Winning bar expands into centered monumental KPI readout.",
-      "naming_strategy": "!!{actor}_metric",
-      "z_order_rule": "Secondary bars recede off-canvas.",
+      "start_state": "Seven speed samples.",
+      "end_state": "The last value grows to fill the slide.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "Bars shrink to ticks.",
       "use_cases": [
         "Chart exploration -> singular takeaway KPI"
       ],
@@ -738,7 +738,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/28_chart_to_metric.pptx",
       "tier1_passed": true,
-      "continuity_matches": 1,
+      "continuity_matches": 9,
       "master_slides": [
         55,
         56
@@ -752,10 +752,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1150,
-      "start_state": "5 horizontal state pills + occluded `!!loop_core` behind middle pill.",
-      "end_state": "Pills map clockwise (non-crossing!) around expanded central loop core.",
-      "naming_strategy": "!!pill1..5, !!loop_core",
-      "z_order_rule": "Clockwise monotonic assignment prevents center crossing.",
+      "start_state": "Parts listed to the left.",
+      "end_state": "Four parts surround the product.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Keep the body inside the orbit.",
       "use_cases": [
         "Sequential pipeline -> non-blocking event loop"
       ],
@@ -763,7 +763,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/29_list_to_orbit.pptx",
       "tier1_passed": true,
-      "continuity_matches": 6,
+      "continuity_matches": 5,
       "master_slides": [
         57,
         58
@@ -777,10 +777,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Uniform 2x2 or 3x2 feature grid.",
-      "end_state": "Modules reposition into layered system architecture while connectors animate in.",
-      "naming_strategy": "!!{actor}_mod_1..4",
-      "z_order_rule": "Connectors appear last in Stage 4.",
+      "start_state": "Four parts in a grid.",
+      "end_state": "A labelled exploded stack.",
+      "naming_strategy": "!!{actor}::part0..3",
+      "z_order_rule": "Callouts flank each layer.",
       "use_cases": [
         "Feature list -> connected system architecture"
       ],
@@ -802,10 +802,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Horizontal milestone track with highlighted node `!!{actor}_node`.",
-      "end_state": "Highlighted milestone expands into full feature spotlight card.",
-      "naming_strategy": "!!{actor}_node",
-      "z_order_rule": "Track recedes cleanly off-canvas left.",
+      "start_state": "Four milestones.",
+      "end_state": "The heat sink moves out of the timeline.",
+      "naming_strategy": "!!{actor}::part0..3",
+      "z_order_rule": "The track drops below the detail.",
       "use_cases": [
         "Roadmap -> deep dive on key milestone"
       ],
@@ -813,7 +813,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/31_timeline_to_feature.pptx",
       "tier1_passed": true,
-      "continuity_matches": 1,
+      "continuity_matches": 13,
       "master_slides": [
         61,
         62
@@ -827,10 +827,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "Four architecture blocks next to the product.",
-      "end_state": "Blocks converge inward behind the emerging physical product hero.",
-      "naming_strategy": "!!{actor}_mod_1..4, !!{actor}::part",
-      "z_order_rule": "Modules sit behind emerging product on Slide B.",
+      "start_state": "Four labelled components beside the body.",
+      "end_state": "The product moves to center as components recede.",
+      "naming_strategy": "!!{actor}, !!{actor}::part0..3",
+      "z_order_rule": "Product in front.",
       "use_cases": [
         "System theory -> physical product realization"
       ],
@@ -838,7 +838,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/32_architecture_to_product.pptx",
       "tier1_passed": true,
-      "continuity_matches": 10,
+      "continuity_matches": 5,
       "master_slides": [
         63,
         64

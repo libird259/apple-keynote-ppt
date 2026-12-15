@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v2.2.0."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v2.3.0."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

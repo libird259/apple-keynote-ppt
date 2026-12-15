@@ -2,6 +2,13 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [2.3.0] - 2026-12-15
+
+- Rebuild 24 launch presets around real cropped product parts, an editable 51-sample waveform, device controls, and charts. Keep the original 36 effect IDs.
+- Give the camera reveals more screen space. Keep the title clear of the 3D orbit and use a moving grille close-up for the bridge wipe.
+- Render a four-second Blender dolly at 60 fps with a moving shutter and gradual optical travel. Add a verified 60 fps mastering path for Graphite.
+- Refresh the PowerPoint gallery, three playback variants, selected clips and a synchronized comparison with v2.2.
+
 ## [2.2.0] - 2026-12-15
 
 - Add the Graphite product study with six registered plates, a 90-frame Blender camera move and separate live and reduced-motion editions.

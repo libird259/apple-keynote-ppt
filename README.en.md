@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v2.2.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.3.0)
 
 [简体中文](./README.md) | English
 
@@ -9,13 +9,21 @@
 
 Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
 
-## Graphite · 17-second PowerPoint export
+## 36 transitions · Selected moves
 
-[![AeroCore graphite edition](./docs/previews/graphite.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.mp4)
+[![Watch the 1080p highlights](./docs/previews/launch.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/highlights.mp4)
 
-[1080p video](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.mp4) · [7-slide film edition](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.pptx) · [6-slide live edition](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite_native.pptx) · [Reduced motion](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite_reduced.pptx) · [Comparison](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/before_after.mp4) · [36 examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/transition_gallery_36.zip)
+[20-second cut](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/highlights.mp4) · [11 comparisons](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/before_after.mp4) · [60 fps Blender original](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/arc60.mp4) · [Full gallery](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/transition_gallery_36.zip)
 
-Six editable parts move across the first five slides. Slide 6 embeds a three-second Blender macro shot and advances automatically to a matching end frame. The live edition uses native Morph without a movie. A separate reduced-motion deck uses short dissolves.
+24 presets use new component studies, editable waveforms, dials and charts. Open the video for full frame rate.
+
+## Graphite · 60 fps master
+
+[![AeroCore graphite edition](./docs/previews/graphite.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/graphite.mp4)
+
+[1080p video](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/graphite.mp4) · [7-slide film edition](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/graphite.pptx) · [6-slide live edition](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/graphite_native.pptx) · [Reduced motion](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/graphite_reduced.pptx) · [Comparison](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/before_after.mp4) · [36 examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/transition_gallery_36.zip)
+
+The master conforms PowerPoint animation to 60 fps and restores all 240 original Blender frames. Six editable parts move across the first five slides. Slide 6 embeds a four-second 60 fps Blender macro shot and advances automatically to a matching end frame. The live edition uses native Morph without a movie. A separate reduced-motion deck uses short dissolves.
 
 [Use your own pictures](./references/graphite.md) with ten native picture transitions. Each crop can be readjusted in PowerPoint.
 
@@ -32,7 +40,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v2.2.0
+## Key Capabilities in v2.3.0
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -149,7 +157,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v2.2.0.zip` from [Release v2.2.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.2.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v2.3.0.zip` from [Release v2.3.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.3.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

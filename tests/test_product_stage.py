@@ -88,10 +88,10 @@ def test_product_modes_are_portable(tmp_path, movie, reduced, count):
         if count == 7:
             assert len(clips) == 1 and z.read(clips[0]) == (GRAPHITE/"arc.mp4").read_bytes()
             xml = d.slides[5]._element
-            assert xml.find(qn("p:transition")).get("advTm") == "3000"
+            assert xml.find(qn("p:transition")).get("advTm") == "4000"
             assert xml.find(".//"+qn("p:cMediaNode")+"/.//"+qn("p:cond")).get("delay") == "0"
-            estimate = _estimate_slide_durations_sec(d, 17.127)
-            assert estimate[5] == 3
-            assert sum(estimate) == pytest.approx(17.127)
+            estimate = _estimate_slide_durations_sec(d, 18.633)
+            assert estimate[5] == 4
+            assert sum(estimate) == pytest.approx(18.633)
         else:
             assert not clips

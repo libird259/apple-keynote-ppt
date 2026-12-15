@@ -16,11 +16,22 @@ Append `--export` on Windows with PowerPoint to render slides and MP4. Outputs a
 
 | File | Playback |
 |---|---|
-| graphite.pptx | 7 slides. Five editable poses, a three-second embedded camera shot, a closing title aligned to its final frame. Slide 6 advances automatically. |
+| graphite.pptx | 7 slides. Five editable poses, a four-second 60 fps embedded camera shot, a closing title aligned to its final frame. Slide 6 advances automatically. |
 | graphite_native.pptx | 6 slides. Editable pictures and text, native Morph and fades. No movie or automatic slide. Recommended for live speaking. |
 | graphite_reduced.pptx | 6 slides. Short dissolves, no movie, zoom, or text builds. |
 
-The 1080p Windows PowerPoint export of the seven-slide edition decoded to 519 frames. QA found no video warnings. The static structure review flags overlaps among transparent layers and the parts that enter from outside the frame. All three variants keep the review status. Only the first four transitions are continuous part handoffs. The edit into the macro film and the closing hold have distinct roles.
+PowerPoint may skip or repeat movie frames when exporting. Check the embedded clip separately from the slide recording. The static structure review flags overlaps among transparent layers and the parts that enter from outside the frame. All three variants keep the review status. Only the first four transitions are continuous part handoffs. The edit into the macro film and the closing hold have distinct roles.
+
+## Restore the original shot in a viewing copy
+
+Run these commands with FFmpeg and FFprobe on PATH. The optional second step expects this exact seven-slide, silent Graphite example. It checks the shot location against the source, keeps the native slide frames, and replaces the embedded movie interval with all 240 source frames. A 62.5 fps export plays slightly longer at 60 fps. The PPTX keeps its original timing.
+
+```bash
+python examples/motion_showcase/build_graphite.py --export
+python examples/motion_showcase/master_graphite.py build/graphite/graphite.mp4 build/graphite/master.mp4
+```
+
+The release calls this viewing copy `graphite.mp4`. The original shot is `arc60.mp4`. Check playback on the presentation computer. Its hardware decoder and PowerPoint version can affect timing.
 
 ## Use a product photo
 
@@ -47,11 +58,11 @@ Call `product_pose(deck, slide, pose, actor="unit", plates=directory)` from `scr
 
 ## Rebuild the demonstration assets
 
-These are the settings used with Blender 4.5, Cycles and OptiX. Frames are numbered 000 through 089. Copy the six plates into `assets/graphite`, the first and last frames as `lead.png` and `land.png`, and the encoded video as `arc.mp4`. Keep all three movie assets from the same render.
+These are the settings used with Blender 4.5, Cycles and OptiX. Frames are numbered 000 through 239. Copy the six plates and plate_whole.png into `assets/graphite`, the first and last frames as `lead.png` and `land.png`, and the encoded video as `arc.mp4`. Keep all three movie assets from the same render.
 
 ```bash
 python examples/motion_showcase/build_aerocore_3d.py --prepare-textures --out-dir build/studio
 blender -b --factory-startup --python-exit-code 1 -P examples/motion_showcase/studio.py -- --mode plates --out build/studio --width 1920 --samples 56
-blender -b --factory-startup --python-exit-code 1 -P examples/motion_showcase/studio.py -- --mode arc --out build/studio --width 1920 --samples 18
-ffmpeg -framerate 30 -i build/studio/arc_%03d.png -frames:v 90 -vf "scale=out_color_matrix=bt709,format=yuv420p" -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:v libx264 -preset fast -crf 14 -movflags +faststart build/studio/arc.mp4
+blender -b --factory-startup --python-exit-code 1 -P examples/motion_showcase/studio.py -- --mode arc --out build/studio --width 1920 --samples 24
+ffmpeg -framerate 60 -i build/studio/arc_%03d.png -frames:v 240 -vf "scale=out_color_matrix=bt709,format=yuv420p" -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:v libx264 -preset fast -crf 15 -movflags +faststart build/studio/arc.mp4
 ```

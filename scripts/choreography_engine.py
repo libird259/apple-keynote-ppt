@@ -1,17 +1,16 @@
-"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v2.2.0)."""
+"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v2.3.0)."""
 from __future__ import annotations
 
 import json
-import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from pptx.enum.shapes import MSO_SHAPE
 from pptx.util import Inches
 
 from .actor_registry import ActorRecord, ActorRelation, HandoffLink
 from .exceptions import InvalidParameterError
+from .launch_scenes import Stage
 from .morph_engine import set_morph
 from .motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
 from .picture_moves import PICTURE_MOVES, picture_cover, picture_move, validate_artwork
@@ -80,53 +79,53 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
     for s in [
         # A. Subject Handoff (01-06)
         _spec(1, "hero_to_feature", "A_subject_handoff", "Hero To Feature", 1050,
-              "Hero centered large; feature cards occluded underneath hero.",
-              "Hero docked left; feature cards fanned out right with staggered copy.",
-              "!!{actor}, !!{actor}_feat_1..3", "Hero sits above occluded seeds on Slide A.",
+              "One centered product.",
+              "Three components slide out beside the product.",
+              "!!{actor}, !!{actor}::part0..3", "The assembled body hides the smaller parts.",
               ("Product intro -> feature breakdown", "Hardware overview -> key specs"),
               "Left-align hero directly with gentle fade."),
         _spec(2, "feature_to_detail", "A_subject_handoff", "Feature To Detail", 1050,
-              "Compact feature card among siblings on Slide A.",
-              "Selected card expands into full detail panel while siblings glide off-canvas.",
-              "!!{actor}_focus, !!{actor}_sib_1..2", "Focus card elevated above receding siblings.",
+              "Three component photos.",
+              "The copper heat sink expands into a macro view.",
+              "!!{actor}, !!{actor}::part0..3", "Adjacent modules move beyond the frame.",
               ("Drill-down into one capability", "Module deep dive"),
               "Cross-fade into detail slide."),
         _spec(3, "detail_to_overview", "A_subject_handoff", "Detail To Overview", 1050,
-              "Enlarged detail panel dominating Slide A.",
-              "Detail shrinks cleanly into its overview grid slot while surrounding modules enter.",
-              "!!{actor}_focus, !!{actor}_ov_1..3", "Overview siblings staged off-canvas or occluded behind focus.",
+              "A single impeller fills the frame.",
+              "The impeller returns to a row of three parts.",
+              "!!{actor}, !!{actor}::part0..3", "Siblings start outside the frame.",
               ("Return from deep dive to system map",),
               "Shrink detail with subtle fade."),
         _spec(4, "object_to_object", "A_subject_handoff", "Object To Object", 950,
-              "Source visual silhouette at left/center.",
-              "Target visual shares matching silhouette/centroid & takes over color/role.",
-              "!!{actor}_morph_bridge", "Single persistent geometric carrier matched 1-to-1.",
+              "The display sits beside a wake prompt.",
+              "The enlarged dial moves left to reveal its function.",
+              "!!{actor}", "The dial remains in front of the light.",
               ("Metaphor handoff", "Icon-to-hardware relay"),
               "Matched cross-fade."),
         _spec(5, "object_to_typography", "A_subject_handoff", "Object To Typography", 1000,
-              "Centered hero object dominating Slide A.",
-              "Object shrinks into headline badge slot while giant display type steals focus.",
-              "!!{actor}_badge", "Badge sits cleanly beside giant headline.",
+              "A small reading sits on the display.",
+              "The value takes over the frame.",
+              "!!{actor}", "The number sits above the product.",
               ("Visual hook -> bold thesis statement",),
               "Direct cut to giant typography."),
         _spec(6, "typography_to_object", "A_subject_handoff", "Typography To Object", 1050,
-              "Giant headline centered; hero object occluded underneath a clean backing pill.",
-              "Headline shrinks into compact eyebrow pill while hero object emerges forward.",
-              "!!{actor}_anchor, !!{actor}_subject", "Subject ordered behind anchor pill on Slide A, forward on Slide B.",
+              "A large sound level reading.",
+              "The value returns to the physical display.",
+              "!!{actor}", "The number sits above the product.",
               ("Thesis statement -> product reveal",),
               "Fade-in hero below headline."),
 
         # B. Assembly & Disassembly (07-12)
         _spec(7, "radial_explode", "B_assembly", "Radial Explode", 1150,
-              "Core hero covers N occluded child modules strictly inside opaque bounds.",
-              "Core centers; child modules radiate symmetrically without crossing paths.",
-              "!!{actor}_core, !!{actor}_part_1..N", "part_1..N created BEFORE core on Slide A (z_seed < z_core).",
+              "A single product.",
+              "Four components radiate around its center.",
+              "!!{actor}, !!{actor}::part0..3", "The product covers all seeds.",
               ("Hardware teardown", "Subsystem architecture"),
               "Direct grid appearance of modules."),
         _spec(8, "magnetic_assembly", "B_assembly", "Magnetic Assembly", 1100,
-              "Peripheral modules arranged around canvas edges.",
-              "Modules converge inward behind emerging unified product core.",
-              "!!{actor}_core, !!{actor}_part_1..N", "Converging parts tuck behind core on Slide B.",
+              "Four alternating parts.",
+              "All four disappear behind a growing product.",
+              "!!{actor}, !!{actor}::part0..3", "The body stays in front.",
               ("Architecture synthesis -> unified product",),
               "Fade-out parts into product slide."),
         _spec(9, "layer_separation", "B_assembly", "Layer Separation", 1100,
@@ -136,21 +135,21 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
               ("Thermal stack", "Software architecture layers"),
               "Stacked list diagram."),
         _spec(10, "stack_peel", "B_assembly", "Stack Peel", 1050,
-              "Cards stacked tightly with subtle angular/pixel offset.",
-              "Cards deal out sequentially side-by-side in monotonic order.",
-              "!!{actor}_card_1..N", "Top card sits highest on Slide A, fanned left-to-right on Slide B.",
+              "Four stacked details.",
+              "A stepped row of macro crops.",
+              "!!{actor}, !!{actor}::part0..3", "Dial on top.",
               ("Multi-feature card deck", "Workflow steps"),
               "Sequential horizontal fade-in."),
         _spec(11, "stack_collapse", "B_assembly", "Stack Collapse", 1000,
-              "Fanned cards distributed across canvas.",
-              "Cards collapse cleanly back into one unified hero stack/anchor.",
-              "!!{actor}_card_1..N", "Converging stack yields focus to top card.",
+              "Four staggered images.",
+              "Images slide into a stack.",
+              "!!{actor}, !!{actor}::part0..3", "Dial on top.",
               ("Consolidating options -> chosen path",),
               "Fade to summary card."),
         _spec(12, "bento_magnetic_merge", "B_assembly", "Bento Magnetic Merge", 1150,
-              "4+2 distributed feature tiles and off-canvas strip.",
-              "Asymmetric zero-waste Apple Bento panorama + verification strip.",
-              "!!bento_a, !!bento_b, !!bento_c, !!bento_d, !!bento_e, !!bento_strip", "All Bento tiles non-crossing monotonic assignment.",
+              "A two by two photo grid.",
+              "A wide grille and tall product frame above two details.",
+              "!!{actor}, !!{actor}::part0..3", "Keep each plate above its backing.",
               ("Executive feature summary", "At-a-glance recap"),
               "Static Bento grid."),
 
@@ -220,65 +219,65 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
               ("Returning from app demo to hardware context",),
               "Fade into device mockup."),
         _spec(23, "cross_device_handoff", "D_ui_device", "Cross Device Handoff", 1100,
-              "Active UI window on Desktop (`!!hand_ui`) with Phone staged off-canvas right.",
-              "Desktop recedes left while identical `!!hand_ui` transfers cleanly onto Phone screen.",
-              "!!{actor}_ui, !!{actor}_desk::frame, !!{actor}_phone::frame", "Shared UI card sits above target bezel.",
+              "Speed control on a phone.",
+              "The same control docks on the dial.",
+              "!!{actor}", "Value above glass.",
               ("Ecosystem continuity Desktop -> Tablet -> Phone",),
               "Side-by-side device comparison."),
         _spec(24, "ui_element_extraction", "D_ui_device", "UI Element Extraction", 1050,
-              "Full UI dashboard containing widget `!!{actor}_widget`.",
-              "Dashboard recedes & dims left while widget extracts and scales up right.",
-              "!!{actor}_host, !!{actor}_widget", "Extracted widget z-order > host UI.",
+              "A compact sound waveform.",
+              "The waveform expands beside the product.",
+              "!!{actor}::wave0..50", "51 editable samples slide together.",
               ("Explaining one interactive control",),
               "Highlighted callout box."),
         _spec(25, "ui_element_reintegration", "D_ui_device", "UI Element Reintegration", 1050,
-              "Enlarged spotlight widget on Slide A.",
-              "Widget shrinks cleanly back into its exact host UI slot as dashboard restores.",
-              "!!{actor}_host, !!{actor}_widget", "Widget stays above host slot.",
+              "An expanded sound waveform.",
+              "The samples return to the console.",
+              "!!{actor}::wave0..50", "51 editable samples slide together.",
               ("Returning control back to full dashboard",),
               "Fade back to full dashboard."),
         _spec(26, "wake_ripple", "D_ui_device", "Wake Ripple", 1150,
-              "Small concentric ring `!!wake_ring` centered over device action button.",
-              "Ring blooms 7x into soft ambient stage halo while active UI peels out.",
-              "!!wake_ring, !!{actor}_ui", "Halo expands smoothly behind foreground UI.",
+              "Compact rings behind the display.",
+              "Four rings radiate from the growing device.",
+              "!!{actor}", "Device in front.",
               ("Tap/wake interaction -> active console",),
               "Glow intensity pulse."),
 
         # E. Data & Structure Handoff (27-32)
         _spec(27, "number_to_chart", "E_data_structure", "Number To Chart", 1050,
-              "Giant metric pill (`!!{actor}_metric`) centered on Slide A.",
-              "Metric pill docks as highlighted bar/label on full comparison chart.",
-              "!!{actor}_metric, !!{actor}_bar_hi", "Chart context bars staged off-canvas or fade-in.",
+              "A centered reading.",
+              "Seven sample bars expand beside the value.",
+              "!!{actor}", "Final bar carries the accent.",
               ("Headline claim -> empirical chart proof",),
               "Direct cut to chart."),
         _spec(28, "chart_to_metric", "E_data_structure", "Chart To Metric", 1050,
-              "Full bar chart with highlighted winning bar (`!!{actor}_metric`).",
-              "Winning bar expands into centered monumental KPI readout.",
-              "!!{actor}_metric", "Secondary bars recede off-canvas.",
+              "Seven speed samples.",
+              "The last value grows to fill the slide.",
+              "!!{actor}", "Bars shrink to ticks.",
               ("Chart exploration -> singular takeaway KPI",),
               "Fade to giant metric."),
         _spec(29, "list_to_orbit", "E_data_structure", "List To Orbit", 1150,
-              "5 horizontal state pills + occluded `!!loop_core` behind middle pill.",
-              "Pills map clockwise (non-crossing!) around expanded central loop core.",
-              "!!pill1..5, !!loop_core", "Clockwise monotonic assignment prevents center crossing.",
+              "Parts listed to the left.",
+              "Four parts surround the product.",
+              "!!{actor}, !!{actor}::part0..3", "Keep the body inside the orbit.",
               ("Sequential pipeline -> non-blocking event loop",),
               "Static ring diagram."),
         _spec(30, "grid_to_architecture", "E_data_structure", "Grid To Architecture", 1050,
-              "Uniform 2x2 or 3x2 feature grid.",
-              "Modules reposition into layered system architecture while connectors animate in.",
-              "!!{actor}_mod_1..4", "Connectors appear last in Stage 4.",
+              "Four parts in a grid.",
+              "A labelled exploded stack.",
+              "!!{actor}::part0..3", "Callouts flank each layer.",
               ("Feature list -> connected system architecture",),
               "Static architecture slide."),
         _spec(31, "timeline_to_feature", "E_data_structure", "Timeline To Feature", 1050,
-              "Horizontal milestone track with highlighted node `!!{actor}_node`.",
-              "Highlighted milestone expands into full feature spotlight card.",
-              "!!{actor}_node", "Track recedes cleanly off-canvas left.",
+              "Four milestones.",
+              "The heat sink moves out of the timeline.",
+              "!!{actor}::part0..3", "The track drops below the detail.",
               ("Roadmap -> deep dive on key milestone",),
               "Fade to milestone detail."),
         _spec(32, "architecture_to_product", "E_data_structure", "Architecture To Product", 1100,
-              "Four architecture blocks next to the product.",
-              "Blocks converge inward behind the emerging physical product hero.",
-              "!!{actor}_mod_1..4, !!{actor}::part", "Modules sit behind emerging product on Slide B.",
+              "Four labelled components beside the body.",
+              "The product moves to center as components recede.",
+              "!!{actor}, !!{actor}::part0..3", "Product in front.",
               ("System theory -> physical product realization",),
               "Fade to product slide."),
 
@@ -332,7 +331,7 @@ def save_transitions_catalog_json(out_path: str | Path | None = None) -> Path:
     dest = Path(out_path) if out_path else (Path(__file__).resolve().parent.parent / "assets" / "presets" / "transitions_36.json")
     dest.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": "2.2.0",
+        "version": "2.3.0",
         "count": len(TRANSITION_SPECS),
         "transitions": [s.to_dict() for s in sorted(TRANSITION_SPECS.values(), key=lambda x: x.number)],
     }
@@ -362,30 +361,6 @@ class ChoreographyEngine:
                 continuity_group=group,
             )
         )
-
-    def _add_card(self, s, x: float, y: float, w: float, h: float, title: str, body: str = "", *, name: str, highlight: bool = False):
-        existing = next((sp for sp in s.shapes if sp.name == name), None)
-        if existing is not None:
-            return existing, None, None
-        t = self.deck.theme
-        sh = self.deck.rect(
-            s, x, y, w, h,
-            fill=t.gradient("card_hi_grad" if highlight else "card_grad"),
-            line=t.color("border_highlight" if highlight else "border"),
-            radius=t.radius.card,
-            name=name,
-        )
-        t_sh = self.deck.text(s, x + 0.22, y + 0.20, max(0.4, w - 0.44), min(0.45, h * 0.45), title, size=16, bold=True, color=t.color("fg"))
-        b_sh = None
-        if body and h >= 1.1:
-            b_sh = self.deck.text(s, x + 0.22, y + 0.66, max(0.4, w - 0.44), max(0.35, h - 0.85), body, size=12.5, color=t.color("fg_secondary"))
-        return sh, t_sh, b_sh
-
-    def _rect_once(self, s, x: float, y: float, w: float, h: float, *, name: str, **kwargs):
-        existing = next((sp for sp in s.shapes if sp.name == name), None)
-        if existing is not None:
-            return existing
-        return self.deck.rect(s, x, y, w, h, name=name, **kwargs)
 
     def _apply_timeline(self, s, s_idx: int, shapes_for_build: list[Any], stagger_ms: int = 80, easing: EasingCurve = EasingCurve.DECELERATED_GLIDE) -> None:
         shapes_for_build = [sh for sh in shapes_for_build if sh is not None]
@@ -427,9 +402,8 @@ class ChoreographyEngine:
         dur = duration_ms if duration_ms is not None else spec.duration_ms
         tid = spec.transition_id
         validate_artwork(tid, artwork)
-        captioned = artwork is None or bool(title_a or title_b)
+        captioned = bool(title_a or title_b)
         t = self.deck.theme
-        ag = t.gradient("accent_grad")
         fg = t.color("fg")
         fg_sec = t.color("fg_secondary")
         sw, sh_h = self.deck.sw, self.deck.sh
@@ -474,217 +448,35 @@ class ChoreographyEngine:
         source_bridge = is_bridge_slide(sa)
         dest_bridge = is_bridge_slide(sb)
         dest_ids = {sh.shape_id for sh in sb.shapes}
-        if captioned and not source_bridge and not original and tid != "fullscreen_to_device":
-            self.deck.eyebrow(sa, f"{spec.number:02d} · {spec.category.upper()}", y=0.62)
-            self.deck.title(sa, title_a or f"{spec.display_name} — Setup", y=0.96, size=36, h=0.72)
-        if captioned and not dest_bridge and not len(sb.shapes) and tid != "device_to_fullscreen":
-            self.deck.eyebrow(sb, f"{spec.number:02d} · {spec.display_name.upper()}", y=0.62)
-            self.deck.title(sb, title_b or f"{spec.display_name} — Active", y=0.96, size=36, h=0.72)
+        for page, blocked, title in [(sa, source_bridge or original, title_a),
+                                     (sb, dest_bridge or dest_ids, title_b)]:
+            if blocked or (not title and (artwork or tid in PICTURE_MOVES or tid == "foreground_wipe")):
+                continue
+            if (tid == "device_to_fullscreen" and page is sb) or (tid == "fullscreen_to_device" and page is sa):
+                continue
+            label = title or f"{spec.number:02d}     /     {spec.display_name.upper()}"
+            self.deck.text(page, .68, .37, sw-1.36, .56, label, size=19 if title else 12,
+                           char_sp=95, bold=True, color=fg_sec, name=f"caption_{spec.number}")
 
         build_targets_b: list[Any] = []
         a_id = f"!!{clean_actor}"
-
-        # ---- Category A: Subject Handoff (01-06) ----
-        if tid == "hero_to_feature":
-            names = [f"!!{x.lstrip('!')}" for x in (target_actors or [f"{clean_actor}_f1", f"{clean_actor}_f2", f"{clean_actor}_f3"])][:3]
-            for idx_n, fn in enumerate(names):
-                self.deck.rect(sa, 5.2, 2.5 + idx_n * 0.25, 2.8, 1.1, fill=t.gradient("card_grad"), line=t.color("border"), name=fn)
-                self._rec(ia, fn, 5.2, 2.5 + idx_n * 0.25, 2.8, 1.1, role="feature_card", trole="split_child", z=idx_n, parent=a_id)
-            self._add_card(sa, 4.33, 2.1, 4.66, 3.8, "Hero Subject", "Centered focal product", name=a_id, highlight=True)
-            self._rec(ia, a_id, 4.33, 2.1, 4.66, 3.8, role="hero", trole="handoff", z=10)
-
-            self._add_card(sb, 0.90, 2.15, 4.80, 4.25, "Hero Subject", "Docked cleanly left", name=a_id, highlight=True)
-            self._rec(ib, a_id, 0.90, 2.15, 4.80, 4.25, role="hero", trole="persist", z=10)
-            for idx_n, fn in enumerate(names):
-                _, t_sh, b_sh = self._add_card(sb, 6.20, 2.15 + idx_n * 1.48, 6.23, 1.28, f"Feature 0{idx_n + 1}", "Emerged from behind hero", name=fn)
-                self._rec(ib, fn, 6.20, 2.15 + idx_n * 1.48, 6.23, 1.28, role="feature_card", trole="persist", z=idx_n, parent=a_id)
-                build_targets_b.extend([t_sh, b_sh] if b_sh else [t_sh])
-
-        elif tid == "feature_to_detail":
-            f_id = f"{a_id}_focus"
-            s1, s2 = f"{a_id}_sib1", f"{a_id}_sib2"
-            self._add_card(sa, 0.90, 2.35, 3.65, 3.4, "Module A", "Primary focus", name=f_id, highlight=True)
-            self._add_card(sa, 4.84, 2.35, 3.65, 3.4, "Module B", "Recedes right", name=s1)
-            self._add_card(sa, 8.78, 2.35, 3.65, 3.4, "Module C", "Recedes right", name=s2)
-            self._rec(ia, f_id, 0.90, 2.35, 3.65, 3.4, role="feature_card", trole="handoff")
-            self._rec(ia, s1, 4.84, 2.35, 3.65, 3.4, role="feature_card", trole="exit")
-            self._rec(ia, s2, 8.78, 2.35, 3.65, 3.4, role="feature_card", trole="exit")
-
-            self._add_card(sb, 0.90, 2.05, 11.53, 4.55, "Module A — Deep Dive", "Expanded full detail specification", name=f_id, highlight=True)
-            self.deck.rect(sb, 13.8, 2.35, 3.65, 3.4, fill=t.gradient("card_grad"), name=s1)
-            self.deck.rect(sb, 14.3, 2.35, 3.65, 3.4, fill=t.gradient("card_grad"), name=s2)
-            b1 = self.deck.text(sb, 1.35, 3.35, 10.6, 2.2, "• Detailed telemetry bandwidth\n• Thermal margin verification\n• Real-time closed-loop response", size=16, color=fg)
-            build_targets_b.append(b1)
-            self._rec(ib, f_id, 0.90, 2.05, 11.53, 4.55, role="hero", trole="persist")
-            self._rec(ib, s1, 13.8, 2.35, 3.65, 3.4, role="feature_card", trole="exit")
-            self._rec(ib, s2, 14.3, 2.35, 3.65, 3.4, role="feature_card", trole="exit")
-
-        elif tid == "detail_to_overview":
-            f_id = f"{a_id}_focus"
-            self._add_card(sa, 0.90, 2.05, 11.53, 4.55, "Detail View", "Zoomed inspection", name=f_id, highlight=True)
-            self.deck.rect(sa, 13.8, 2.35, 3.65, 3.4, fill=t.gradient("card_grad"), name=f"{a_id}_ov1")
-            self.deck.rect(sa, 14.4, 2.35, 3.65, 3.4, fill=t.gradient("card_grad"), name=f"{a_id}_ov2")
-            self._rec(ia, f_id, 0.90, 2.05, 11.53, 4.55, role="hero", trole="handoff")
-
-            self._add_card(sb, 0.90, 2.35, 3.65, 3.4, "Detail View", "Returned to slot 1", name=f_id, highlight=True)
-            _, t2, b2 = self._add_card(sb, 4.84, 2.35, 3.65, 3.4, "Subsystem 02", "System context", name=f"{a_id}_ov1")
-            _, t3, b3 = self._add_card(sb, 8.78, 2.35, 3.65, 3.4, "Subsystem 03", "System context", name=f"{a_id}_ov2")
-            build_targets_b.extend([x for x in (t2, b2, t3, b3) if x is not None])
-            self._rec(ib, f_id, 0.90, 2.35, 3.65, 3.4, role="feature_card", trole="persist")
-            self._rec(ib, f"{a_id}_ov1", 4.84, 2.35, 3.65, 3.4, role="feature_card", trole="enter")
-            self._rec(ib, f"{a_id}_ov2", 8.78, 2.35, 3.65, 3.4, role="feature_card", trole="enter")
-
-        elif tid == "object_to_object":
-            m_id = f"{a_id}_carrier"
-            sh_a = self.deck.rect(sa, 1.5, 2.4, 3.4, 3.4, fill=ag, radius=1.7, name=m_id)
-            sh_b = self.deck.rect(sb, 7.6, 2.1, 4.8, 3.8, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.28, name=m_id)
-            lbl = self.deck.text(sb, 7.9, 3.4, 4.2, 1.0, "Target Object Assumed Focus", size=18, bold=True, color=fg, align="c")
-            build_targets_b.append(lbl)
-            self._rec(ia, m_id, 1.5, 2.4, 3.4, 3.4, trole="handoff")
-            self._rec(ib, m_id, 7.6, 2.1, 4.8, 3.8, trole="persist")
-            _ = sh_a, sh_b
-
-        elif tid == "object_to_typography":
-            b_id = f"{a_id}_badge"
-            self._add_card(sa, 4.4, 2.1, 4.5, 3.8, "Core Module", "Focal hardware", name=b_id, highlight=True)
-            self._rec(ia, b_id, 4.4, 2.1, 4.5, 3.8, role="hero", trole="handoff")
-
-            self.deck.rect(sb, 0.90, 2.15, 1.65, 0.46, fill=ag, radius=0.22, name=b_id)
-            self._rec(ib, b_id, 0.90, 2.15, 1.65, 0.46, role="backdrop", trole="subject_to_bg")
-            big = self.deck.text(sb, 0.90, 2.85, 11.5, 2.2, "Quiet power,\nby design.", size=64, bold=True, grad=ag)
-            build_targets_b.append(big)
-
-        elif tid == "typography_to_object":
-            anc = f"{a_id}_anchor"
-            sub = f"{a_id}_subject"
-            self.deck.rect(sa, 3.4, 3.2, 6.5, 1.8, fill=t.gradient("card_grad"), line=t.color("border_highlight"), radius=0.32, name=sub)
-            self.deck.rect(sa, 2.2, 2.5, 8.9, 2.9, fill=t.gradient("card_hi_grad"), line=t.color("border"), radius=0.24, name=anc)
-            self.deck.text(sa, 2.5, 3.1, 8.3, 1.6, "INTELLIGENT FLOW", size=48, bold=True, grad=ag, align="c")
-            self._rec(ia, anc, 2.2, 2.5, 8.9, 2.9, role="hero", trole="handoff", z=5)
-            self._rec(ia, sub, 3.4, 3.2, 6.5, 1.8, role="hero", trole="emerge_behind", z=1)
-
-            self.deck.rect(sb, 0.90, 2.0, 2.8, 0.45, fill=t.gradient("card_grad"), line=t.color("border_highlight"), radius=0.22, name=anc)
-            _, ts, bs = self._add_card(sb, 3.9, 2.3, 6.2, 4.1, "Hero Product Emerged", "Focused hardware presentation", name=sub, highlight=True)
-            build_targets_b.extend([x for x in (ts, bs) if x is not None])
-            self._rec(ib, anc, 0.90, 2.0, 2.8, 0.45, role="backdrop", trole="persist", z=1)
-            self._rec(ib, sub, 3.9, 2.3, 6.2, 4.1, role="hero", trole="persist", z=5)
-
-        # ---- Category B: Assembly & Disassembly (07-12) ----
-        elif tid == "radial_explode":
-            core = f"{a_id}_core"
-            parts = [f"!!{x.lstrip('!')}" for x in (target_actors or [f"{clean_actor}_p1", f"{clean_actor}_p2", f"{clean_actor}_p3", f"{clean_actor}_p4"])][:4]
-            seeds = [(5.62, 3.45), (5.62, 4.05), (6.30, 3.45), (6.30, 4.05)]
-            for idx_p, (pid, (sx, sy)) in enumerate(zip(parts, seeds)):
-                self.deck.rect(sa, sx, sy, 1.4, 0.55, fill=t.gradient("card_grad"), line=t.color("border"), name=pid)
-                self._rec(ia, pid, sx, sy, 1.4, 0.55, role="chip", trole="split_child", z=idx_p, parent=core)
-            self._add_card(sa, 4.96, 2.95, 3.4, 2.1, "Unified Core", "Modules occluded beneath", name=core, highlight=True)
-            self._rec(ia, core, 4.96, 2.95, 3.4, 2.1, role="hero", trole="occluder", z=10)
-
-            dests = [(0.90, 2.15), (0.90, 4.45), (9.03, 2.15), (9.03, 4.45)]
-            self._add_card(sb, 4.96, 3.15, 3.4, 2.1, "Unified Core", "Central hub", name=core, highlight=True)
-            self._rec(ib, core, 4.96, 3.15, 3.4, 2.1, role="hero", trole="persist", z=10)
-            for idx_p, (pid, (dx, dy)) in enumerate(zip(parts, dests)):
-                _, tp, bp = self._add_card(sb, dx, dy, 3.4, 1.65, f"Module 0{idx_p + 1}", "Exploded subsystem", name=pid)
-                self._rec(ib, pid, dx, dy, 3.4, 1.65, role="chip", trole="persist", z=idx_p, parent=core)
-                build_targets_b.extend([x for x in (tp, bp) if x is not None])
-
-        elif tid == "architecture_to_product":
-            from .assembly import add_assembly
-            labels = ["Input", "Control", "Motor", "Thermal"]
-            names = target_actors or [f"{clean_actor}_mod_{i}" for i in range(1, 5)]
-            for idx, (label, part) in enumerate(zip(labels, names)):
-                name = f"!!{part.lstrip('!')}"
-                start = (1.02, 1.97 + idx * 1.13, 4.75, .92)
-                end = (6.08, 3.68 + idx * .26, 1.15, .23)
-                self._add_card(sa, *start, label, name=name, highlight=(idx == 1))
-                self.deck.rect(sb, *end, fill=t.gradient("card_grad"), name=name)
-                self._rec(ia, name, *start, role="chip", trole="merge_source")
-                self._rec(ib, name, *end, role="chip", trole="recede_behind")
-            for page, number, cx, w in [(sa, ia, 9.22, 4.3), (sb, ib, 6.66, 6.68)]:
-                boxes = add_assembly(page, clean_actor, center=(cx, 4.2), width=w, plates=GRAPHITE)
-                for z, (name, box) in enumerate(boxes.items()):
-                    self._rec(number, name, *box, role="hero", z=10+z)
-
-        elif tid == "magnetic_assembly":
-            core = f"{a_id}_core"
-            existing_parts = [
-                sp.name for sp in sa.shapes
-                if (sp.name or "").startswith("!!")
-                and sp.name != core
-                and not sp.name.startswith(("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title"))
-            ]
-            if target_actors:
-                parts = [f"!!{x.lstrip('!')}" for x in target_actors][:4]
-            elif len(existing_parts) >= 2:
-                parts = existing_parts[:4]
-            else:
-                parts = [f"{a_id}_m1", f"{a_id}_m2", f"{a_id}_m3", f"{a_id}_m4"]
-            starts = [(0.90, 2.15), (0.90, 4.45), (9.03, 2.15), (9.03, 4.45)]
-            for idx_p, (pid, (sx, sy)) in enumerate(zip(parts, starts)):
-                self._add_card(sa, sx, sy, 3.4, 1.65, f"Subsystem 0{idx_p + 1}", "Converges inward", name=pid)
-                self._rec(ia, pid, sx, sy, 3.4, 1.65, role="chip", trole="merge_source", z=idx_p)
-            self._rect_once(sa, 5.9, 3.6, 1.5, 1.0, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), name=core)
-            self._rec(ia, core, 5.9, 3.6, 1.5, 1.0, role="hero", trole="emerge_behind", z=10)
-
-            seeds = [(5.62, 3.45), (5.62, 4.05), (6.30, 3.45), (6.30, 4.05)]
-            for idx_p, (pid, (dx, dy)) in enumerate(zip(parts, seeds)):
-                self.deck.rect(sb, dx, dy, 1.4, 0.55, fill=t.gradient("card_grad"), name=pid)
-                self._rec(ib, pid, dx, dy, 1.4, 0.55, role="chip", trole="recede_behind", z=idx_p, parent=core)
-            _, tc, bc = self._add_card(sb, 4.16, 2.25, 5.0, 3.7, "Assembled Product", "Unified physical system", name=core, highlight=True)
-            self._rec(ib, core, 4.16, 2.25, 5.0, 3.7, role="hero", trole="persist", z=10)
-            build_targets_b.extend([x for x in (tc, bc) if x is not None])
+        if spec.number in (*range(1, 9), 10, 11, 12, *range(21, 33)):
+            targets = target_actors
+            if tid == "magnetic_assembly" and not targets:
+                targets = [sp.name for sp in carriers if sp.name != a_id][:4]
+            for end, page, number in [(False, sa, ia), (True, sb, ib)]:
+                stage = Stage(self, page, number, a_id, targets)
+                stage.draw(spec.number, end)
+                if end and spec.number in (1, 2, 3, 4, 5, 29, 30):
+                    build_targets_b.extend(stage.builds)
 
         elif tid == "layer_separation":
             from .assembly import PARTS, add_assembly
             spread = dict(zip(PARTS, POSES["spread"]))
             for page, number, pose in [(sa, ia, "closed"), (sb, ib, spread)]:
-                boxes = add_assembly(page, clean_actor, pose, center=(6.67, 4.34), width=6.35, plates=GRAPHITE)
+                boxes = add_assembly(page, clean_actor, pose, center=(6.67, 3.94), width=6.35, plates=GRAPHITE)
                 for z, (name, box) in enumerate(boxes.items()):
                     self._rec(number, name, *box, role="chip", trole="persist", z=z)
-
-        elif tid == "stack_peel":
-            for i in range(4):
-                cid = f"{a_id}_card_{i + 1}"
-                self.deck.rect(sa, 4.3 + i * 0.16, 2.3 + i * 0.14, 4.2, 3.6, fill=t.gradient("card_hi_grad" if i == 3 else "card_grad"), line=t.color("border_highlight"), name=cid)
-                self._rec(ia, cid, 4.3 + i * 0.16, 2.3 + i * 0.14, 4.2, 3.6, trole="persist", z=i)
-                _, tc, bc = self._add_card(sb, 0.90 + i * 2.95, 2.25, 2.70, 3.8, f"Card 0{i + 1}", "Dealt sequentially", name=cid)
-                self._rec(ib, cid, 0.90 + i * 2.95, 2.25, 2.70, 3.8, trole="persist", z=i)
-                build_targets_b.extend([x for x in (tc, bc) if x is not None])
-
-        elif tid == "stack_collapse":
-            for i in range(4):
-                cid = f"{a_id}_card_{i + 1}"
-                self._add_card(sa, 0.90 + i * 2.95, 2.25, 2.70, 3.8, f"Card 0{i + 1}", "Collapsing", name=cid)
-                self._rec(ia, cid, 0.90 + i * 2.95, 2.25, 2.70, 3.8, trole="merge_source", z=i)
-                self.deck.rect(sb, 4.3 + i * 0.14, 2.3 + i * 0.12, 4.4, 3.6, fill=t.gradient("card_hi_grad" if i == 3 else "card_grad"), line=t.color("border_highlight"), name=cid)
-                self._rec(ib, cid, 4.3 + i * 0.14, 2.3 + i * 0.12, 4.4, 3.6, trole="persist", z=i)
-            lbl = self.deck.text(sb, 4.6, 3.6, 3.8, 1.0, "Collapsed Stack Ready", size=20, bold=True, color=fg, align="c")
-            build_targets_b.append(lbl)
-
-        elif tid == "bento_magnetic_merge":
-            a_boxes = [
-                ("!!bento_a", 0.90, 2.05, 5.65, 1.95),
-                ("!!bento_b", 6.78, 2.05, 5.65, 1.95),
-                ("!!bento_d", 0.90, 4.25, 5.65, 1.95),
-                ("!!bento_e", 6.78, 4.25, 5.65, 1.95),
-                ("!!bento_c", 13.85, 1.75, 2.90, 4.53),
-                ("!!bento_strip", 0.90, 8.05, 11.53, 0.44),
-            ]
-            b_boxes = [
-                ("!!bento_a", 0.90, 1.75, 4.85, 2.185, "Architecture"),
-                ("!!bento_b", 5.91, 1.75, 3.46, 2.185, "Key Metric"),
-                ("!!bento_d", 0.90, 4.095, 3.15, 2.185, "Acoustic"),
-                ("!!bento_e", 4.21, 4.095, 5.16, 2.185, "Thermal"),
-                ("!!bento_c", 9.53, 1.75, 2.90, 4.53, "Mobile UI"),
-                ("!!bento_strip", 0.90, 6.42, 11.53, 0.44, "Verified Bento Summary"),
-            ]
-            for nm, x, y, w, h in a_boxes:
-                self.deck.rect(sa, x, y, w, h, fill=t.gradient("card_grad"), line=t.color("border"), name=nm)
-                self._rec(ia, nm, x, y, w, h, role="feature_card", trole="persist")
-            for idx_b, (nm, x, y, w, h, label) in enumerate(b_boxes):
-                _, tb, bb = self._add_card(sb, x, y, w, h, label, "Snapped into Bento" if h > 1.0 else "", name=nm, highlight=(idx_b == 0))
-                self._rec(ib, nm, x, y, w, h, role="feature_card", trole="persist")
-                build_targets_b.extend([x for x in (tb, bb) if x is not None])
 
         # ---- Category C: Camera Continuity (13-20) ----
         elif tid in PICTURE_MOVES:
@@ -700,191 +492,33 @@ class ChoreographyEngine:
             nm = f"{a_id}_orbit"
             from .native_orbit import add_orbit_pose
             for page, number, pose, cx in [(sa, ia, 1, 9.55), (sb, ib, 2, 3.7)]:
-                box = add_orbit_pose(page, nm, pose, center=(cx, 4.15), scale=1.12)
+                self.deck.glow(page, cx, 4.15, 4.7, "426AA0", alpha=42, slot=1)
+                box = add_orbit_pose(page, nm, pose, center=(cx, 4.15), scale=1.55)
                 self._rec(number, nm, *box, path="orbit_3d")
-                self.deck.text(page, 1.1 if pose == 1 else 7.45, 3.4, 4.65, 0.8,
-                               "AeroCore S1", size=35, bold=True, color=fg)
-                self.deck.text(page, 1.12 if pose == 1 else 7.47, 4.32, 4.6, .45,
+                self.deck.text(page, .5, .93, sw-1, .72, "AeroCore S1",
+                               size=31, bold=True, align="c", color=fg)
+                self.deck.text(page, .5, 6.71, sw-1, .45,
                                "Intake grille" if pose == 1 else "Machined base",
-                               size=18, color=fg_sec)
-
-        # ---- Category D: UI & Device Handoff (21-26) ----
-        elif tid in ("device_to_fullscreen", "fullscreen_to_device"):
-            # Preserve the 16:9 gate. Each UI component remains an editable
-            # shape with its own persistent name, even on the return trip.
-            for page, number, full in [(sa, ia, tid == "fullscreen_to_device"),
-                                       (sb, ib, tid == "device_to_fullscreen")]:
-                w = sw if full else 8.3
-                h = w * 9 / 16
-                x, y = (sw - w) / 2, (0 if full else 1.88)
-
-                def panel(key, box, fill, border=None, radius=.0):
-                    name = f"{a_id}::{key}"
-                    self.deck.rect(page, *box, fill=fill, line=border, radius=radius, name=name)
-                    self._rec(number, name, *box, role="device" if key == "frame" else "ui_widget", group=a_id)
-
-                pad = w * .017
-                panel("frame", (x-pad, y-pad, w+2*pad, h+2*pad), "262D38", "8092AA", .14)
-                panel("screen", (x, y, w, h), ("132238", "070D17"))
-                for key, label, dy, size, color in [
-                    ("label", "A E R O C O R E     /     L I V E", .105, 1.05, "80DAFF"),
-                    ("level", "21.4 dBA", .204, 4.65, "F8FBFF"),
-                    ("desc", "Ambient sound     /     Last 30 seconds", .459, 1.32, "B7CCE2"),
-                ]:
-                    name = f"{a_id}::{key}"
-                    box = (x+w*.075, y+h*dy, .86*w, h*(.23 if key == "level" else .1))
-                    self.deck.text(page, *box, label, size=size*w, bold=True, color=color, name=name)
-                    self._rec(number, name, *box, role="ui_widget", group=a_id)
-                for k in range(30):
-                    height = h*(.07 + .18*(.5+.5*math.sin(k*.36))*(.72+.28*math.sin(k*2.2)))
-                    panel(f"sample_{k}", (x + w*(.078 + k*.0286), y+.88*h-height, .017*w, height),
-                          "68D7FF" if k >= 20 else "4677A6", radius=.012)
-
-        elif tid == "cross_device_handoff":
-            ui = f"{a_id}_ui"
-            d_fr, p_fr = f"{a_id}_desk::frame", f"{a_id}_phone::frame"
-            self.deck.rect(sa, 0.90, 1.95, 7.2, 4.6, fill=("20222A", "101115"), line="63636A", radius=0.22, name=d_fr)
-            self._add_card(sa, 1.3, 2.35, 6.4, 3.8, "Live Session Card", "Active on Desktop", name=ui, highlight=True)
-            self.deck.rect(sa, 13.9, 1.85, 3.1, 4.9, fill=("20222A", "101115"), line="63636A", radius=0.36, name=p_fr)
-            self._rec(ia, ui, 1.3, 2.35, 6.4, 3.8, role="ui_widget", trole="handoff")
-
-            self.deck.rect(sb, -5.2, 2.35, 5.0, 3.6, fill=("20222A", "101115"), line="63636A", radius=0.22, name=d_fr)
-            self.deck.rect(sb, 8.6, 1.65, 3.2, 5.1, fill=("20222A", "101115"), line="63636A", radius=0.38, name=p_fr)
-            _, tu, bu = self._add_card(sb, 8.78, 1.85, 2.84, 4.7, "Live Session Card", "Handed off to Mobile", name=ui, highlight=True)
-            ctx = self.deck.text(sb, 0.90, 2.5, 6.6, 2.0, "Continuous state transferred seamlessly across screen form factors.", size=18, color=fg_sec)
-            self._rec(ib, ui, 8.78, 1.85, 2.84, 4.7, role="ui_widget", trole="persist")
-            build_targets_b.extend([x for x in (tu, bu, ctx) if x is not None])
-
-        elif tid == "ui_element_extraction":
-            host, wid = f"{a_id}_host", f"{a_id}_widget"
-            self._add_card(sa, 1.6, 1.9, 10.1, 4.8, "Full Software Interface", "Host workspace", name=host)
-            self._add_card(sa, 2.2, 3.0, 3.6, 2.4, "Control Widget", "Click to inspect", name=wid, highlight=True)
-            self._rec(ia, host, 1.6, 1.9, 10.1, 4.8, trole="subject_to_bg", z=1)
-            self._rec(ia, wid, 2.2, 3.0, 3.6, 2.4, role="ui_widget", trole="handoff", z=5)
-
-            self._add_card(sb, 0.90, 2.25, 5.4, 4.1, "Host Workspace", "Background context", name=host)
-            _, tw, bw = self._add_card(sb, 6.8, 1.95, 5.63, 4.55, "Control Widget", "Extracted & enlarged for focused walkthrough", name=wid, highlight=True)
-            self._rec(ib, host, 0.90, 2.25, 5.4, 4.1, trole="persist", z=1)
-            self._rec(ib, wid, 6.8, 1.95, 5.63, 4.55, role="ui_widget", trole="persist", z=5)
-            build_targets_b.extend([x for x in (tw, bw) if x is not None])
-
-        elif tid == "ui_element_reintegration":
-            host, wid = f"{a_id}_host", f"{a_id}_widget"
-            self._add_card(sa, 0.90, 2.25, 5.4, 4.1, "Host Workspace", "Receded context", name=host)
-            self._add_card(sa, 6.8, 1.95, 5.63, 4.55, "Control Widget", "Returning to dashboard slot", name=wid, highlight=True)
-            self._rec(ia, host, 0.90, 2.25, 5.4, 4.1, trole="bg_to_subject", z=1)
-            self._rec(ia, wid, 6.8, 1.95, 5.63, 4.55, role="ui_widget", trole="handoff", z=5)
-
-            _, th, _ = self._add_card(sb, 1.6, 1.9, 10.1, 4.8, "Full Software Interface", "Complete workspace restored", name=host)
-            _, tw, bw = self._add_card(sb, 2.2, 3.0, 3.6, 2.4, "Control Widget", "Reintegrated in slot", name=wid, highlight=True)
-            self._rec(ib, host, 1.6, 1.9, 10.1, 4.8, trole="persist", z=1)
-            self._rec(ib, wid, 2.2, 3.0, 3.6, 2.4, role="ui_widget", trole="persist", z=5)
-            build_targets_b.extend([x for x in (th, tw, bw) if x is not None])
-
-        elif tid == "wake_ripple":
-            ring = "!!wake_ring"
-            r_a = sa.shapes.add_shape(MSO_SHAPE.OVAL, Inches(6.1), Inches(3.8), Inches(1.1), Inches(1.1))
-            r_a.fill.background(); r_a.line.color.rgb = self.deck.rgb(t.color("accent")); r_a.name = ring
-            self._add_card(sa, 5.1, 2.2, 3.1, 4.5, "Tap To Wake", "Triggers ripple", name=a_id, highlight=True)
-            self._rec(ia, ring, 6.1, 3.8, 1.1, 1.1, role="hero", trole="handoff", z=8)
-            self._rec(ia, a_id, 5.1, 2.2, 3.1, 4.5, role="device", trole="persist", z=2)
-
-            r_b = sb.shapes.add_shape(MSO_SHAPE.OVAL, Inches(2.9), Inches(0.25), Inches(7.5), Inches(7.5))
-            r_b.fill.background(); r_b.line.color.rgb = self.deck.rgb(t.color("border_highlight")); r_b.name = ring
-            _, ta, ba = self._add_card(sb, 8.6, 1.95, 3.6, 4.7, "Active Console", "Ambient ripple framing", name=a_id, highlight=True)
-            self._rec(ib, ring, 2.9, 0.25, 7.5, 7.5, role="hero", trole="subject_to_bg", z=1)
-            self._rec(ib, a_id, 8.6, 1.95, 3.6, 4.7, role="device", trole="persist", z=5)
-            build_targets_b.extend([x for x in (ta, ba) if x is not None])
-
-        # ---- Category E: Data & Structure Handoff (27-32) ----
-        elif tid == "number_to_chart":
-            m_id = f"{a_id}_metric"
-            self.deck.rect(sa, 3.4, 2.2, 6.5, 2.9, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.22, name=m_id)
-            self.deck.text(sa, 3.6, 2.5, 6.1, 2.1, "21.4 dBA", size=72, bold=True, grad=ag, align="c", anchor="m")
-            self._rec(ia, m_id, 3.4, 2.2, 6.5, 2.9, role="metric", trole="handoff")
-
-            b1 = self.deck.rect(sb, 3.0, 2.4, 6.8, 0.65, fill=t.gradient("card_grad"), line=t.color("border"), name=f"{a_id}_b1")
-            b2 = self.deck.rect(sb, 3.0, 3.35, 5.2, 0.65, fill=t.gradient("card_grad"), line=t.color("border"), name=f"{a_id}_b2")
-            self.deck.rect(sb, 3.0, 4.30, 3.2, 0.72, fill=ag, radius=0.14, name=m_id)
-            lbl = self.deck.text(sb, 6.4, 4.32, 2.6, 0.68, "21.4 dBA (Demo)", size=18, bold=True, color=fg, anchor="m")
-            self._rec(ib, m_id, 3.0, 4.30, 3.2, 0.72, role="metric", trole="persist")
-            build_targets_b.extend([b1, b2, lbl])
-
-        elif tid == "chart_to_metric":
-            m_id = f"{a_id}_metric"
-            self.deck.rect(sa, 3.0, 2.4, 6.8, 0.65, fill=t.gradient("card_grad"), line=t.color("border"), name=f"{a_id}_b1")
-            self.deck.rect(sa, 3.0, 4.30, 3.2, 0.72, fill=ag, radius=0.14, name=m_id)
-            self._rec(ia, m_id, 3.0, 4.30, 3.2, 0.72, role="metric", trole="handoff")
-
-            self.deck.rect(sb, 2.8, 2.15, 7.7, 3.4, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.26, name=m_id)
-            big = self.deck.text(sb, 3.0, 2.45, 7.3, 2.6, "-16.8 dBA", size=88, bold=True, grad=ag, align="c", anchor="m")
-            self._rec(ib, m_id, 2.8, 2.15, 7.7, 3.4, role="metric", trole="persist")
-            build_targets_b.append(big)
-
-        elif tid == "list_to_orbit":
-            core = "!!loop_core"
-            self.deck.rect(sa, 6.41, 3.25, 0.5, 0.5, fill=ag, radius=0.25, name=core)
-            for i in range(5):
-                pid = f"!!pill{i + 1}"
-                self._add_card(sa, 0.90 + i * 2.34, 3.0, 2.15, 1.0, f"Stage 0{i + 1}", "", name=pid)
-                self._rec(ia, pid, 0.90 + i * 2.34, 3.0, 2.15, 1.0, role="chip", trole="persist", z=5)
-            self._rec(ia, core, 6.41, 3.25, 0.5, 0.5, role="hero", trole="emerge_behind", z=1)
-
-            ring_pos = [(1.9, 2.4), (1.9, 4.9), (5.36, 5.75), (8.83, 4.9), (8.83, 2.4)]
-            c_sh = self.deck.rect(sb, 5.51, 3.15, 2.30, 2.30, fill=ag, radius=1.15, name=core)
-            self._rec(ib, core, 5.51, 3.15, 2.30, 2.30, role="hero", trole="persist", z=2)
-            build_targets_b.append(c_sh)
-            for i, (rx, ry) in enumerate(ring_pos):
-                pid = f"!!pill{i + 1}"
-                _, tp, _ = self._add_card(sb, rx, ry, 2.60, 0.96, f"Stage 0{i + 1}", "", name=pid)
-                self._rec(ib, pid, rx, ry, 2.60, 0.96, role="chip", trole="persist", z=5)
-                build_targets_b.append(tp)
-
-        elif tid == "grid_to_architecture":
-            grid_a = [(0.90, 2.15), (6.80, 2.15), (0.90, 4.40), (6.80, 4.40)]
-            arch_b = [(0.90, 2.15), (4.96, 2.15), (9.03, 2.15), (4.96, 4.65)]
-            for i, ((ax, ay), (bx, by)) in enumerate(zip(grid_a, arch_b)):
-                mid = f"{a_id}_mod_{i + 1}"
-                self._add_card(sa, ax, ay, 5.6, 1.95, f"Block 0{i + 1}", "Uniform grid", name=mid)
-                self._rec(ia, mid, ax, ay, 5.6, 1.95, role="feature_card", trole="persist")
-                _, tb, bb = self._add_card(sb, bx, by, 3.4, 1.75, f"Block 0{i + 1}", "Connected architecture", name=mid, highlight=(i == 1))
-                self._rec(ib, mid, bx, by, 3.4, 1.75, role="feature_card", trole="persist")
-                build_targets_b.extend([x for x in (tb, bb) if x is not None])
-            l1 = self.deck.line(sb, 4.3, 3.0, 4.96, 3.0, color=t.color("accent"), w=2.0, arrow=True)
-            l2 = self.deck.line(sb, 8.36, 3.0, 9.03, 3.0, color=t.color("accent"), w=2.0, arrow=True)
-            l3 = self.deck.line(sb, 6.66, 3.9, 6.66, 4.65, color=t.color("accent"), w=2.0, arrow=True)
-            build_targets_b.extend([l1, l2, l3])
-
-        elif tid == "timeline_to_feature":
-            nid = f"{a_id}_node"
-            self.deck.line(sa, 1.2, 4.1, 12.1, 4.1, color=t.color("border_highlight"), w=2.0)
-            self._add_card(sa, 1.2, 2.4, 3.2, 1.4, "Phase 01", "Discovery", name=f"{a_id}_n1")
-            self._add_card(sa, 5.0, 2.4, 3.4, 1.4, "Phase 02", "Selected focus", name=nid, highlight=True)
-            self._add_card(sa, 9.0, 2.4, 3.2, 1.4, "Phase 03", "Release", name=f"{a_id}_n3")
-            self._rec(ia, nid, 5.0, 2.4, 3.4, 1.4, role="feature_card", trole="handoff")
-
-            _, tn, bn = self._add_card(sb, 0.90, 2.05, 11.53, 4.45, "Phase 02 — Core Breakthrough", "Milestone expanded into spotlight", name=nid, highlight=True)
-            self._rec(ib, nid, 0.90, 2.05, 11.53, 4.45, role="hero", trole="persist")
-            build_targets_b.extend([x for x in (tn, bn) if x is not None])
+                               size=16, align="c", color=fg_sec)
 
         # ---- Category F: Advanced Reveals (33-36) ----
         elif tid == "foreground_wipe":
             wid = f"{a_id}_wiper"
-            stage = (sw*.075, sh_h*.253, sw*.85, sh_h*.626)
+            stage = (sw*.075, sh_h*.253, sw*.85, sh_h*.626) if captioned else (0, 0, sw, sh_h)
             if not original:
                 picture_cover(sa, GRAPHITE/"lead.png", f"{a_id}_scene_a", stage)
-            self.deck.rect(sa, -sw - 0.5, 0.0, sw + 0.4, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
+            picture_cover(sa, GRAPHITE/"lead.png", wid, (-sw - 0.5, 0.0, sw + 0.4, sh_h), zoom=1.85, focus=(.48, .73))
             self._rec(ia, wid, -sw - 0.5, 0.0, sw + 0.4, sh_h, role="mask", trole="handoff", z=20)
 
             if bridges:
                 br = bridges[0]
-                self.deck.rect(br, 0.0, 0.0, sw, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
+                picture_cover(br, GRAPHITE/"lead.png", wid, (0.0, 0.0, sw, sh_h), zoom=1.85, focus=(.48, .73))
                 set_morph(br, dur=320, adv_click=False, adv_tm_ms=50)
                 self._rec(self.deck._slide_num(br), wid, 0.0, 0.0, sw, sh_h, role="mask", trole="bridge", z=20)
 
             if not dest_ids:
                 picture_cover(sb, GRAPHITE/"land.png", f"{a_id}_scene_b", stage)
-            self.deck.rect(sb, sw + 0.5, 0.0, sw + 0.4, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
+            picture_cover(sb, GRAPHITE/"lead.png", wid, (sw + 0.5, 0.0, sw + 0.4, sh_h), zoom=1.85, focus=(.48, .73))
             self._rec(ib, wid, sw + 0.5, 0.0, sw + 0.4, sh_h, role="mask", trole="exit", z=20)
 
         else:
@@ -937,12 +571,6 @@ class ChoreographyEngine:
 
         if not dest_bridge:
             self._apply_timeline(sb, ib, build_targets_b, stagger_ms=stagger_ms)
-        for page, is_bridge in ((sa, source_bridge), (sb, dest_bridge)):
-            if (tid == "device_to_fullscreen" and page is sb) or (tid == "fullscreen_to_device" and page is sa):
-                continue
-            if captioned and not is_bridge and not (old_ids if page is sa else dest_ids) and not any(sh.name.startswith(("num_s", "!!num")) for sh in page.shapes):
-                self.deck.footer(page)
-
         self.deck.actors.register_handoff(
             HandoffLink(
                 source_slide=ia,

@@ -36,8 +36,8 @@ def build(path, *, movie=True, reduced=False):
         ]
         stage_transition(deck, s, pose, text=text[1:] if i == 0 else text)
     if movie and not reduced:
-        insert_studio_clip(deck, GRAPHITE / "arc.mp4", GRAPHITE / "lead.png", milliseconds=3000,
-                           notes="Blender 三维运镜，自动播放三秒。")
+        insert_studio_clip(deck, GRAPHITE / "arc.mp4", GRAPHITE / "lead.png", milliseconds=4000,
+                           notes="Blender 三维运镜，自动播放四秒。")
     s = deck.new_slide(bg="06090F", notes="AeroCore S1。概念产品，屏幕读数仅为示例。")
     s.shapes.add_picture(str(GRAPHITE / "land.png"), 0, 0, deck.prs.slide_width, deck.prs.slide_height)
     title = deck.text(s, .84, 2.83, 5.28, 1.1, "AeroCore S1", size=52, color="F5F7FF", bold=True)
@@ -67,5 +67,5 @@ if __name__ == "__main__":
     if args.export:
         run_com_pipeline(src, export_png_dir=args.out_dir / f"{stem}_png",
                          export_mp4_path=src.with_suffix(".mp4"), default_slide_duration=1.45,
-                         mp4_resolution=1080, mp4_fps=30, mp4_quality=96, use_timings=True)
+                         mp4_resolution=1080, mp4_fps=60, mp4_quality=96, use_timings=True)
     print(src)

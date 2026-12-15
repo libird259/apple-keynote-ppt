@@ -10,16 +10,16 @@ from .morph_engine import set_morph
 from .motion_timeline import MotionTimeline, TimelineAction, TimingRelation
 
 GRAPHITE = Path(__file__).resolve().parents[1] / "assets" / "graphite"
-# Plate centres in a 13 1/3 x 7 1/2 design space. The next subject stays in
-# the corner of the frame during each inspection, preparing the next move.
+# Plate centres in a 13 1/3 x 7 1/2 design space. Park adjacent plates
+# just outside the visible gate while the active component is in focus.
 POSES = {
     "hero": [(9.02, 3.92, 8.4)] * 6,
     "spread": [(1.56, 5.65, 3.27), (3.36, 4.82, 3.34), (5.19, 4.16, 3.43),
                (7.22, 3.68, 3.65), (9.74, 2.85, 3.05), (11.7, 1.84, 3.38)],
-    "impeller": [(0, 12, 6), (1, 10.8, 7), (1.42, 7.81, 7.9),
-                 (9.44, 4.45, 14.22), (13.85, -.99, 3.12), (15, -2, 4.5)],
-    "heat_sink": [(-2, 11.2, 5.8), (-.5, 9.72, 6.4), (3.87, 3.92, 15.45),
-                  (11.79, .18, 7.38), (16, -2.2, 5.68), (18, -4, 6.4)],
+    "impeller": [(0, 12, 6), (1, 10.8, 7), (1.42, 8.76, 7.9),
+                 (9.03, 4.45, 12.02), (13.85, -.99, 3.12), (15, -2, 4.5)],
+    "heat_sink": [(-2, 11.2, 5.8), (-.5, 9.72, 6.4), (4.23, 3.92, 13.62),
+                  (11.79, -.94, 7.38), (16, -2.2, 5.68), (18, -4, 6.4)],
     "return": [(4.12, 3.95, 8.38)] * 6,
 }
 DURATIONS = {"hero": 900, "spread": 1360, "impeller": 1080, "heat_sink": 1240, "return": 1550}

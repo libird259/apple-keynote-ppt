@@ -1,4 +1,4 @@
-"""Continuity Engine, Bridge Slide Manager & Logical Page Map for apple-keynote-ppt v2.2.0."""
+"""Continuity Engine, Bridge Slide Manager & Logical Page Map for apple-keynote-ppt v2.3.0."""
 from __future__ import annotations
 
 import json
