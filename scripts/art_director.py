@@ -1,4 +1,4 @@
-"""Art Direction planner deciding theme, typography, rhythm, layouts, and spatial continuity."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v2.1.0."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,6 +8,21 @@ from .animation_engine import MotionLevel
 from .exceptions import InvalidParameterError
 from .narrative_engine import CopyMode
 from .theme_engine import ThemeSpec, get_theme
+from .transition_planner import MotionIntensity, StoryboardBeat, TransitionPlanner
+
+
+@dataclass
+class SlideInput:
+    """Actual user slide content fed to ArtDirector for layout & pacing decisions."""
+
+    title: str
+    summary: str = ""
+    points: list[str] = field(default_factory=list)
+    metrics: list[str] = field(default_factory=list)
+    specs: list[tuple[str, str]] = field(default_factory=list)
+    assets: list[str] = field(default_factory=list)
+    content_kind: str = "auto"  # auto | cover | problem | mechanism | architecture | data | specs | device | comparison | timeline | summary | closing
+    must_be_static: bool = False
 
 
 @dataclass
@@ -26,6 +41,10 @@ class PresentationBrief:
     copy_mode: CopyMode | str | None = None
     language: str = "zh"
     reduced_motion: bool = False
+    motion_intensity: MotionIntensity | str = MotionIntensity.BALANCED
+    allow_bridge_slides: bool = True
+    strict_slide_count: bool = False
+    slides_input: list[SlideInput] = field(default_factory=list)
 
 
 @dataclass
@@ -48,10 +67,11 @@ class SlidePlan:
 
 @dataclass
 class ArtDirectionPlan:
-    """Complete pre-production visual and rhythmic blueprint for a deck."""
+    """Complete pre-production visual, rhythmic, and continuity blueprint for a deck."""
 
     theme: ThemeSpec
     copy_mode: CopyMode
+    motion_intensity: MotionIntensity
     target_slides: int
     estimated_duration_min: float
     visual_direction: str
@@ -59,6 +79,7 @@ class ArtDirectionPlan:
     typography_strategy: str
     rhythm_summary: str
     slides: list[SlidePlan] = field(default_factory=list)
+    storyboard: list[StoryboardBeat] = field(default_factory=list)
     open_canvas_ratio: float = 0.0
     layout_diversity_score: float = 0.0
 
@@ -66,6 +87,7 @@ class ArtDirectionPlan:
         return {
             "theme": self.theme.name,
             "copy_mode": self.copy_mode.value,
+            "motion_intensity": self.motion_intensity.value,
             "target_slides": self.target_slides,
             "estimated_duration_min": self.estimated_duration_min,
             "visual_direction": self.visual_direction,
@@ -89,6 +111,7 @@ class ArtDirectionPlan:
                 }
                 for s in self.slides
             ],
+            "storyboard": [b.to_dict() for b in self.storyboard],
         }
 
 
@@ -106,7 +129,7 @@ OPEN_CANVAS_LAYOUTS = {
 
 
 class ArtDirector:
-    """Synthesizes an anti-card-fatigue ArtDirectionPlan from a PresentationBrief."""
+    """Content-driven ArtDirector synthesizing layout, dwell time, and storyboard continuity."""
 
     def select_theme(self, brief: PresentationBrief) -> ThemeSpec:
         if brief.preferred_style:
@@ -135,120 +158,162 @@ class ArtDirector:
             return CopyMode.TECHNICAL_PRESENTATION
         return CopyMode.PRODUCT_LAUNCH
 
+    @staticmethod
+    def _infer_layout_for_input(si: SlideInput, idx: int, total: int, brief: PresentationBrief, prev_layout: str | None) -> str:
+        kind = si.content_kind.lower().strip()
+        kind_map = {
+            "cover": "hero_product" if brief.product_type in ("hardware", "hybrid") else "ambient_minimal",
+            "problem": "cinematic_split",
+            "mechanism": "process_flow",
+            "architecture": "exploded_view",
+            "data": "data_visualization",
+            "specs": "technical_specification",
+            "device": "device_showcase",
+            "comparison": "product_comparison" if len(si.points) >= 3 else "before_after",
+            "timeline": "timeline",
+            "summary": "bento_grid",
+            "closing": "closing_statement",
+        }
+        if kind in kind_map:
+            return kind_map[kind]
+
+        # Auto-infer from actual slide content, metrics, specs, and assets
+        if idx == 1:
+            return "hero_product" if (si.assets or brief.product_type in ("hardware", "hybrid")) else "ambient_minimal"
+        if idx == total:
+            return "closing_statement"
+        if len(si.specs) >= 4:
+            return "technical_specification"
+        if len(si.metrics) == 1 and len(si.points) <= 1 and not si.assets:
+            return "giant_metric"
+        if len(si.metrics) >= 2:
+            return "data_visualization"
+        if any(a.lower().endswith((".png", ".jpg", ".jpeg")) and ("phone" in a.lower() or "ui" in a.lower() or "app" in a.lower()) for a in si.assets):
+            return "device_showcase"
+        if si.assets and len(si.points) >= 2:
+            return "cinematic_split" if prev_layout != "cinematic_split" else "feature_spotlight"
+        if si.assets:
+            return "macro_detail" if prev_layout == "hero_product" else "gallery"
+        if len(si.points) >= 4:
+            return "process_flow" if prev_layout != "process_flow" else "product_comparison"
+        if len(si.points) == 0 and len(si.title) <= 40:
+            return "giant_typography"
+        return "feature_spotlight" if prev_layout != "feature_spotlight" else "before_after"
+
+    @staticmethod
+    def _estimate_reading_weight(layout: str, si: SlideInput | None) -> float:
+        base_weights = {
+            "technical_specification": 1.65,
+            "data_visualization": 1.55,
+            "product_comparison": 1.45,
+            "exploded_view": 1.35,
+            "process_flow": 1.25,
+            "bento_grid": 1.30,
+            "cinematic_split": 1.15,
+            "giant_metric": 0.85,
+            "giant_typography": 0.70,
+            "section_divider": 0.60,
+            "closing_statement": 0.75,
+        }
+        w = base_weights.get(layout, 1.0)
+        if si is not None:
+            word_load = len(si.title) + len(si.summary) + sum(len(p) for p in si.points) + len(si.specs) * 18
+            w += min(0.65, word_load / 420.0)
+        return w
+
     def design(self, brief: PresentationBrief) -> ArtDirectionPlan:
-        if brief.target_slides < 1:
+        n = len(brief.slides_input) if brief.slides_input else brief.target_slides
+        if n < 1:
             raise InvalidParameterError("target_slides must be >= 1")
         if brief.duration_min <= 0:
             raise InvalidParameterError("duration_min must be positive")
 
         theme = self.select_theme(brief)
         copy_mode = self.select_copy_mode(brief)
-        n = brief.target_slides
-        sec_per_slide = (brief.duration_min * 60.0) / n
+        intensity = (
+            MotionIntensity.MINIMAL
+            if brief.reduced_motion
+            else (
+                brief.motion_intensity
+                if isinstance(brief.motion_intensity, MotionIntensity)
+                else MotionIntensity(str(brief.motion_intensity).lower())
+            )
+        )
 
-        # Curated sequence pool honoring product_type and occasion without forcing fixed counts or Bento spam
-        if brief.product_type == "hardware":
-            mid_pool = [
-                "giant_typography",
-                "macro_detail",
-                "exploded_view",
-                "feature_spotlight",
-                "device_showcase",
-                "before_after",
-                "technical_specification",
-                "bento_grid",
-                "ambient_minimal",
-            ]
-        elif brief.occasion in ("academic_defense", "defense") or brief.product_type == "research":
-            mid_pool = [
-                "cinematic_split",
-                "process_flow",
-                "exploded_view",
-                "technical_specification",
-                "data_visualization",
-                "product_comparison",
-                "giant_metric",
-                "timeline",
-                "ambient_minimal",
-            ]
-        else:
-            mid_pool = [
-                "giant_typography",
-                "device_showcase",
-                "feature_spotlight",
-                "layered_reveal" if False else "gallery",
-                "before_after",
-                "data_visualization",
-                "product_comparison",
-                "process_flow",
-                "ambient_minimal",
-            ]
+        # Build slide entries driven by real SlideInput when provided, or structured narrative stages
+        inputs = list(brief.slides_input)
+        if not inputs:
+            # Synthesize content-meaningful semantic roles if only goal & count were provided
+            default_kinds = ["cover", "problem", "mechanism", "architecture", "device", "data", "specs", "comparison", "summary", "closing"]
+            for i in range(n):
+                k = "cover" if i == 0 else ("closing" if i == n - 1 else default_kinds[min(len(default_kinds) - 2, 1 + ((i - 1) * (len(default_kinds) - 2)) // max(1, n - 2))])
+                inputs.append(SlideInput(title=f"{brief.goal}", summary=f"{k.title()} focus for {brief.audience}", content_kind=k))
+
+        raw_layouts: list[str] = []
+        weights: list[float] = []
+        prev_layout: str | None = None
+        for idx, si in enumerate(inputs, start=1):
+            lay = self._infer_layout_for_input(si, idx, n, brief, prev_layout)
+            raw_layouts.append(lay)
+            weights.append(self._estimate_reading_weight(lay, si))
+            prev_layout = lay
+
+        total_sec = brief.duration_min * 60.0
+        sum_w = sum(weights) or 1.0
 
         slides: list[SlidePlan] = []
-        for idx in range(1, n + 1):
-            if idx == 1:
-                layout = "hero_product" if brief.product_type in ("hardware", "hybrid") else "ambient_minimal"
-                act = "opening"
-                ml = MotionLevel.HERO_LAUNCH if not brief.reduced_motion else MotionLevel.SUBTLE_ENTRANCE
-                cam = "camera_push_in" if not brief.reduced_motion else None
+        for idx, (si, lay, wt) in enumerate(zip(inputs, raw_layouts, weights), start=1):
+            hold = round(total_sec * (wt / sum_w), 1)
+            if brief.reduced_motion or si.must_be_static or intensity == MotionIntensity.MINIMAL:
+                ml = MotionLevel.STATIC_READ if (si.must_be_static or lay == "technical_specification") else MotionLevel.SUBTLE_ENTRANCE
                 tr = "fade"
-                rel = "opening_anchor"
-            elif idx == n:
-                layout = "closing_statement"
-                act = "closing"
+            elif lay in ("technical_specification", "data_visualization"):
                 ml = MotionLevel.SUBTLE_ENTRANCE
-                cam = "match_cut" if not brief.reduced_motion else None
                 tr = "morph"
-                rel = "closing_anchor_resolve"
+            elif lay in ("hero_product", "exploded_view", "bento_grid", "device_showcase"):
+                ml = MotionLevel.HERO_LAUNCH if intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE) else MotionLevel.FOCAL_REVEAL
+                tr = "morph"
             else:
-                layout = mid_pool[(idx - 2) % len(mid_pool)]
-                # Avoid back-to-back identical layouts
-                if slides and slides[-1].layout == layout:
-                    layout = mid_pool[(idx - 1) % len(mid_pool)]
-                act = "problem" if idx <= max(2, n // 3) else ("solution" if idx <= (2 * n) // 3 else "proof")
-                if layout in ("technical_specification", "data_visualization"):
-                    ml = MotionLevel.STATIC_READ if brief.reduced_motion else MotionLevel.SUBTLE_ENTRANCE
-                    cam = "focus_shift"
-                elif layout in ("exploded_view", "bento_grid", "device_showcase"):
-                    ml = MotionLevel.SUBTLE_ENTRANCE if brief.reduced_motion else MotionLevel.FOCAL_REVEAL
-                    cam = "product_disassembly" if layout == "exploded_view" else "device_screen_zoom"
-                else:
-                    ml = MotionLevel.SUBTLE_ENTRANCE if brief.reduced_motion else MotionLevel.STANDARD_SWITCH
-                    cam = "parallax"
-                tr = "morph" if not brief.reduced_motion else "fade"
-                rel = f"morph_from_s{idx - 1:02d}"
+                ml = MotionLevel.FOCAL_REVEAL if intensity == MotionIntensity.SHOWCASE else MotionLevel.STANDARD_SWITCH
+                tr = "morph"
 
-            if brief.reduced_motion and ml != MotionLevel.STATIC_READ:
-                ml = MotionLevel.SUBTLE_ENTRANCE
-
+            core_msg = si.summary.strip() or si.title.strip() or brief.goal
+            hero_tag = si.assets[0] if si.assets else f"{lay}_subject"
             slides.append(
                 SlidePlan(
                     slide_index=idx,
-                    act=act,
-                    layout=layout,
-                    visual_hero=f"{layout}_hero_s{idx:02d}",
-                    core_message=f"{brief.goal} — Slide {idx}",
+                    act=si.content_kind if si.content_kind != "auto" else ("opening" if idx == 1 else ("closing" if idx == n else "body")),
+                    layout=lay,
+                    visual_hero=hero_tag,
+                    core_message=core_msg,
                     motion_level=ml,
-                    camera_move=cam,
+                    camera_move=None if brief.reduced_motion else ("object_orbit" if lay == "hero_product" and brief.product_type == "hardware" else "parallax"),
                     transition_kind=tr,
-                    asset_needs=["product_render"] if layout in ("hero_product", "macro_detail", "exploded_view") else [],
-                    spatial_relation_prev=rel,
-                    estimated_hold_sec=round(sec_per_slide, 1),
+                    asset_needs=list(si.assets),
+                    spatial_relation_prev="opening_anchor" if idx == 1 else f"relay_from_s{idx - 1:02d}",
+                    estimated_hold_sec=hold,
                 )
             )
+
+        planner = TransitionPlanner(intensity=intensity)
+        storyboard = planner.build_storyboard(slides)
+        for idx in range(len(storyboard)):
+            slides[idx + 1].camera_move = storyboard[idx].recommended_transition
 
         open_count = sum(1 for s in slides if s.layout in OPEN_CANVAS_LAYOUTS)
         unique_layouts = len({s.layout for s in slides})
         return ArtDirectionPlan(
             theme=theme,
             copy_mode=copy_mode,
+            motion_intensity=intensity,
             target_slides=n,
             estimated_duration_min=brief.duration_min,
-            visual_direction=f"{theme.display_name} ({theme.mode} canvas, {brief.product_type} focus)",
-            color_strategy=f"Canvas #{theme.color('bg')} with primary accent #{theme.color('accent')} and 1-accent-per-slide discipline.",
-            typography_strategy=f"{theme.fonts.latin_primary} + {theme.fonts.cjk_bold}; scale {theme.type_scale.slide_title:.0f}pt title / {theme.type_scale.body:.0f}pt body.",
-            rhythm_summary=f"{n} slides (~{sec_per_slide:.1f}s/slide), {'reduced-motion safe' if brief.reduced_motion else 'alternating high-impact Morph & calm legibility beats'}.",
+            visual_direction=f"{theme.display_name} ({theme.mode} canvas, {brief.product_type}, {intensity.value} motion)",
+            color_strategy=f"Canvas #{theme.color('bg')} with primary accent #{theme.color('accent')}.",
+            typography_strategy=f"{theme.fonts.latin_primary} + {theme.fonts.cjk_bold}; {theme.type_scale.slide_title:.0f}pt/{theme.type_scale.body:.0f}pt.",
+            rhythm_summary=f"{n} content slides weighted by reading complexity ({min(s.estimated_hold_sec for s in slides):.1f}s–{max(s.estimated_hold_sec for s in slides):.1f}s).",
             slides=slides,
+            storyboard=storyboard,
             open_canvas_ratio=open_count / max(1, n),
             layout_diversity_score=unique_layouts / max(1, min(n, 10)),
         )

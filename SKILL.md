@@ -2,62 +2,76 @@
 name: apple-keynote-ppt
 description: >-
   Build cinematic, editable PowerPoint (.pptx) presentations with Apple Keynote-inspired visual
-  design, deterministic spatial Morph transitions, intelligent motion choreography, multi-theme
-  typography, optional Blender 3D studio renders, PowerPoint COM export, and 3-tier automated QA.
-  Activate when the user requests Apple Keynote or Magic-Move style slides, product launch keynotes,
-  hardware or software showcases, defense or pitch decks needing spatial motion, or upgrading an
-  existing deck with Morph choreography and visual verification. Do not force Apple styling onto
-  plain corporate or standard template decks unless requested.
+  design, 36 spatial relay Morph transitions, continuous cross-slide actor choreography, 5-stage
+  motion timelines, multi-theme typography, optional Blender 3D studio renders, PowerPoint COM
+  export, and 3-tier automated visual/video QA. Activate when the user requests Apple Keynote or
+  Magic-Move style slides, fluid spatial transitions, product launch keynotes, hardware or software
+  showcases, defense or pitch decks needing structured motion, or upgrading an existing deck.
+  Do not force Apple styling onto plain corporate or standard template decks unless requested.
 license: MIT
 metadata:
-  version: "2.0.0"
+  version: "2.1.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote PPT (`apple-keynote-ppt` v2.0.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.1.0 — Motion Continuity)
 
-Build **editable, presentation-ready `.pptx` decks** with structured narrative planning, disciplined art direction, deterministic spatial Morph choreography, and 3-tier automated quality assurance (`python-pptx` + `lxml` OOXML + optional Blender 3D & Windows PowerPoint COM).
+Build **editable, presentation-ready `.pptx` decks** where visual subjects continuously move, split, merge, zoom, and hand off focus across scenes—backed by `ArtDirection`, 36 named spatial relay transitions, auto-advancing Bridge Slides, OOXML motion timelines, optional Blender 3D & PowerPoint COM rendering, and 3-tier automated QA.
 
 ---
 
 ## Activation & Restraint Rules
 
-- **Respect User Scope**: Honor user-requested slide count, audience, language, and duration. Do not force fixed slide counts, mandatory climax quotas, or repetitive Bento summary cards.
-- **No Unrequested Apple Branding**: Never copy Apple logos, trademarks, or copyrighted product imagery. Use original or user-supplied assets.
-- **Fact Grounding**: Never invent benchmark numbers, experimental results, product specifications, or citations not provided by the user. Clearly label any placeholder/demo figures as demo data.
-- **Non-Destructive Existing Decks**: When editing or upgrading an existing `.pptx`, preserve the original file untouched by default and write to a new output path.
-- **Reduced Motion Option**: Support `reduced_motion=True` (caps motion to subtle cross-fades and static legibility) when the user prefers low-motion delivery.
+- **Respect User Scope & Slide Count**: Honor user-requested slide count, audience, language, and duration. When exact slide count is locked (`strict_slide_count=True`), never inject Bridge Slides or extra summary cards.
+- **Motion Intensity (`MotionIntensity`)**: Select `minimal`, `balanced`, `cinematic`, or `showcase` (`reduced_motion=True` automatically enforces `minimal` and preserves explicit non-Morph fades).
+- **No Unrequested Apple Branding & Strict Fact Grounding**: Never copy Apple trademarks/assets or invent metrics, benchmarks, or citations; mark demo data explicitly.
+- **Non-Destructive Existing Decks**: Preserve the original `.pptx` file untouched by default and write upgraded output to a new path.
+
+---
+
+## Core Motion Continuity Directives
+
+Whenever the user requests Keynote-style fluid animations, seamless handoffs, continuous spatial camera moves, Magic Move, or immersive product storytelling:
+
+1. **Plan Cross-Slide Chains First**: Build a continuous storyboard (`ArtDirector` + `TransitionPlanner`) before generating slides.
+2. **Track Persistent Subject Identity**: Register `!!` actor IDs (`ActorRegistry`) and spatial relationships so key objects stay connected across slides.
+3. **Prioritize Intentional Subject Handoffs**: Pick from the 36 spatial relays (`hero_to_feature`, `radial_explode`, `device_to_fullscreen`, `ui_element_extraction`, etc.) matched to narrative meaning.
+4. **Maintain Spatial Continuity**: Carry primary subjects forward cleanly instead of recreating unrelated shapes on every slide.
+5. **Eliminate Unrelated Per-Slide Rebuilds**: Do not treat disconnected slide generation + `add_morph()` as spatial choreography.
+6. **Avoid Uniform Motion Fatigue**: Never apply identical fly-in/fade presets to every slide.
+7. **Reject Decorative Glow Inflation**: Never fake motion continuity by matching `!!glow*`, footers, page numbers, or static backgrounds across slides.
+8. **Prefer Editable Native OOXML**: Drive PowerPoint Morph, `<p:timing>` easings, and `::` composite anchors first; isolate multi-beat gestures in auto-advancing Bridge Slides or explicitly labeled media when PowerPoint Morph cannot express them natively.
+9. **Contrast Reading Dwell vs High-Impact Beats**: Grant technical specification and chart slides calm reading dwell (`balanced`), while deploying `cinematic` / `showcase` choreography for product reveals and teardowns.
+10. **Render & Inspect Keyframes**: Always verify critical transitions in real PowerPoint renders (10-frame transition strips + SlideShow verification) when Windows Office is available.
 
 ---
 
 ## 6-Stage Production Workflow
 
 ### Stage 1: Narrative & Copywriting (`narrative_engine.py`)
-Choose the copy mode matching the occasion: `product_launch`, `academic_defense`, or `technical_presentation`. Distill one core idea per slide, link claims to real evidence in `FactLedger`, and generate natural presenter notes.
+Choose `product_launch`, `academic_defense`, or `technical_presentation`. Distill one core idea per slide, link claims to `FactLedger`, and author natural presenter notes.
 - Load details on demand: [storytelling.md](./references/storytelling.md) · [copywriting.md](./references/copywriting.md)
 
 ### Stage 2: Art Direction & Theme Selection (`art_director.py`, `theme_engine.py`, `layout_catalog.py`)
-Generate an internal `ArtDirectionPlan` before building slides: select one of 8 built-in themes (`keynote_dark`, `keynote_light`, `pro_titanium`, `intelligence_gradient`, `wwdc_developer`, `liquid_glass`, `education`, `cinematic`) or a custom `ThemeSpec`, choose from 20 specialized layouts (`hero_product`, `macro_detail`, `giant_typography`, `giant_metric`, `exploded_view`, `cinematic_split`, `before_after`, `full_bleed`, `bento_grid`, `ambient_minimal`, `product_comparison`, `technical_specification`, `timeline`, `feature_spotlight`, `device_showcase`, `gallery`, `process_flow`, `data_visualization`, `closing_statement`, `section_divider`), and vary spatial density so slides never collapse into monotonous rounded-rectangle cards.
+Create an `ArtDirectionPlan` from actual `SlideInput` content: choose among 8 themes (`keynote_dark`, `keynote_light`, `pro_titanium`, `intelligence_gradient`, `wwdc_developer`, `liquid_glass`, `education`, `cinematic`), 20 layout archetypes, and reading-weighted dwell budgets.
 - Load details on demand: [art_direction.md](./references/art_direction.md) · [typography.md](./references/typography.md) · [layout_catalog.md](./references/layout_catalog.md)
 
-### Stage 3: Materials, Mockups & Optional 3D Renders (`material_engine.py`, `blender_renderer.py`)
-Apply physically grounded visual components (true multi-layer `liquid_glass` compositing with native fallback, circular radial `atmospheric_glow`, `device_mockup`, `floating_product`, `gradient_typography`, `rounded_image_mask`). If the user supplies a 3D model (`.blend`, `.glb`, `.gltf`, `.obj`, `.fbx`) and Blender is available, render studio hero, macro, exploded, or turntable shots non-destructively.
+### Stage 3: Materials & Blender 3D Studio Renders (`material_engine.py`, `blender_renderer.py`)
+Use `liquid_glass`, `atmospheric_glow`, `device_mockup`, `floating_product`, and optional Blender 4.x studio renders (`.blend`, `.glb`, `.gltf`, `.obj`, `.fbx`) with soft contact shadows and crisp cutouts.
 - Load details on demand: [material_system.md](./references/material_system.md) · [blender_workflow.md](./references/blender_workflow.md)
 
-### Stage 4: Spatial Morph & Motion Choreography (`morph_engine.py`, `camera_engine.py`, `animation_engine.py`)
-Assign `!!` persistent anchors across consecutive slides using `SceneGraph` and `SmartTextMatcher` (keeping unchanged titles continuous while preventing CJK Morph ghosting on differing titles). Use `::` composite naming (`!!phone::frame`, `!!phone::screen`) for multi-part objects, choose from 7 signature Morph archetypes + 15 spatial camera/motion moves, and apply `MotionDirector` (`6` motion levels from `STATIC_READ` to `HERO_LAUNCH`) with idempotent OOXML `<p:timing>` (`replace`, `merge`, `preserve`, or `clear_generated_animations`).
-- Load details on demand: [motion_choreography.md](./references/motion_choreography.md) · [camera_language.md](./references/camera_language.md)
+### Stage 4: Motion Continuity, 36 Transitions & 5-Stage Timelines (`continuity_engine.py`, `choreography_engine.py`, `motion_timeline.py`)
+Use `deck.transition(...)`, `deck.handoff(...)`, `deck.sequence(...)`, `MotionTimeline`, and optional `BridgeSlideManager` alongside `SmartTextMatcher` (preventing CJK title ghosting).
+- Load details on demand: [motion_continuity.md](./references/motion_continuity.md) · [transition_gallery.md](./references/transition_gallery.md) · [motion_choreography.md](./references/motion_choreography.md) · [camera_language.md](./references/camera_language.md)
 
-### Stage 5: Optional PowerPoint COM Media & Export (`export_powerpoint.ps1`, `powerpoint_com.py`)
-On Windows with Microsoft PowerPoint installed, optionally inject native `.glb` 3D models (`Model3D.RotationX/Y/Z`), embed `.mp4` videos with poster frames, attach `.wav` transition foley, and export high-res PNGs or MP4 video with safe COM lifecycle handling (never closing unrelated user presentations).
+### Stage 5: Optional PowerPoint COM Export & SlideShow Verification (`export_powerpoint.ps1`, `powerpoint_com.py`)
+On Windows with Microsoft PowerPoint, inject `.glb` 3D models, embed `.mp4` videos, attach `.wav` SFX, export PNGs/MP4 (`-UseTimings`), and verify live SlideShow forward/reverse/goto & Bridge auto-advance (`-VerifySlideShow`).
 
-### Stage 6: 3-Tier Automated QA & Visual Inspection (`qa_runner.py`)
-Run the unified auditor immediately after generating `.pptx`:
+### Stage 6: 3-Tier Automated QA & Continuity Audit (`qa_runner.py`, `transition_audit.py`)
 ```bash
 python scripts/qa_runner.py path/to/deck.pptx --out-dir qa_out --auto-fix
+python -c "from scripts import audit_continuity; print(audit_continuity('path/to/deck.pptx', profile='showcase'))"
 ```
-- **Tier 1 (`audit_structure.py`)**: OOXML validity, namespace-accurate Morph inspection, idempotency, rotated OBB & `<p:grpSp>` geometry, composite-aware trajectory crossing, off-canvas bleed, font & image integrity.
-- **Tier 2 (`audit_visual.py`)**: Rendered PNG checks (truncation, WCAG contrast, alignment, whitespace, contact sheets).
-- **Tier 3 (`audit_motion.py`)**: Rendered MP4 analysis (`t00/t25/t50/t75/t100/t_text` extraction, CJK title ghosting, black frames, flicker, Morph continuity).
-- Visually inspect generated contact sheets and key transition strips before final delivery.
+- **5-State Verdict**: `PASS`, `FAIL`, `PARTIAL` (when PNG/MP4 skipped), `SKIPPED`, `NEEDS_VISUAL_REVIEW`.
+- **10-Frame Dynamic Inspection**: Extracts `0%, 10%, 25%, 40%, 50%, 60%, 75%, 90%, 100%, t_text` plus `motion_timeline.json` and 3-level CJK ghosting verification (`TITLE_GHOSTING_RISK` / `SUSPECTED` / `CONFIRMED`).
 - Load details on demand: [quality_standards.md](./references/quality_standards.md)

@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from scripts import DeckBuilder
 from scripts.audit_motion import audit_motion
@@ -46,16 +46,32 @@ def test_tier3_motion_catches_black_frames_and_title_ghosting(tmp_path: Path):
     pptx_p = tmp_path / "ghost_test.pptx"
     deck.save(pptx_p)
 
-    # Synthesize a 40-frame MP4 containing an unexpected black-frame flash & static transition jump
+    # Synthesize a 40-frame MP4 containing an unexpected black flash (f2..6) & mid-transition overlapping ghosting stripes (f16..24)
     frames_dir = tmp_path / "frames"
     frames_dir.mkdir()
-    for i in range(40):
-        col = (2, 2, 2) if 15 <= i <= 20 else ((20, 30, 50) if i < 20 else (30, 55, 90))
-        im = Image.new("RGB", (640, 360), col)
-        d = ImageDraw.Draw(im)
-        if not (15 <= i <= 20):
-            d.rectangle([80, 60, 480, 120], fill=(230, 235, 245))
-        im.save(frames_dir / f"f{i:03d}.png")
+    im_a = Image.new("RGB", (640, 360), (18, 22, 34))
+    da = ImageDraw.Draw(im_a)
+    for x in range(90, 290, 20):
+        da.rectangle([x, 55, x + 5, 115], fill=(242, 246, 255))
+    da.rectangle([80, 180, 260, 290], fill=(45, 140, 245))
+
+    im_b = Image.new("RGB", (640, 360), (18, 22, 34))
+    db = ImageDraw.Draw(im_b)
+    for x in range(300, 500, 20):
+        db.rectangle([x, 55, x + 5, 115], fill=(242, 246, 255))
+    db.rectangle([320, 180, 500, 290], fill=(45, 140, 245))
+
+    im_blend = Image.blend(Image.blend(im_a, im_b, 0.5), ImageChops.lighter(im_a, im_b), 0.5)
+    im_black = Image.new("RGB", (640, 360), (2, 2, 2))
+    for i in range(100):
+        if 1 <= i <= 4:
+            im_black.save(frames_dir / f"f{i:03d}.png")
+        elif i < 36:
+            im_a.save(frames_dir / f"f{i:03d}.png")
+        elif i <= 52:
+            im_blend.save(frames_dir / f"f{i:03d}.png")
+        else:
+            im_b.save(frames_dir / f"f{i:03d}.png")
 
     mp4_p = tmp_path / "test_motion.mp4"
     subprocess.run(
@@ -89,7 +105,9 @@ def test_bounded_autofix_and_reports(tmp_path: Path):
 
     qa_dir = tmp_path / "qa_out"
     rep = run_qa(src, out_dir=qa_dir, auto_fix=True, max_fix_rounds=3)
-    assert rep["passed"] is True
+    assert rep["structure_passed"] is True
+    assert rep["status"] == "PARTIAL"
+    assert rep["full_verification_passed"] is False
     assert rep["autofix_rounds"] >= 1
     assert src.read_bytes() == orig_bytes  # Original untouched
     assert (qa_dir / "qa_report.json").is_file()

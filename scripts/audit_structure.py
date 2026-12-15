@@ -23,6 +23,7 @@ from .morph_engine import (
     P_NS,
     are_composite_siblings,
     inspect_transition,
+    read_deck_meta,
     segments_intersect_or_collinear,
 )
 
@@ -251,6 +252,7 @@ def audit_structure(
         }
 
     prs = Presentation(str(p))
+    deck_meta = read_deck_meta(prs)
     sw, sh = prs.slide_width / EMU, prs.slide_height / EMU
     slide_shapes: list[list[FlattenedShape]] = []
     slide_transitions = []
@@ -474,7 +476,8 @@ def audit_structure(
 
         if heroes:
             morph_pairs.append({"from": idx + 1, "to": idx + 2, "heroes": heroes, "has_morph": tr_b.is_morph, "duration_ms": tr_b.duration_ms})
-            if not tr_b.is_morph:
+            # Respect reduced_motion decks and explicit intentional non-Morph transitions (e.g. fade / fade_black)
+            if not tr_b.present and not deck_meta.get("reduced_motion", False):
                 findings.append(
                     AuditFinding(
                         1,
@@ -482,9 +485,22 @@ def audit_structure(
                         "error",
                         "deterministic",
                         idx + 2,
-                        f"Slide {idx + 2:02d} shares hero !! anchors {heroes[:5]} with Slide {idx + 1:02d} but lacks namespace-verified <p159:morph>.",
+                        f"Slide {idx + 2:02d} shares hero !! anchors {heroes[:5]} with Slide {idx + 1:02d} but has no transition.",
                         shapes=heroes,
                         autofixable=True,
+                    )
+                )
+            elif tr_b.present and not tr_b.is_morph:
+                findings.append(
+                    AuditFinding(
+                        1,
+                        "NON_MORPH_TRANSITION_PRESERVED",
+                        "info",
+                        "deterministic",
+                        idx + 2,
+                        f"Slide {idx + 2:02d} shares hero !! anchors {heroes[:5]} and explicitly uses '{tr_b.kind}' transition (preserved).",
+                        shapes=heroes,
+                        autofixable=False,
                     )
                 )
 
@@ -496,11 +512,11 @@ def audit_structure(
                 findings.append(
                     AuditFinding(
                         1,
-                        "TITLE_MORPH_GHOST_RISK",
+                        "TITLE_GHOSTING_RISK",
                         "warning",
                         "deterministic",
                         idx + 2,
-                        f"Slide {idx + 1:02d}->{idx + 2:02d}: different headlines share '!!title' under Morph ('{ta[:18]}' -> '{tb[:18]}'), risking CJK stroke ghosting.",
+                        f"Slide {idx + 1:02d}->{idx + 2:02d}: different headlines share '!!title' under Morph ('{ta[:18]}' -> '{tb[:18]}'), risking CJK/text stroke ghosting.",
                         shapes=["!!title"],
                         autofixable=True,
                     )
@@ -518,6 +534,8 @@ def audit_structure(
                 n1, a1, b1, box_a1, box_b1 = moving[i]
                 n2, a2, b2, box_a2, box_b2 = moving[j]
                 if math.hypot(a1[0] - a2[0], a1[1] - a2[1]) < 0.30:
+                    continue
+                if math.hypot(b1[0] - b2[0], b1[1] - b2[1]) < 0.30:
                     continue
                 if are_composite_siblings(n1, n2, box_a1, box_a2, box_b1, box_b2):
                     continue

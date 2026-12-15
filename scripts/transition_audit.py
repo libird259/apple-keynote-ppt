@@ -1,0 +1,251 @@
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v2.1.0)."""
+from __future__ import annotations
+
+import json
+import math
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from pptx import Presentation
+
+from .audit_structure import EMU, flatten_slide_shapes
+from .continuity_engine import is_bridge_slide
+from .morph_engine import are_composite_siblings, inspect_transition, segments_intersect_or_collinear
+
+DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
+
+
+def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, str]:
+    """Return `(True, reason)` if an actor match must be excluded from meaningful subject continuity."""
+    name = fa.name
+    if name.startswith(DECORATIVE_PREFIXES):
+        return True, "chrome_or_glow"
+    if not fa.is_text and not fa.is_picture and fa.w >= sw * 0.92 and fa.h >= sh * 0.85 and abs(fa.x - fb.x) < 0.25 and abs(fa.y - fb.y) < 0.25:
+        return True, "full_canvas_backdrop"
+    # Off-canvas on both slides = invisible staging placeholder
+    a_out = fa.obb_x1 <= 0.0 or fa.obb_x0 >= sw or fa.obb_y1 <= 0.0 or fa.obb_y0 >= sh
+    b_out = fb.obb_x1 <= 0.0 or fb.obb_x0 >= sw or fb.obb_y1 <= 0.0 or fb.obb_y0 >= sh
+    if a_out and b_out:
+        return True, "invisible_both_slides"
+    dx = abs(fa.x - fb.x)
+    dy = abs(fa.y - fb.y)
+    dw = abs(fa.w - fb.w)
+    dh = abs(fa.h - fb.h)
+    drot = abs(fa.rotation_deg - fb.rotation_deg)
+    if max(dx, dy) < 0.10 and max(dw, dh) < 0.10 and drot < 1.0:
+        return True, "stationary"
+    return False, "meaningful"
+
+
+def audit_continuity(
+    pptx_path: str | Path,
+    *,
+    profile: str = "standard",  # "standard" | "showcase"
+    out_json: str | Path | None = None,
+) -> dict[str, Any]:
+    """Compute all 13 quantitative Motion Continuity metrics on any `.pptx` presentation."""
+    p = Path(pptx_path).resolve()
+    prs = Presentation(str(p))
+    sw, sh = prs.slide_width / EMU, prs.slide_height / EMU
+
+    n_phys = len(prs.slides)
+    bridge_indices: set[int] = set()
+    content_slides: list[int] = []
+    flat_per_slide = []
+    tr_per_slide = []
+
+    for idx, sl in enumerate(prs.slides):
+        snum = idx + 1
+        flat_per_slide.append(flatten_slide_shapes(sl))
+        tr_per_slide.append(inspect_transition(sl))
+        if is_bridge_slide(sl) is not None:
+            bridge_indices.add(snum)
+        else:
+            content_slides.append(snum)
+
+    total_transitions = max(0, n_phys - 1)
+    content_transitions = max(0, len(content_slides) - 1)
+
+    meaningful_transitions = 0
+    total_subject_matches = 0
+    meaningless_bg_matches = 0
+    hard_cuts = 0
+    collisions = 0
+    total_travel_in = 0.0
+    total_anim_ms = 0
+    transition_kinds: Counter[str] = Counter()
+    chain_tracker: dict[str, list[int]] = {}
+    per_pair: list[dict[str, Any]] = []
+
+    for idx in range(total_transitions):
+        sa_num, sb_num = idx + 1, idx + 2
+        fa_map = {f.name: f for f in flat_per_slide[idx] if f.name.startswith("!!")}
+        fb_map = {f.name: f for f in flat_per_slide[idx + 1] if f.name.startswith("!!")}
+        tr_b = tr_per_slide[idx + 1]
+        transition_kinds[tr_b.kind if tr_b.present else "hard_cut"] += 1
+        if tr_b.present and tr_b.duration_ms:
+            total_anim_ms += int(tr_b.duration_ms)
+        if not tr_b.present:
+            hard_cuts += 1
+
+        shared = sorted(set(fa_map) & set(fb_map))
+        pair_meaningful: list[str] = []
+        pair_bg: list[str] = []
+        pair_travel = 0.0
+        pair_sigs: list[str] = []
+        moving: list[tuple[str, tuple[float, float], tuple[float, float], tuple[float, float, float, float], tuple[float, float, float, float]]] = []
+
+        for nm in shared:
+            fa, fb = fa_map[nm], fb_map[nm]
+            excluded, reason = _is_decorative_or_stationary(fa, fb, sw, sh)
+            if excluded:
+                if reason in ("chrome_or_glow", "full_canvas_backdrop", "stationary"):
+                    pair_bg.append(nm)
+                continue
+            pair_meaningful.append(nm)
+            ca, cb = fa.center, fb.center
+            dx, dy = cb[0] - ca[0], cb[1] - ca[1]
+            dw, dh = fb.w - fa.w, fb.h - fa.h
+            drot = fb.rotation_deg - fa.rotation_deg
+            dist = math.hypot(dx, dy)
+            pair_travel += dist
+            if abs(drot) >= 3.0:
+                pair_sigs.append("rotate_orbit")
+            elif (dw >= 0.8 or dh >= 0.8) and (fa.w * fa.h > 0.1) and (fb.w * fb.h) / max(0.01, fa.w * fa.h) >= 1.35:
+                pair_sigs.append("zoom_in")
+            elif (dw <= -0.8 or dh <= -0.8) and (fb.w * fb.h) / max(0.01, fa.w * fa.h) <= 0.75:
+                pair_sigs.append("zoom_out")
+            elif abs(dx) >= 1.2 and abs(dx) >= 1.8 * abs(dy):
+                pair_sigs.append("pan_horizontal")
+            elif abs(dy) >= 0.9 and abs(dy) >= 1.8 * abs(dx):
+                pair_sigs.append("pan_vertical")
+            else:
+                pair_sigs.append("hero_reposition")
+            if dist > 0.5:
+                moving.append((nm, ca, cb, fa.obb, fb.obb))
+
+            if nm not in chain_tracker:
+                chain_tracker[nm] = [sa_num]
+            if sb_num not in chain_tracker[nm]:
+                chain_tracker[nm].append(sb_num)
+
+        for i in range(len(moving)):
+            for j in range(i + 1, len(moving)):
+                n1, a1, b1, oa1, ob1 = moving[i]
+                n2, a2, b2, oa2, ob2 = moving[j]
+                if math.hypot(a1[0] - a2[0], a1[1] - a2[1]) < 0.30:
+                    continue
+                if math.hypot(b1[0] - b2[0], b1[1] - b2[1]) < 0.30:
+                    continue
+                if are_composite_siblings(n1, n2, oa1, oa2, ob1, ob2):
+                    continue
+                if segments_intersect_or_collinear(a1, b1, a2, b2):
+                    collisions += 1
+
+        is_meaningful = tr_b.is_morph and len(pair_meaningful) > 0
+        if is_meaningful:
+            meaningful_transitions += 1
+        total_subject_matches += len(pair_meaningful)
+        meaningless_bg_matches += len(pair_bg)
+        total_travel_in += pair_travel
+
+        if not tr_b.is_morph or not pair_meaningful:
+            geo_pattern = f"non_morph:{tr_b.kind}"
+        elif sb_num in bridge_indices:
+            geo_pattern = "bridge_stage"
+        elif len(pair_meaningful) >= 4:
+            # Distinguish outward spread vs inward convergence vs general reflow
+            avg_span_a = sum(math.hypot(fa_map[n].center[0] - sw / 2, fa_map[n].center[1] - sh / 2) for n in pair_meaningful) / len(pair_meaningful)
+            avg_span_b = sum(math.hypot(fb_map[n].center[0] - sw / 2, fb_map[n].center[1] - sh / 2) for n in pair_meaningful) / len(pair_meaningful)
+            if avg_span_b - avg_span_a >= 0.8:
+                geo_pattern = "radial_explode"
+            elif avg_span_a - avg_span_b >= 0.8:
+                geo_pattern = "magnetic_converge"
+            else:
+                geo_pattern = "multi_actor_reflow"
+        elif len(pair_meaningful) >= 2:
+            geo_pattern = f"handoff_{pair_sigs[0]}"
+        else:
+            geo_pattern = pair_sigs[0] if pair_sigs else "hero_reposition"
+
+        per_pair.append(
+            {
+                "from": sa_num,
+                "to": sb_num,
+                "is_bridge": sb_num in bridge_indices,
+                "transition": tr_b.kind,
+                "motion_pattern": geo_pattern,
+                "duration_ms": tr_b.duration_ms,
+                "meaningful_actors": pair_meaningful,
+                "excluded_bg_or_stationary": pair_bg,
+                "travel_in": round(pair_travel, 2),
+            }
+        )
+
+    # Calculate longest continuous chain counted in CONTENT slides
+    max_chain_len = 0
+    longest_actor = None
+    for aid, phys_slides in chain_tracker.items():
+        content_len = sum(1 for s in phys_slides if s not in bridge_indices)
+        if content_len > max_chain_len:
+            max_chain_len = content_len
+            longest_actor = aid
+
+    # Measure distinct spatial choreography patterns using true geometric transform classes
+    distinct_patterns: set[str] = {pair["motion_pattern"] for pair in per_pair}
+
+    most_common_pat = Counter(
+        pair["motion_pattern"] for pair in per_pair
+    ).most_common(1)
+    repeated_ratio = (most_common_pat[0][1] / max(1, total_transitions)) if most_common_pat else 0.0
+
+    continuity_rate = meaningful_transitions / max(1, total_transitions)
+    # Estimate static reading time conservatively (~2.2s default per content slide minus animation time)
+    static_read_sec = round(max(0.0, len(content_slides) * 2.2 - total_anim_ms / 1000.0), 2)
+
+    metrics = {
+        "1_subject_continuity_rate": round(continuity_rate, 3),
+        "2_meaningful_handoff_ratio": round(meaningful_transitions / max(1, content_transitions), 3),
+        "3_max_continuity_chain_length": max_chain_len,
+        "3b_longest_chain_actor": longest_actor,
+        "4_repeated_animation_ratio": round(repeated_ratio, 3),
+        "5_animation_type_distribution": dict(transition_kinds),
+        "6_morph_subject_matches": total_subject_matches,
+        "7_total_animation_duration_ms": total_anim_ms,
+        "8_static_reading_time_sec": static_read_sec,
+        "9_bridge_slide_count": len(bridge_indices),
+        "10_total_subject_travel_in": round(total_travel_in, 2),
+        "11_unexpected_hard_cut_count": hard_cuts,
+        "12_trajectory_collision_count": collisions,
+        "13_meaningless_bg_match_count": meaningless_bg_matches,
+        "distinct_choreography_variants": len(distinct_patterns),
+        "physical_slides": n_phys,
+        "content_slides": len(content_slides),
+    }
+
+    showcase_checks: dict[str, Any] = {}
+    passed = collisions == 0
+    if profile == "showcase":
+        showcase_checks = {
+            "continuity_rate_ge_70pct": continuity_rate >= 0.70,
+            "chain_length_ge_5": max_chain_len >= 5,
+            "distinct_patterns_ge_8": len(distinct_patterns) >= 8,
+            "has_multi_actor_choreography": any(len(p["meaningful_actors"]) >= 4 for p in per_pair),
+            "zero_collisions": collisions == 0,
+        }
+        passed = all(showcase_checks.values())
+
+    report = {
+        "pptx": str(p),
+        "profile": profile,
+        "passed": passed,
+        "metrics": metrics,
+        "showcase_checks": showcase_checks,
+        "transitions": per_pair,
+    }
+    if out_json is not None:
+        jp = Path(out_json)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    return report

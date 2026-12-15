@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt`)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.1.0)
 
 简体中文 | [English](./README.en.md)
 
@@ -7,40 +7,129 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-30D158)](./LICENSE)
 
-一套兼容 **OpenAI Codex**、**Claude Code** 与 **Google Antigravity** 的 Agent Skill。通过 Python OOXML 引擎、`ArtDirector` 视觉导演、空间 Morph 编舞与三层自动质检，生成**真正可编辑、无中文重影、经过 PowerPoint 实渲验收**的演示文稿（`.pptx`）。
-
-![Apple Keynote PPT 实渲作品横幅](./docs/previews/banner.png)
-
-## 动态转场效果预览
-
-以下动画截取自本仓库 **Demo 1** 经 **Microsoft PowerPoint COM** 实际导出的 30fps 视频（包含 Blender 3D 工作室渲染图与原生 `.glb` 3D 模型跨页旋转 Morph）：
-
-![PowerPoint 实渲动态转场预览](./docs/previews/motion_preview.gif)
+一套兼容 **OpenAI Codex**、**Claude Code** 与 **Google Antigravity** 的 Agent Skill。以 **Motion Continuity Engine**、**36 种空间接力转场**、**5 阶段物理时间线**、**无感 Bridge Slide 自动过渡页**、**Blender 4.5 工作室渲染**与 **3 层动态视频验收**为核心，生成**跨页连续运动、100% 原生可编辑、经过 Microsoft PowerPoint 实渲与放映验收**的演示文稿（`.pptx`）。
 
 ---
 
-## 核心能力
+## 动态演示集锦（Microsoft PowerPoint 原生实渲）
 
-- **视觉导演与 20 种专业版式（`scripts/art_director.py`, `scripts/layout_catalog.py`）**：制作前先基于演讲场合、时长、受众与目标页数规划色彩、字体与版式节奏，拒绝所有内容机械套圆角卡片；覆盖 `hero_product`、`macro_detail`、`giant_typography`、`giant_metric`、`exploded_view`、`cinematic_split`、`before_after`、`full_bleed`、`bento_grid`、`ambient_minimal`、`product_comparison`、`technical_specification`、`timeline`、`feature_spotlight`、`device_showcase`、`gallery`、`process_flow`、`data_visualization`、`closing_statement`、`section_divider`。
-- **空间镜头与跨页对象管理（`scripts/camera_engine.py`, `scripts/morph_engine.py`）**：升级 7 大空间 Morph 编舞并新增 15 种空间镜头语言（`camera_push_in`、`camera_pull_out`、`parallax`、`match_cut`、`mask_reveal`、`continuous_canvas`、`focus_shift`、`object_orbit`、`depth_transition`、`product_assembly`、`product_disassembly`、`device_screen_zoom`、`seamless_gallery`、`layered_reveal`、`cinematic_typography`）。
-- **智能文字防重影与幂等动画（`scripts/morph_engine.py`, `scripts/animation_engine.py`）**：`SmartTextMatcher` 自动识别跨页标题是否一致，避免不同中文标题在 Morph 时产生笔画重影；`<p:timing>` 生成记录于标准 `<p:extLst>` 清单，支持 `replace`、`merge`、`preserve` 与 `clear_generated_animations`，不破坏原文件已有动画。
-- **高级材质与多主题系统（`scripts/material_engine.py`, `scripts/theme_engine.py`）**：提供 8 套内置主题、自定义 JSON 主题注册、跨平台中英文字体回退及 15 种视觉组件，其中 `liquid_glass` 支持背景采样、毛玻璃模糊、边缘折射、RGB 色散、高光与原生 OOXML 降级。
-- **可选 Blender 3D 与 PowerPoint COM（`scripts/blender_renderer.py`, `scripts/export_powerpoint.ps1`）**：有 Blender 时可无损归一化并渲染 `.blend/.glb/.gltf/.obj/.fbx` 产品图；在 Windows PowerPoint 可用时支持 `.glb` 原生 3D 模型旋转、MP4/封面嵌入、转场 `.wav` 音效及高分 PNG/MP4 导出，且严格保护用户已打开的其它演示文稿。
-- **三层自动质检（`scripts/qa_runner.py`）**：涵盖 Tier 1（OOXML 命名空间、旋转包围盒、组合对象识别与轨迹交叉）、Tier 2（实渲 PNG WCAG 2.1 对比度、截断与联系表）及 Tier 3（PyAV/FFmpeg 视频帧分析与转场检查条），支持有界自动修复与 JSON/Markdown 报告。
+> 🎬 **真实来源说明**：以下动态画面与 [Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) 中的 `motion_continuity_highlight_reel.mp4` 均直接剪辑自 **Microsoft PowerPoint Office 16 COM (`CreateVideo -UseTimings`, 720p, 30 fps)** 导出的真实幻灯片视频（含 Blender 4.5 Cycles OptiX 渲染与原生 `.glb` 3D 嵌入），**未在后期添加任何 PPT 原生工程中不存在的虚假特效**。
+
+![PowerPoint 实渲连续转场集锦](./docs/previews/v21_highlight_reel.gif)
 
 ---
 
-## 实际作品画廊
+## Before / After：v2.0.0 vs v2.1.0 动画连续性对比
 
-> 所有展示案例均由本仓库 `examples/` 中的 Python 脚本生成，并通过 **Microsoft PowerPoint 桌面版** 实际渲染导出。案例中的性能指标与对比数值已明确标注为**演示模拟数据**。
+在 v2.0.0 独立评审中，排除页脚、页码与背景光晕后，3 套示例共 25 次转场仅 **4 次（16.0%）**存在显式主体连续匹配。v2.1.0 引入跨页 `ActorRegistry` 与 `TransitionPlanner` 后，所有官方示例的主体视觉连续性得到彻底重构：
 
-| Demo 1：智能硬件发布会（`pro_titanium`） | Demo 2：现代软件发布会（`liquid_glass`） | Demo 3：学术与工程答辩（`education`） |
-|---|---|---|
-| [![Demo 1](./docs/previews/demo1_preview.png)](./examples/demo1_hardware_launch/README.md) | [![Demo 2](./docs/previews/demo2_preview.png)](./examples/demo2_software_launch/README.md) | [![Demo 3](./docs/previews/demo3_preview.png)](./examples/demo3_academic_defense/README.md) |
-| Blender 3D 渲染 + 原生 `.glb` 旋转 + 遮挡炸开 + Bento 总结 | 多层光学 Liquid Glass + 桌面屏幕推进 + 多端联动 | 中文智能防重影标题 + 细线参数表 + 实验柱状图与消融对比 |
-| [脚本与 PPTX](./examples/demo1_hardware_launch/) | [脚本与 PPTX](./examples/demo2_software_launch/) | [脚本与 PPTX](./examples/demo3_academic_defense/) |
+![v2.0.0 vs v2.1.0 主体动画连续性实测对比](./docs/previews/continuity_ab_v21.png)
 
-完整渲染视频（`.mp4`）与对应 `.pptx` 文件可直接在 [GitHub Releases v2.0.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.0.0) 下载。
+| 演示项目 | v2.0.0 主体连续率 | v2.1.0 主体连续率 | 主体匹配数 | 最长连续链 | Bridge 自动过渡页 |
+|---|---|---|---|---|---|
+| **AeroCore S1 Showcase（新增旗舰）** | — | **100.0% (20/20)** | **43** | **8 页（`!!aerocore_hero`）** | 1（单次点击自动推进） |
+| **Demo 1：硬件发布会（AetherOne）** | 22.2% (2/9) | **100.0% (9/9)** | **19** | **7 页** | 0 |
+| **Demo 2：软件发布会（LumenFlow）** | 28.6% (2/7) | **100.0% (7/7)** | **13** | **5 页** | 0 |
+| **Demo 3：中文学术答辩（Education）** | 0.0% (0/9) | **88.9% (8/9)** | **8** | **4 页（克制学术节奏）** | 0 |
+
+---
+
+## v2.1.0 核心能力
+
+- **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
+- **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
+- **5 阶段时间线与 OOXML 物理缓动（`motion_timeline.py`）**：支持 `with_previous`、`after_previous`、`stagger`、`cascade`、`synchronized_finish` 及 `decelerated_glide`、`subtle_overshoot`（真实 3 关键帧 `<p:animScale><p:tavLst>`）等 OOXML `<p:timing>` 节点。
+- **无感中间状态页（Bridge Slides）**：按需插入 `advClick="0" advTm="50"` 自动过渡页实现单次点击完成多阶段接力，已在 PowerPoint COM 真实 `SlideShowSettings.Run()` 实测正向自动跳转，并在 `strict_slide_count=True` 时严格禁用。
+- **13 项防刷分连续性审计（`transition_audit.py`）**：严格剔除 `!!glow*`、页脚、页码、固定标题栏、画布外占位及静止全屏背景，准确评估主体移动距离、轨迹碰撞（同时豁免同心放射拆解与磁吸汇聚）与多样性。
+- **三层 QA 升级与 5 状态裁决（`qa_runner.py`, `audit_motion.py`）**：
+  - 区分 `PASS` / `FAIL` / `PARTIAL`（跳过 PNG 或 MP4 检查时绝不报 `PASS`）/ `SKIPPED` / `NEEDS_VISUAL_REVIEW`。
+  - Tier 3 提取 **10 关键帧**（`0%, 10%, 25%, 40%, 50%, 60%, 75%, 90%, 100%, t_text`），导出 `motion_timeline.json` 与独立转场 MP4 片段，严格分离结构风险 `TITLE_GHOSTING_RISK`、视觉存疑 `TITLE_GHOSTING_SUSPECTED` 与像素实证 `TITLE_GHOSTING_CONFIRMED`。
+
+---
+
+## 旗舰作品与案例画廊
+
+> 所有展示画面均来自 `examples/` 可复现 Python 脚本生成的 `.pptx` 并由 **Microsoft PowerPoint COM** 导出。模拟性能数据均明确标为演示数据。
+
+| 旗舰 Demo：AeroCore S1（20 节拍 · Blender Cycles OptiX） | Demo 1：智能硬件发布会（`pro_titanium`） | Demo 2：现代软件发布会（`liquid_glass`） | Demo 3：中文学术与工程答辩（`education`） |
+|---|---|---|---|
+| [![AeroCore Showcase](./docs/previews/showcase_preview.png)](./examples/motion_showcase/build_motion_showcase.py) | [![Demo 1](./docs/previews/demo1_preview.png)](./examples/demo1_hardware_launch/README.md) | [![Demo 2](./docs/previews/demo2_preview.png)](./examples/demo2_software_launch/README.md) | [![Demo 3](./docs/previews/demo3_preview.png)](./examples/demo3_academic_defense/README.md) |
+| Blender 4.5 倒角金属机身 + OLED/M1 芯片特写 + 原生 `.glb` + Bridge 页 + 100% 连续链路 | 9/9 主体连续接力 + 原生 `.glb` 3D 旋转 + 遮挡炸开 + Bento | 7/7 主体连续接力 + 多层光学 Liquid Glass + 桌面/手机接力 | 8/9 克制连续过渡 + 细线技术参数表 + 实验柱状图与消融对照 |
+
+完整演示 `.pptx` 与 30fps MP4 视频请前往 [GitHub Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) 下载。
+
+---
+
+## 36 种空间转场画廊与原生兼容性
+
+全部 36 个独立 `.pptx` 与汇总画册位于 [`examples/transition_gallery/`](./examples/transition_gallery/)，完整参数与降级说明见 [transition_gallery.md](./references/transition_gallery.md)：
+
+<details>
+<summary>点击展开六大分类（01–36）PowerPoint 实渲起止对照画廊</summary>
+
+| A. 主体接力 (01–06) | B. 拆解与聚合 (07–12) |
+|---|---|
+| ![Category A](./docs/previews/transitions_cat_A.png) | ![Category B](./docs/previews/transitions_cat_B.png) |
+
+| C. 连续镜头 (13–20) | D. UI 与设备接力 (21–26) |
+|---|---|
+| ![Category C](./docs/previews/transitions_cat_C.png) | ![Category D](./docs/previews/transitions_cat_D.png) |
+
+| E. 数据与结构接力 (27–32) | F. 高级揭示 (33–36) |
+|---|---|
+| ![Category E](./docs/previews/transitions_cat_E.png) | ![Category F](./docs/previews/transitions_cat_F.png) |
+
+</details>
+
+### 实现方式与 PowerPoint 原生兼容性对照
+
+| 动画类别 | 实现机制 | 原生可编辑 | 说明与诚实限制 |
+|---|---|---|---|
+| **1 对 1 移动/缩放/裁剪/视角切换** | PowerPoint 原生 `<p159:morph>` | ✅ 100% | 单页直接支持位移、尺度与裁剪位置连续插值 |
+| **1 对 N 炸开 / N 对 1 聚合** | 原生 Morph + 遮挡预置（`z_seed < z_core`） | ✅ 100% | PowerPoint 原生不支持单 ID 裂变，需通过同层序预置与非交叉轨线完成 |
+| **多阶段连续擦除与运镜** | Bridge Slide（`advClick="0" advTm="50"`） | ✅ 100% | 单次翻页自动跨状态页播放；严格锁定物理页数时自动退化为单页实现 |
+| **真 3D 环绕旋转 / 门户透视** | Windows COM `.glb` 3D 模型 / Blender 多角度渲染 / 镂空 PNG | ⚠️ 需 3D 模型或 PNG | 原生 `.glb` 仅在 Windows PowerPoint 可见立体旋转；通用模式以高精度 Blender PNG 序列替代 |
+| **时间线延迟、错落与微过冲** | 原生 OOXML `<p:timing>` (`accel`/`decel` 与 `<p:tavLst>`) | ✅ 100% | PowerPoint 原生 Morph 本身不支持每对象独立延时或自定义三次贝塞尔曲线，精细时序通过页内时间线或 Bridge 页实现 |
+
+---
+
+## Motion Continuity 快速代码接入
+
+```python
+from scripts import DeckBuilder, MotionIntensity, audit_continuity
+
+deck = DeckBuilder(
+    "AeroCore Briefing",
+    theme="keynote_dark",
+    motion_intensity=MotionIntensity.CINEMATIC,
+)
+
+# 1. 连续多幕序列（Bridge 页单次点击自动过渡）
+scenes = deck.sequence(
+    scenes=[
+        {"title": "产品亮相", "actor": "aerocore", "effect": "hero_to_feature"},
+        {"title": "深入内部", "actor": "aerocore", "effect": "infinite_push_in"},
+        {"actor": "aerocore", "effect": "device_to_fullscreen", "is_bridge": True, "duration_ms": 420},
+        {"title": "全屏界面", "actor": "aerocore", "effect": "device_to_fullscreen"},
+    ],
+    mode="continuous",
+    advance="single_click",
+)
+
+# 2. 1 对 N 放射拆解 -> 磁吸汇聚
+_, sb, _ = deck.handoff(
+    source_actor="aerocore",
+    target_actors=["mic", "heatsink", "impeller", "thread"],
+    effect="radial_explode",
+    source_slide=scenes[-1],
+    stagger_ms=65,
+)
+deck.transition(source=sb, effect="magnetic_assembly", actor="aerocore")
+deck.save("continuity_demo.pptx")
+
+# 3. 连续性与三层质量检查
+print(audit_continuity("continuity_demo.pptx")["metrics"])
+```
 
 ---
 
@@ -49,163 +138,54 @@
 ### macOS / Linux (Bash)
 
 ```bash
-# OpenAI Codex（个人全局目录 / 标准共享目录）
 git clone https://github.com/libird259/apple-keynote-ppt.git ~/.codex/skills/apple-keynote-ppt
-# 或共享目录：
-git clone https://github.com/libird259/apple-keynote-ppt.git ~/.agents/skills/apple-keynote-ppt
-
-# Claude Code（个人全局目录）
-git clone https://github.com/libird259/apple-keynote-ppt.git ~/.claude/skills/apple-keynote-ppt
-
-# Google Antigravity（全局配置目录）
-git clone https://github.com/libird259/apple-keynote-ppt.git ~/.gemini/config/skills/apple-keynote-ppt
-
-# 安装核心 Python 依赖
-python3 -m pip install -e ~/.agents/skills/apple-keynote-ppt
+# 或共享目录 / Claude Code / Antigravity：
+# ~/.agents/skills/apple-keynote-ppt | ~/.claude/skills/apple-keynote-ppt | ~/.gemini/config/skills/apple-keynote-ppt
+python3 -m pip install -e ~/.codex/skills/apple-keynote-ppt
 ```
 
 ### Windows (PowerShell)
 
 ```powershell
-# OpenAI Codex / 共享多智能体目录
 git clone https://github.com/libird259/apple-keynote-ppt.git "$HOME\.codex\skills\apple-keynote-ppt"
-git clone https://github.com/libird259/apple-keynote-ppt.git "$HOME\.agents\skills\apple-keynote-ppt"
-
-# Claude Code
-git clone https://github.com/libird259/apple-keynote-ppt.git "$HOME\.claude\skills\apple-keynote-ppt"
-
-# Google Antigravity
-git clone https://github.com/libird259/apple-keynote-ppt.git "$HOME\.gemini\config\skills\apple-keynote-ppt"
-
-# 安装核心 Python 依赖（可选视频质检增加 [video]）
-python -m pip install -e "$HOME\.agents\skills\apple-keynote-ppt"
+# 共享目录 / Claude Code / Antigravity：
+# "$HOME\.agents\skills\apple-keynote-ppt" | "$HOME\.claude\skills\apple-keynote-ppt" | "$HOME\.gemini\config\skills\apple-keynote-ppt"
+python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 ```
 
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases](https://github.com/libird259/apple-keynote-ppt/releases/latest) 下载 `apple-keynote-ppt-v2.0.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录，并运行 `pip install -e .`。
-- **项目级安装**：也可放在仓库根目录下的 `.agents/skills/apple-keynote-ppt` 或 `.claude/skills/apple-keynote-ppt`。
-- **更新**：进入安装目录执行 `git pull --ff-only`。
-- **卸载**：直接删除对应的 `apple-keynote-ppt` 文件夹即可。
+- **手动 ZIP 安装**：从 [Releases v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) 下载 `apple-keynote-ppt-v2.1.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **更新**：`git pull --ff-only`。
+- **卸载**：删除 `apple-keynote-ppt` 目录即可。
 
 </details>
 
 ---
 
-## 快速使用
-
-```python
-from scripts import CopyMode, DeckBuilder, MotionLevel
-
-deck = DeckBuilder("AetherOne Demo", theme="pro_titanium", copy_mode=CopyMode.PRODUCT_LAUNCH)
-deck.render_layout(
-    "hero_product",
-    {"eyebrow": "FLAGSHIP", "title": "Silence, machined.", "subtitle": "Laminar acoustic hub."},
-)
-s2 = deck.render_layout(
-    "giant_metric",
-    {"eyebrow": "DEMO DATA", "metric": "21.4 dBA", "title": "Quiet under sustained load."},
-)
-deck.add_morph(s2, dur=1050)
-deck.add_builds(s2, level=MotionLevel.FOCAL_REVEAL)
-deck.save("demo.pptx")
-```
-
-运行三层质检：
-
-```bash
-python scripts/qa_runner.py demo.pptx --out-dir qa_out --auto-fix
-```
-
-## Prompt 示例
-
-- **硬件发布会**：`使用 apple-keynote-ppt 为我的开源桌面空气净化器制作一套 10 页 pro_titanium 主题发布会 PPT，包含 Blender 渲染图位置、爆炸图与 Bento 总结页，并运行结构与视觉质检。`
-- **中文学术答辩**：`帮我把这篇论文实验数据整理成 10 页浅色 education 主题中文答辩 PPT，保证技术参数页静止易读，无中文标题重影。`
-- **旧 PPT 升级**：`请在不覆盖原文件的前提下，用 apple-keynote-ppt 为 existing_slides.pptx 增加跨页 Morph 转场与自动入场动画，并输出质检报告。`
-
----
-
-## 8 套主题实渲预览
-
-由 `DeckBuilder` 生成并经 **PowerPoint COM** 导出的全部 8 套内置主题：
-
-![8 套主题实渲图鉴](./docs/previews/themes_preview.png)
-
----
-
-## 动画效果与防重影对照（实渲验证）
-
-在 v1 中，所有页面标题均强制命名为 `!!title`，导致不同中文标题在 Morph 时产生明显的笔画重叠残影；v2 引入 `SmartTextMatcher`，仅在连续两页标题完全一致时保留 `!!title` 连续性，内容变化时自动切为滑入/淡出：
-
-![中文标题防重影实渲 A/B 对照](./docs/previews/title_ghosting_ab.png)
-
----
-
-## 平台兼容性矩阵
-
-| 功能模块 | Windows | macOS | Linux | 说明 |
-|---|---|---|---|---|
-| 核心 PPTX 生成 / 主题 / 版式 / 材质 | ✅ | ✅ | ✅ | 纯 Python 跨平台运行 |
-| Tier 1 OOXML 与轨迹交叉质检 | ✅ | ✅ | ✅ | 无 Office 依赖 |
-| Tier 2 PNG 视觉对比度与联系表 | ✅ | ✅ (需已有 PNG) | ✅ (需已有 PNG) | 自动导出需 Windows PowerPoint |
-| Tier 3 MP4 视频动态质检 | ✅ | ✅ (需已有 MP4) | ✅ (需已有 MP4) | 依赖 `av` (PyAV) 或 `ffmpeg` |
-| Blender 3D 自动化工作室渲染 | ✅ (可选) | ✅ (可选) | ✅ (可选) | 无 Blender 时自动跳过不影响核心功能 |
-| PowerPoint COM (.glb / MP4 / PNG 导出) | ✅ (可选) | ❌ | ❌ | 仅限安装桌面版 PowerPoint 的 Windows |
-
----
-
-## 工程架构
+## 工程架构与环境依赖
 
 ```text
 apple-keynote-ppt/
-├── SKILL.md                    # 精简技能入口与渐进式加载索引
-├── agents/openai.yaml          # Codex UI 与触发策略配置
-├── pyproject.toml              # 依赖、pytest 与 ruff 配置
-├── assets/
-│   ├── themes/                 # 8 套主题 JSON 配置
-│   ├── materials/catalog.json  # 15 种视觉组件参数与降级契约
-│   └── presets/                # 版式与运动等级预设
-├── references/                 # 10 份按需加载的专业设计/技术指南
-├── scripts/                    # 核心引擎、Blender 渲染、COM 与三层 QA
-├── examples/                   # 3 套可复现官方演示案例
-├── tests/                      # 单元、负向测试与 10 场景回归测试
-└── docs/                       # 架构说明与实渲预览图
+├── SKILL.md                          # 精简入口与 Motion Continuity 核心准则
+├── agents/openai.yaml                # Codex UI 配置
+├── assets/themes/, materials/, presets/  # 8 主题、15 材质、20 版式与 transitions_36.json
+├── references/                       # 12 份按需加载设计/技术参考文档
+├── scripts/                          # 连续性/编舞/时间线/材质/Blender/COM 与 3 层 QA 引擎
+├── examples/                         # AeroCore 旗舰展示、36 转场库、链式 API、3 套官方 Demo
+├── tests/                            # 75 项单元、负向、36 转场、COM/Blender 与回归测试
+└── docs/                             # 架构说明与 PowerPoint 实渲视觉预览
 ```
 
-更多模块交互细节请参阅 [architecture.md](./docs/architecture.md)。
+- **核心必选（纯 Python）**：Python `>= 3.10`、`python-pptx >= 1.0.0`、`lxml >= 5.0.0`、`Pillow >= 10.0.0`、`numpy >= 1.26.0`、`PyYAML >= 6.0`
+- **可选组件**：`av` (PyAV) 或系统 `ffmpeg`（Tier 3 视频分析）；Blender `3.6+`/`4.5+`（自动化 3D 工作室渲染）；Windows Microsoft PowerPoint（COM 导出 PNG/MP4、`VerifySlideShow` 与 `.glb`/视频嵌入）
 
 ---
 
-## 环境依赖
+## 已知限制与开源协议
 
-- **核心必选（纯 Python）**：Python `>= 3.10`、`python-pptx >= 1.0.0`、`lxml >= 5.0.0`、`Pillow >= 10.0.0`、`numpy >= 1.26.0`、`PyYAML >= 6.0`
-- **可选视频分析**：`av`（PyAV）或系统 `ffmpeg`
-- **可选 3D 渲染**：Blender `3.6+` / `4.x`
-- **可选自动化导出**：Windows 桌面版 Microsoft PowerPoint（用于 COM 导出 PNG/MP4 与注入原生 `.glb` / `.mp4` / `.wav`）
-
-## 常见问题
-
-1. **没有安装 PowerPoint 或 Blender 还能用吗？**
-   可以。核心 `.pptx` 生成、8 套主题、20 种版式、Liquid Glass 材质合成以及 Tier 1 OOXML 质检全部纯 Python 运行，不依赖 PowerPoint 或 Blender。
-2. **普通的办公汇报会被强制改成黑底苹果风吗？**
-   不会。v2 优化了触发描述，并支持浅色 `keynote_light` / `education` 主题与按需触发规则，不会对普通模板型请求强行套用发布会风格。
-3. **会覆盖我原来的 `.pptx` 文件或关闭我正打开的 PPT 吗？**
-   不会。`DeckBuilder.from_existing()` 与 `qa_runner.py --auto-fix` 默认禁止覆盖原文件；`export_powerpoint.ps1` 会检查并复用已有 PowerPoint 进程，绝不退出用户原有窗口。
-
-## 已知限制
-
-- PowerPoint **原生 3D `.glb` 模型注入**与 **MP4/PNG 自动导出**目前仅支持安装了桌面版 PowerPoint 的 Windows 环境（macOS/Linux 需手动打开生成的 `.pptx` 导出）。
-- Tier 2/Tier 3 中部分审美与碰撞检测（如文本截断、中文字孤字、转场瞬间碰撞）属于启发式分析，会生成联系表和 `transition_Sxx_Syy.png` 检查条供视觉复核。
-- 本项目不打包任何未授权商业字体（如 SF Pro / PingFang 字体文件），在各平台通过安全字体回退链自动映射。
-
-## Roadmap
-
-- 支持更多原生 OOXML 图表类型（折线图、散点图与双轴数据图）。
-- 支持 LibreOffice Impress 无头转图路径作为 Linux/macOS 下的 Tier 2 辅助预览备选。
-- 增加交互式 Keynote 时间轴规划预览器。
-
-## Contributing & License
-
-欢迎提交 Issue 与 Pull Request，请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [CHANGELOG.md](./CHANGELOG.md)。
-本项目基于 [MIT License](./LICENSE) 开源（Copyright © 2026 libird259）。
+- Windows PowerPoint COM 仅支持安装桌面版 Office 的 Windows 主机；macOS / Linux 下纯 Python 仍可完整生成所有 `.pptx` 并运行 Tier 1 结构与连续性审计。
+- PowerPoint 原生 Morph 不提供公开的自定义三次贝塞尔控制点，复杂缓动通过 `<p:timing>`、多关键帧 `<p:tavLst>` 或 Bridge Slides 表达。
+- 欢迎提交 Issue 与 Pull Request，请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [CHANGELOG.md](./CHANGELOG.md)。
+- 本项目基于 [MIT License](./LICENSE) 开源（Copyright © 2026 libird259）。

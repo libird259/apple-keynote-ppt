@@ -70,12 +70,23 @@ jobs:
               ("examples/demo1_hardware_launch/build_demo.py", "build/ci_demo1", "aetherone_launch.pptx"),
               ("examples/demo2_software_launch/build_demo.py", "build/ci_demo2", "lumenflow_launch.pptx"),
               ("examples/demo3_academic_defense/build_demo.py", "build/ci_demo3", "academic_defense.pptx"),
+              ("examples/motion_showcase/build_motion_showcase.py", "build/ci_showcase", "aerocore_s1_motion_showcase.pptx"),
+              ("examples/continuity_chains/build_chains.py", "build/ci_chains", "continuity_chains_demo.pptx"),
           ]
+          from scripts.transition_audit import audit_continuity
           for script, out_dir, fname in demos:
-              subprocess.run([sys.executable, script, "--out-dir", out_dir], check=True)
+              extra = ["--no-com", "--no-blender"] if "motion_showcase" in script else (["--no-com"] if "chains" in script else [])
+              subprocess.run([sys.executable, script, "--out-dir", out_dir, *extra], check=True)
               res = audit_structure(Path(out_dir) / fname)
               assert res["passed"] and res["errors"] == 0, f"Audit failed for {script}: {res}"
-              print(f"Verified {script}: {res['slides']} slides, 0 errors")
+              prof = "showcase" if "showcase" in fname else "standard"
+              cont = audit_continuity(Path(out_dir) / fname, profile=prof)
+              assert cont["passed"], f"Continuity audit failed for {script}: {cont}"
+              print(f"Verified {script}: {res['slides']} slides, 0 errors, continuity={cont['metrics']['1_subject_continuity_rate']}")
+          subprocess.run([sys.executable, "examples/transition_gallery/build_gallery.py", "--out-dir", "build/ci_gallery", "--no-com"], check=True)
+          gal = audit_structure(Path("build/ci_gallery/transition_gallery_36.pptx"))
+          assert gal["passed"] and gal["errors"] == 0, f"Gallery audit failed: {gal}"
+          print(f"Verified 36-transition gallery master: {gal['slides']} slides")
 
       - name: Check internal markdown links & stale repo URLs
         shell: python
@@ -106,7 +117,7 @@ jobs:
               "SKILL.md", "LICENSE", "README.md", "README.en.md", "pyproject.toml",
               "agents", "assets", "references", "scripts", "examples", "docs/architecture.md",
           ]
-          zip_path = Path("build/apple-keynote-ppt-v2.0.0.zip")
+          zip_path = Path("build/apple-keynote-ppt-v2.1.0.zip")
           zip_path.parent.mkdir(parents=True, exist_ok=True)
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
               for item in bundle_items:

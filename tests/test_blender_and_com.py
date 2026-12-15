@@ -136,3 +136,36 @@ def test_real_powerpoint_com_mp4_video_embed_with_poster(tmp_path: Path):
     assert len(rep["videos_embedded"]) == 1
     assert out_pptx.is_file()
     assert audit_structure(out_pptx)["passed"] is True
+
+
+@pytest.mark.skipif(not is_powerpoint_available(), reason="Windows PowerPoint COM required")
+def test_real_powerpoint_com_bridge_slideshow_and_use_timings(tmp_path: Path):
+    """Verify SlideShow auto-advance on Bridge Slide + UseTimings MP4 export on Windows PowerPoint."""
+    d = DeckBuilder("Bridge COM Verify", theme="keynote_dark", allow_bridge_slides=True)
+    d.sequence(
+        scenes=[
+            {"title": "Start", "actor": "cube", "effect": "hero_to_feature"},
+            {"title": "Bridge", "actor": "cube", "effect": "device_to_fullscreen", "is_bridge": True, "duration_ms": 380},
+            {"title": "Finish", "actor": "cube", "effect": "device_to_fullscreen"},
+        ],
+        mode="continuous",
+        advance="single_click",
+    )
+    src = tmp_path / "bridge_com.pptx"
+    d.save(src)
+    mp4_p = tmp_path / "bridge_com.mp4"
+    rep = run_com_pipeline(
+        src,
+        export_mp4_path=mp4_p,
+        default_slide_duration=1.6,
+        mp4_resolution=480,
+        mp4_fps=24,
+        use_timings=True,
+        verify_slideshow=True,
+    )
+    assert rep["ok"] is True
+    assert mp4_p.is_file() and mp4_p.stat().st_size > 8000
+    ss = rep.get("slideshow_verification", {})
+    assert ss.get("goto_ok") is True
+    assert 2 in ss.get("bridge_auto_advanced", [])
+

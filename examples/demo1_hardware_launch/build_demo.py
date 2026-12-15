@@ -118,27 +118,27 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         notes="[⏸ 翻下页停1秒 · 开场主视觉展示]",
     )
 
-    # Slide 2: Giant Typography + Occluded Subsystem Seeds behind bottom product silhouette
+    # Slide 2: Giant Typography + Occluded Subsystem Seeds behind persistent !!aether_hero
     s2 = deck.new_slide(notes="[⏸ 翻下页停1秒 · 遮挡埋种准备向下一页炸开]")
     deck.glow(s2, 6.666, 3.3, 4.2, t.glow.primary_color, alpha=20, slot=1)
     deck.eyebrow(s2, "ARCHITECTURE", y=1.15, x=1.5, w=10.33, align="c")
     deck.title(s2, "Four cores. Zero turbulence.", y=1.65, x=1.2, w=10.93, h=1.35, size=56, align="c", grad=accent_grad)
     deck.text(s2, 2.5, 3.05, 8.33, 0.9, "Every acoustic and thermal stage fits inside one rigid titanium ring.", size=17, color=t.color("fg_secondary"), align="c")
-    # Occluded seeds placed BEFORE the foreground hero card so they sit underneath in Z-order
+    # Occluded seeds placed BEFORE foreground hero product so they sit underneath in Z-order
     seed_coords = [(5.62, 5.05), (5.62, 5.42), (6.20, 5.05), (6.20, 5.42)]
     for i, (sx, sy) in enumerate(seed_coords):
         deck.rect(s2, sx, sy, 1.45, 0.58, fill=t.gradient("card_grad"), line=t.color("border"), radius=0.12, name=f"!!mod_{i+1}")
-    deck.materials.add_floating_product(s2, 4.96, 4.55, 3.4, 2.55, hero_png, tag="core_hub", with_shadow=False)
+    deck.materials.add_floating_product(s2, 4.96, 4.55, 3.4, 2.55, hero_png, tag="aether_hero", with_shadow=False)
     deck.footer(s2)
     deck.add_morph(s2, dur=1050)
     deck.add_builds(s2, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 3: Exploded View (occluded seeds fly outward symmetrically!)
+    # Slide 3: Exploded View (occluded seeds fly outward symmetrically around !!aether_hero!)
     s3 = deck.new_slide(notes="[⏸ 翻下页停1秒 · 炸开展示内部四大模块]")
     deck.glow(s3, 6.666, 4.2, 3.6, t.glow.primary_color, alpha=24, slot=1)
     deck.eyebrow(s3, "MODULAR CHASSIS", y=0.68)
     deck.title(s3, "Engineered from the core outward.", y=1.04, size=40)
-    deck.materials.add_floating_product(s3, 4.56, 2.25, 4.2, 3.7, exploded_png, tag="core_hub")
+    deck.materials.add_floating_product(s3, 4.56, 2.25, 4.2, 3.7, exploded_png, tag="aether_hero")
     mods = [
         ("01 · Titanium Shell", "CNC-machined enclosure dampens resonance."),
         ("02 · Copper Fin Ring", "Radial heat pipe spreads thermal load."),
@@ -154,7 +154,7 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
     deck.add_morph(s3, dur=1150)
     deck.add_builds(s3, level=MotionLevel.HERO_LAUNCH)
 
-    # Slide 4: Macro Detail
+    # Slide 4: Macro Detail (retains docked !!aether_hero & promotes !!mod_1 into featured detail strip)
     s4 = deck.render_layout(
         "macro_detail",
         {
@@ -169,15 +169,19 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         },
         notes="[⏸ 翻下页停1秒 · 微距特写推进]",
     )
+    deck.materials.add_floating_product(s4, 0.85, 5.45, 1.9, 1.42, hero_png, tag="aether_hero", with_shadow=False)
+    deck.rect(s4, 10.65, 5.75, 1.85, 0.65, fill=t.gradient("card_grad"), line=t.color("border"), radius=0.12, name="!!mod_1")
+    deck.text(s4, 10.75, 5.90, 1.65, 0.35, "Titanium Ring", size=11, bold=True, color=t.color("fg"), align="c")
     deck.add_morph(s4, dur=1050)
     deck.add_builds(s4, level=MotionLevel.FOCAL_REVEAL)
 
-    # Slide 5: 3D Orbit View A (placeholder frame replaced by real .glb when PowerPoint COM runs)
+    # Slide 5: 3D Orbit View A (placeholder frame replaced by real .glb when PowerPoint COM runs; keeps !!aether_hero corner anchor)
     s5 = deck.new_slide(notes="[⏸ 翻下页停1秒 · 原生 3D 模型旋转展示 A]")
     deck.glow(s5, 9.2, 3.9, 3.5, t.glow.primary_color, alpha=24, slot=1)
     deck.eyebrow(s5, "REAL-TIME 3D ORBIT", y=1.35, w=5.4)
     deck.title(s5, "Sculpted for 360° airflow.", y=1.78, w=5.4, size=44, h=1.45)
     deck.text(s5, 0.90, 3.45, 5.1, 1.5, "Native GLB geometry orbits seamlessly between consecutive Morph slides inside PowerPoint.", size=15, color=t.color("fg_secondary"), spacing=1.35)
+    deck.materials.add_floating_product(s5, 0.90, 5.25, 2.2, 1.65, hero_png, tag="aether_hero", with_shadow=False)
     if not (use_com and is_powerpoint_available() and glb_path.is_file()):
         deck.materials.add_floating_product(s5, 6.7, 1.4, 5.2, 4.6, hero_png, tag="hub_3d_preview")
     deck.footer(s5)
@@ -190,13 +194,14 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
     deck.eyebrow(s6, "THERMAL INTAKE", y=1.35, x=7.0, w=5.4)
     deck.title(s6, "360° bottom intake.", y=1.78, x=7.0, w=5.4, size=44, h=1.45)
     deck.text(s6, 7.0, 3.45, 5.3, 1.5, "Recessed plinth channels cool air quietly around the full perimeter.", size=15, color=t.color("fg_secondary"), spacing=1.35)
+    deck.materials.add_floating_product(s6, 7.00, 5.25, 2.2, 1.65, hero_png, tag="aether_hero", with_shadow=False)
     if not (use_com and is_powerpoint_available() and glb_path.is_file()):
         deck.materials.add_floating_product(s6, 1.1, 1.4, 5.2, 4.6, exploded_png, tag="hub_3d_preview")
     deck.footer(s6)
     deck.add_morph(s6, dur=1150)
     deck.add_builds(s6, level=MotionLevel.FOCAL_REVEAL)
 
-    # Slide 7: Device Showcase (Mobile Control UI)
+    # Slide 7: Device Showcase (Mobile Control UI + receding hardware companion)
     s7 = deck.render_layout(
         "device_showcase",
         {
@@ -209,10 +214,11 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         },
         notes="[⏸ 翻下页停1秒 · 手机控制界面展示]",
     )
+    deck.materials.add_floating_product(s7, 0.90, 5.05, 2.5, 1.88, hero_png, tag="aether_hero", with_shadow=False)
     deck.add_morph(s7, dur=1050)
     deck.add_builds(s7, level=MotionLevel.FOCAL_REVEAL)
 
-    # Slide 8: Before / After (Demo Data)
+    # Slide 8: Before / After (Demo Data; phone screen persists compactly into Bento handoff)
     s8 = deck.render_layout(
         "before_after",
         {
@@ -222,10 +228,13 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
             "after": {"label": "AETHERONE LAMINAR (DEMO)", "metric": "21.4 dBA", "detail": "Broadband laminar profile below studio noise floor."},
         },
     )
+    deck.phone(s8, 11.45, 5.25, 1.55, mobile_png, tag="aether_phone", bezel=0.035, r_frame=0.18, r_img=0.14)
+    deck.rect(s8, 9.10, 5.85, 2.10, 0.65, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.12, name="!!aether_metric")
+    deck.text(s8, 9.20, 6.00, 1.90, 0.35, "21.4 dBA", size=14, bold=True, color=t.color("accent"), align="c")
     deck.add_morph(s8, dur=950)
     deck.add_builds(s8, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 9: Bento Summary
+    # Slide 9: Bento Summary (merges phone + hardware anchor + metric)
     s9 = deck.render_layout(
         "bento_grid",
         {
@@ -242,19 +251,23 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         },
         notes="[⏸ 翻下页停1秒 · Apple Bento 全景总结]",
     )
-    deck.phone(s9, 10.32, 2.95, 2.95, mobile_png, tag="bento_phone", bezel=0.055, r_frame=0.28, r_img=0.22)
+    deck.phone(s9, 10.32, 2.95, 2.95, mobile_png, tag="aether_phone", bezel=0.055, r_frame=0.28, r_img=0.22)
+    deck.rect(s9, 4.95, 2.15, 2.25, 0.68, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.12, name="!!aether_metric")
+    deck.text(s9, 5.05, 2.31, 2.05, 0.35, "21.4 dBA Floor", size=13, bold=True, color=t.color("accent"), align="c")
+    deck.materials.add_floating_product(s9, 10.65, 0.62, 1.85, 1.38, hero_png, tag="aether_hero", with_shadow=False)
     deck.add_morph(s9, dur=1100)
     deck.add_builds(s9, level=MotionLevel.SPATIAL_REFLOW)
 
-    # Slide 10: Closing
+    # Slide 10: Closing (hardware emblem arrives center above statement)
     s10 = deck.render_layout(
         "closing_statement",
         {
             "eyebrow": "AETHERONE",
             "title": "Engineered for calm.",
-            "subtitle": "Built with apple-keynote-ppt v2.0.0 · Editable PPTX + Blender 3D",
+            "subtitle": "Built with apple-keynote-ppt v2.1.0 · Editable PPTX + Blender 3D",
         },
     )
+    deck.materials.add_floating_product(s10, 5.46, 0.95, 2.4, 1.8, hero_png, tag="aether_hero", with_shadow=False)
     deck.add_morph(s10, dur=900)
     deck.add_builds(s10, level=MotionLevel.SUBTLE_ENTRANCE)
 
@@ -280,6 +293,7 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
             default_slide_duration=2.4,
             mp4_resolution=720,
             mp4_fps=30,
+            use_timings=True,
             models_3d=models_3d,
             sfx=sfx,
         )

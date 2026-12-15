@@ -11,7 +11,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from PIL import Image, ImageDraw, ImageFont
 
-from scripts import CopyMode, DeckBuilder, MotionLevel
+from scripts import CopyMode, DeckBuilder, MotionIntensity, MotionLevel
 from scripts.powerpoint_com import is_powerpoint_available, run_com_pipeline
 
 
@@ -60,10 +60,12 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
         "声热协同智能控制系统 · 学术答辩演示",
         theme="education",
         copy_mode=CopyMode.ACADEMIC_DEFENSE,
+        motion_intensity=MotionIntensity.BALANCED,
         cache_dir=out_dir / ".cache",
     )
+    th = deck.theme
 
-    # Slide 1: Cover
+    # Slide 1: Cover (introduces restrained !!acad_anchor pill linking softly to Slide 2)
     s1 = deck.render_layout(
         "ambient_minimal",
         {
@@ -73,9 +75,11 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
         },
         notes="【开场白】各位评委老师好，本次汇报聚焦桌面级主动散热中的噪声与温升协同控制问题。",
     )
+    deck.rect(s1, 5.16, 5.35, 3.0, 0.56, fill=th.gradient("card_grad"), line=th.color("border"), radius=0.14, name="!!acad_anchor")
+    deck.text(s1, 5.26, 5.48, 2.8, 0.30, "声热协同闭环控制 · 研究主线", size=12, bold=True, color=th.color("accent"), align="c")
     deck.add_builds(s1, level=MotionLevel.SUBTLE_ENTRANCE)
 
-    # Slide 2: Problem Background
+    # Slide 2: Problem Background (docks !!acad_anchor top-right & anchors !!curve_fig)
     s2 = deck.render_layout(
         "cinematic_split",
         {
@@ -87,13 +91,16 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
                 "缺少声压级边界约束下的动态平滑调度",
             ],
             "image": str(curve_png),
+            "image_name": "!!curve_fig",
         },
         notes="【问题痛点】结合右侧曲线说明传统开环及单环控制在声压级上的缺陷（曲线为演示模拟数据）。",
     )
+    deck.rect(s2, 10.10, 0.72, 2.33, 0.46, fill=th.gradient("card_grad"), line=th.color("border"), radius=0.12, name="!!acad_anchor")
+    deck.text(s2, 10.18, 0.82, 2.17, 0.28, "问题建模", size=11, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s2, dur=850)
     deck.add_builds(s2, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 3: Core Method Process Flow
+    # Slide 3: Core Method Process Flow (keeps restrained !!acad_anchor & seeds !!ctrl_loop into architecture)
     s3 = deck.render_layout(
         "process_flow",
         {
@@ -108,16 +115,19 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
         },
         notes="[⏸ 翻下页停1秒 · 四阶段流程卡片平滑进入]",
     )
+    deck.rect(s3, 10.10, 5.78, 2.33, 0.56, fill=th.gradient("card_grad"), line=th.color("border_highlight"), radius=0.12, name="!!ctrl_loop")
+    deck.text(s3, 10.18, 5.92, 2.17, 0.30, "100 Hz 确定性闭环", size=11.5, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s3, dur=900)
     deck.add_builds(s3, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 4: System Architecture
+    # Slide 4: System Architecture (enlarges !!ctrl_loop as MCU Core Controller!)
     s4 = deck.render_layout(
         "exploded_view",
         {
             "eyebrow": "03 · 系统软硬件架构",
             "title": "感知、决策与执行三层协同实现",
             "core_label": "MCU 核心控制器\n100 Hz 确定性闭环",
+            "core_name": "!!ctrl_loop",
             "nodes": [
                 ("传感采集层", "NTC 热敏阵列与数字麦克风前端"),
                 ("实时控制核", "双核 MCU 定周期 100 Hz 闭环调度"),
@@ -130,7 +140,7 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
     deck.add_morph(s4, dur=950)
     deck.add_builds(s4, level=MotionLevel.SPATIAL_REFLOW)
 
-    # Slide 5: Technical Specification (Clean hairline layout)
+    # Slide 5: Technical Specification (Clean hairline layout + docked !!ctrl_loop reference badge)
     s5 = deck.render_layout(
         "technical_specification",
         {
@@ -147,10 +157,12 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
         },
         notes="保持静止易读，留足评委阅读参数表的时间。",
     )
+    deck.rect(s5, 10.10, 0.72, 2.33, 0.46, fill=th.gradient("card_grad"), line=th.color("border"), radius=0.12, name="!!ctrl_loop")
+    deck.text(s5, 10.18, 0.82, 2.17, 0.28, "100 Hz 平台基准", size=11, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s5, dur=800)
     deck.add_builds(s5, level=MotionLevel.STATIC_READ)
 
-    # Slide 6: Data Visualization (Explicit Demo Data badge)
+    # Slide 6: Data Visualization (Explicit Demo Data badge + introduces !!exp_delta for Comparison/Giant Metric chain)
     s6 = deck.render_layout(
         "data_visualization",
         {
@@ -166,10 +178,14 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
             "data_label": "注：以上数值仅作排版与图表功能演示（Demo Data）",
         },
     )
+    deck.rect(s6, 10.10, 5.82, 2.33, 0.46, fill=th.gradient("card_grad"), line=th.color("border"), radius=0.12, name="!!ctrl_loop")
+    deck.text(s6, 10.18, 5.92, 2.17, 0.28, "稳态测试对比", size=11, bold=True, color=th.color("fg_secondary"), align="c")
+    deck.rect(s6, 7.65, 5.82, 2.20, 0.46, fill=th.gradient("card_hi_grad"), line=th.color("border_highlight"), radius=0.12, name="!!exp_delta")
+    deck.text(s6, 7.75, 5.92, 2.00, 0.28, "稳态降噪 -11.4 dBA", size=11, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s6, dur=850)
     deck.add_builds(s6, level=MotionLevel.SUBTLE_ENTRANCE)
 
-    # Slide 7: Product / Method Comparison
+    # Slide 7: Product / Method Comparison (carries !!exp_delta neatly above highlighted column)
     s7 = deck.render_layout(
         "product_comparison",
         {
@@ -182,10 +198,12 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
             ],
         },
     )
+    deck.rect(s7, 8.95, 5.78, 3.45, 0.56, fill=th.gradient("card_hi_grad"), line=th.color("border_highlight"), radius=0.14, name="!!exp_delta")
+    deck.text(s7, 9.05, 5.92, 3.25, 0.30, "最优方案 · 降噪 -11.4 dBA", size=12, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s7, dur=900)
     deck.add_builds(s7, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 8: Giant Metric
+    # Slide 8: Giant Metric (!!exp_delta expands centrally to highlight key quantitative conclusion!)
     s8 = deck.render_layout(
         "giant_metric",
         {
@@ -196,10 +214,12 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
             "subtitle": "演示数据仅用于展示学术答辩中的大数字结论页排版。",
         },
     )
+    deck.rect(s8, 4.95, 5.65, 3.43, 0.62, fill=th.gradient("card_hi_grad"), line=th.color("border_highlight"), radius=0.16, name="!!exp_delta")
+    deck.text(s8, 5.05, 5.80, 3.23, 0.34, "稳态降噪结论 · -11.4 dBA", size=13, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s8, dur=900)
     deck.add_builds(s8, level=MotionLevel.FOCAL_REVEAL)
 
-    # Slide 9: Timeline
+    # Slide 9: Timeline (carries !!exp_delta result anchor to milestone planning)
     s9 = deck.render_layout(
         "timeline",
         {
@@ -213,18 +233,22 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
             ],
         },
     )
+    deck.rect(s9, 9.95, 0.72, 2.48, 0.46, fill=th.gradient("card_hi_grad"), line=th.color("border_highlight"), radius=0.12, name="!!exp_delta")
+    deck.text(s9, 10.03, 0.82, 2.32, 0.28, "验证成果：-11.4 dBA", size=11, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s9, dur=850)
     deck.add_builds(s9, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 10: Closing
+    # Slide 10: Closing (settles !!exp_delta cleanly as compact badge)
     s10 = deck.render_layout(
         "closing_statement",
         {
             "eyebrow": "THANK YOU · Q&A",
             "title": "敬请各位专家批评指正",
-            "subtitle": "apple-keynote-ppt v2.0.0 · 学术答辩浅色主题示例",
+            "subtitle": "apple-keynote-ppt v2.1.0 · 学术答辩浅色主题示例",
         },
     )
+    deck.rect(s10, 5.36, 5.45, 2.60, 0.48, fill=th.gradient("card_hi_grad"), line=th.color("border_highlight"), radius=0.14, name="!!exp_delta")
+    deck.text(s10, 5.46, 5.56, 2.40, 0.28, "感谢聆听 · -11.4 dBA 闭环验证", size=11, bold=True, color=th.color("accent"), align="c")
     deck.add_morph(s10, dur=800)
     deck.add_builds(s10, level=MotionLevel.SUBTLE_ENTRANCE)
 
@@ -241,6 +265,7 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
             default_slide_duration=2.4,
             mp4_resolution=720,
             mp4_fps=30,
+            use_timings=True,
         )
     return final_pptx
 

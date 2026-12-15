@@ -59,6 +59,8 @@ def run_com_pipeline(
     mp4_fps: int = 30,
     mp4_quality: int = 88,
     video_timeout_sec: int = 300,
+    use_timings: bool = False,
+    verify_slideshow: bool = False,
     videos: list[dict[str, Any]] | None = None,
     models_3d: list[dict[str, Any]] | None = None,
     sfx: list[dict[str, Any]] | None = None,
@@ -110,6 +112,10 @@ def run_com_pipeline(
             cmd.extend(["-ExportPngDir", str(Path(export_png_dir).resolve())])
         if export_mp4_path is not None:
             cmd.extend(["-ExportMp4Path", str(Path(export_mp4_path).resolve())])
+        if use_timings:
+            cmd.append("-UseTimings")
+        if verify_slideshow:
+            cmd.append("-VerifySlideShow")
 
         if videos or models_3d or sfx:
             cfg_path = td_path / "com_manifest.json"

@@ -17,7 +17,60 @@ P159_NS = "http://schemas.microsoft.com/office/powerpoint/2015/09/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
+AKP_DECK_EXT_URI = "{B4F2C91E-8A0D-4E77-9C35-3E8D410A7F12}"
+AKP_DECK_NS = "https://github.com/libird259/apple-keynote-ppt/ns/deck"
+
 EMU = 914400
+
+
+def write_deck_meta(
+    prs,
+    *,
+    reduced_motion: bool = False,
+    motion_intensity: str = "balanced",
+    allow_bridge_slides: bool = True,
+    strict_slide_count: bool = False,
+) -> None:
+    """Persist deck-level motion preferences inside `<p:presentation><p:extLst>`."""
+    root = prs._element
+    ext_lst = root.find(qn("p:extLst"))
+    if ext_lst is None:
+        ext_lst = etree.SubElement(root, qn("p:extLst"))
+    for ext in list(ext_lst.findall(qn("p:ext"))):
+        if ext.get("uri") == AKP_DECK_EXT_URI:
+            ext_lst.remove(ext)
+    ext = etree.SubElement(ext_lst, qn("p:ext"))
+    ext.set("uri", AKP_DECK_EXT_URI)
+    meta = etree.SubElement(ext, f"{{{AKP_DECK_NS}}}deckMeta")
+    meta.set("reducedMotion", "1" if reduced_motion else "0")
+    meta.set("motionIntensity", str(motion_intensity))
+    meta.set("allowBridgeSlides", "1" if allow_bridge_slides else "0")
+    meta.set("strictSlideCount", "1" if strict_slide_count else "0")
+
+
+def read_deck_meta(prs) -> dict[str, Any]:
+    """Read persisted deck-level motion preferences from `<p:presentation><p:extLst>`."""
+    defaults: dict[str, Any] = {
+        "reduced_motion": False,
+        "motion_intensity": "balanced",
+        "allow_bridge_slides": True,
+        "strict_slide_count": False,
+    }
+    root = prs._element
+    ext_lst = root.find(qn("p:extLst"))
+    if ext_lst is None:
+        return defaults
+    for ext in ext_lst.findall(qn("p:ext")):
+        if ext.get("uri") == AKP_DECK_EXT_URI:
+            meta = ext.find(f"{{{AKP_DECK_NS}}}deckMeta")
+            if meta is not None:
+                return {
+                    "reduced_motion": meta.get("reducedMotion") == "1",
+                    "motion_intensity": meta.get("motionIntensity", "balanced"),
+                    "allow_bridge_slides": meta.get("allowBridgeSlides", "1") == "1",
+                    "strict_slide_count": meta.get("strictSlideCount", "0") == "1",
+                }
+    return defaults
 
 _LEGACY_COMPOSITE_PAIRS: set[frozenset[str]] = {
     frozenset({"f", "p"}),

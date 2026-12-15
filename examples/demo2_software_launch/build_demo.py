@@ -106,12 +106,12 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
     deck.footer(s1)
     deck.add_builds(s1, level=MotionLevel.HERO_LAUNCH)
 
-    # Slide 2: Liquid Glass Feature Spotlight (real composited glass panels + native editable text)
+    # Slide 2: Liquid Glass Feature Spotlight (persistent !!hero_glass docks left as main glass surface!)
     s2 = deck.new_slide(notes="[⏸ 翻下页停1秒 · 多层液态玻璃材质演示]")
     deck.glow(s2, 3.8, 4.1, 3.8, "64D2FF", alpha=28, slot=1)
     deck.eyebrow(s2, "LIQUID GLASS", y=0.68)
     deck.title(s2, "Depth you can read through.", y=1.04, size=42)
-    deck.liquid_glass(s2, 0.90, 2.22, 6.2, 4.35, name="!!glass_primary", backdrop_image=mesh_bg)
+    deck.liquid_glass(s2, 0.90, 2.22, 6.2, 4.35, name="!!hero_glass", backdrop_image=mesh_bg)
     deck.text(s2, 1.35, 2.65, 5.3, 0.55, "Optical Refraction Surface", size=22, bold=True, color=t.color("fg"))
     deck.text(s2, 1.35, 3.30, 5.3, 2.2, "Multi-layer Gaussian frost, rim refraction warp, RGB edge dispersion, and top-left caustic specular highlights layered underneath native editable text.", size=14.5, color=t.color("fg_secondary"), spacing=1.35)
     deck.liquid_glass(s2, 7.45, 2.22, 4.98, 2.05, name="!!glass_stat_1", backdrop_image=mesh_bg)
@@ -124,12 +124,14 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
     deck.add_morph(s2, dur=1050)
     deck.add_builds(s2, level=MotionLevel.FOCAL_REVEAL)
 
-    # Slide 3: Layered Reveal -> Window Motion Entry
+    # Slide 3: Layered Reveal -> Window Motion Entry (hero glass panel shrinks cleanly to corner pill while desk window enters)
     s3 = deck.new_slide(notes="[⏸ 翻下页停1秒 · 窗口多平面展开]")
     deck.glow(s3, 6.6, 4.2, 4.0, "8E6BFF", alpha=26, slot=1)
     deck.eyebrow(s3, "LAYERED REVEAL", y=0.68)
     deck.title(s3, "Every tool stays in reach.", y=1.04, size=40)
-    deck.device_mockup(s3, 3.55, 2.15, 3.85, desk_ui, device_type="desktop", tag="lumen_desk")
+    deck.liquid_glass(s3, 0.90, 5.35, 2.35, 1.35, name="!!hero_glass", backdrop_image=mesh_bg)
+    deck.text(s3, 1.08, 5.72, 2.0, 0.6, "Optical Shader", size=13, bold=True, color=t.color("fg"), align="c")
+    deck.device_mockup(s3, 3.65, 2.15, 3.85, desk_ui, device_type="desktop", tag="lumen_desk")
     deck.footer(s3)
     deck.add_morph(s3, dur=1050)
     deck.add_builds(s3, level=MotionLevel.SPATIAL_REFLOW)
@@ -155,7 +157,7 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
     deck.add_morph(s5, dur=1100)
     deck.add_builds(s5, level=MotionLevel.FOCAL_REVEAL)
 
-    # Slide 6: Seamless Gallery
+    # Slide 6: Seamless Gallery (carries !!lumen_desk & !!lumen_phone cleanly into preset overview)
     s6 = deck.render_layout(
         "gallery",
         {
@@ -168,10 +170,12 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
             ],
         },
     )
+    deck.device_mockup(s6, 9.85, 5.35, 1.40, desk_ui, device_type="desktop", tag="lumen_desk")
+    deck.device_mockup(s6, 11.75, 5.15, 1.60, mobile_ui, device_type="phone", tag="lumen_phone")
     deck.add_morph(s6, dur=1000)
     deck.add_builds(s6, level=MotionLevel.STANDARD_SWITCH)
 
-    # Slide 7: Giant Metric
+    # Slide 7: Giant Metric (persists !!lumen_desk badge & introduces !!lumen_fps carrier)
     s7 = deck.render_layout(
         "giant_metric",
         {
@@ -182,18 +186,23 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
             "subtitle": "Illustrative software demonstration figures.",
         },
     )
+    deck.device_mockup(s7, 0.90, 5.30, 1.40, desk_ui, device_type="desktop", tag="lumen_desk")
+    deck.rect(s7, 10.25, 5.65, 2.15, 0.68, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.14, name="!!lumen_fps")
+    deck.text(s7, 10.35, 5.82, 1.95, 0.34, "60 fps Engine", size=13, bold=True, color=t.color("accent"), align="c")
     deck.add_morph(s7, dur=950)
     deck.add_builds(s7, level=MotionLevel.SUBTLE_ENTRANCE)
 
-    # Slide 8: Closing Statement
+    # Slide 8: Closing Statement (docks !!lumen_fps badge above closing title)
     s8 = deck.render_layout(
         "closing_statement",
         {
             "eyebrow": "LUMENFLOW STUDIO",
             "title": "Designed for effortless clarity.",
-            "subtitle": "Generated with apple-keynote-ppt v2.0.0 · Liquid Glass Theme",
+            "subtitle": "Generated with apple-keynote-ppt v2.1.0 · Liquid Glass Theme",
         },
     )
+    deck.rect(s8, 5.45, 1.25, 2.43, 0.65, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.18, name="!!lumen_fps")
+    deck.text(s8, 5.55, 1.40, 2.23, 0.35, "60 fps · Liquid Glass", size=13, bold=True, color=t.color("accent"), align="c")
     deck.add_morph(s8, dur=900)
     deck.add_builds(s8, level=MotionLevel.SUBTLE_ENTRANCE)
 
@@ -210,6 +219,7 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
             default_slide_duration=2.4,
             mp4_resolution=720,
             mp4_fps=30,
+            use_timings=True,
         )
     return final_pptx
 

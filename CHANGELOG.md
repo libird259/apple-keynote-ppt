@@ -2,6 +2,31 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [2.1.0] - 2026-12-15 — Motion Continuity
+
+### Added
+- **Motion Continuity Engine (`scripts/actor_registry.py`, `scripts/continuity_engine.py`, `scripts/transition_planner.py`, `scripts/transition_audit.py`)**: Persistent cross-slide subject tracking (`ActorRecord`, `SceneNode`, `ContinuityChain`, `HandoffLink`), high-level `deck.transition()`, `deck.handoff()`, and `deck.sequence()` APIs, `MotionIntensity` (`minimal`, `balanced`, `cinematic`, `showcase`), and 13 quantitative continuity metrics with anti-gaming exclusion of `!!glow*`, chrome, stationary shapes, and full-canvas static backdrops.
+- **36 Spatial Relay Transitions (`scripts/choreography_engine.py`, `assets/presets/transitions_36.json`)**: Executable implementations, naming contracts, Z-order/occluded-seed logic, and fallbacks across 6 categories:
+  - A. Subject Handoff (`hero_to_feature`, `feature_to_detail`, `detail_to_overview`, `object_to_object`, `object_to_typography`, `typography_to_object`)
+  - B. Assembly & Disassembly (`radial_explode`, `magnetic_assembly`, `layer_separation`, `stack_peel`, `stack_collapse`, `bento_magnetic_merge`)
+  - C. Camera Continuity (`infinite_push_in`, `infinite_pull_out`, `continuous_horizontal_pan`, `continuous_vertical_scroll`, `diagonal_camera_travel`, `multi_layer_parallax`, `orbit_camera`, `portal_zoom`)
+  - D. UI & Device (`device_to_fullscreen`, `fullscreen_to_device`, `cross_device_handoff`, `ui_element_extraction`, `ui_element_reintegration`, `wake_ripple`)
+  - E. Data & Structure (`number_to_chart`, `chart_to_metric`, `list_to_orbit`, `grid_to_architecture`, `timeline_to_feature`, `architecture_to_product`)
+  - F. Advanced Reveals (`foreground_wipe`, `split_gate`, `accordion_reveal`, `shape_mask_expansion`)
+- **5-Stage Motion Timelines & OOXML Easings (`scripts/motion_timeline.py`)**: Multi-stage `<p:timing>` timelines supporting `with_previous`, `after_previous`, `parallel`, `sequential`, `stagger`, `cascade`, `delayed_start`, and `synchronized_finish`, plus real OOXML `accel`/`decel` and 3-keyframe `subtle_overshoot` curves.
+- **Bridge Slide System (`BridgeSlideManager`, `LogicalPageMap`)**: Auto-advancing intermediate state slides (`advClick="0" advTm="50"`) preserving presenter click flow and logical-to-physical slide mapping, strictly blocked whenever `strict_slide_count=True` or `allow_bridge_slides=False`.
+- **Flagship AeroCore S1 Showcase & Transition Libraries (`examples/motion_showcase/`, `examples/transition_gallery/`, `examples/continuity_chains/`)**: 20-beat Blender 4.5 Cycles OptiX industrial hardware showcase (`aerocore_s1_motion_showcase.pptx` with native `.glb` 3D embed, 100% transition continuity, 8-slide hero chain, 0 collisions), all 36 standalone `.pptx` demos + Category A–F preview sheets, and `continuity_chains_demo.pptx`.
+- **Upgraded Demos 1–3 Continuity**: Raised non-decorative subject continuity on existing Demos 1–3 from `2/9`, `2/7`, `0/9` (`16%`) to `9/9`, `7/7`, `8/9` (`96%`).
+- **COM SlideShow & 10-Frame Tier 3 Motion Inspection (`scripts/export_powerpoint.ps1`, `scripts/audit_motion.py`)**: Added `-UseTimings` video export (preserving original presentation timings in a `finally` block), live `-VerifySlideShow` forward/reverse/goto/rapid-click/Bridge auto-advance verification, and Tier 3 10-frame (`0%..100%, t_text`) extraction with `motion_timeline.json` and optional per-transition MP4 clips.
+
+### Fixed
+- **Minimal Dangling Animation Pruning (`scripts/qa_runner.py`)**: `apply_deterministic_autofixes()` now prunes only leaf `<p:par>` nodes referencing invalid `spid` targets while promoting surviving sibling timing semantics cleanly.
+- **3-Level CJK Title Ghosting Evidence (`scripts/audit_structure.py`, `scripts/audit_motion.py`)**: Separated structural `TITLE_GHOSTING_RISK`, pixel-active `TITLE_GHOSTING_SUSPECTED` (`needs_visual_review`), and stroke-spike `TITLE_GHOSTING_CONFIRMED`, preventing uniform/blue videos from false confirmation.
+- **Preservation of `reduced_motion=True` & Explicit Fades (`scripts/morph_engine.py`, `scripts/audit_structure.py`)**: Recorded `<akp:deckMeta reducedMotion="1"/>` and stopped auto-fix from overwriting intentional Fade transitions with Morph.
+- **Honest 5-State QA Verdict (`scripts/qa_runner.py`)**: Distinguished `PASS`, `FAIL`, `PARTIAL` (when Tier 2 PNG or Tier 3 MP4 checks are skipped), `SKIPPED`, and `NEEDS_VISUAL_REVIEW`.
+- **Content-Driven Art Direction (`scripts/art_director.py`)**: Replaced cyclic layout/message presets with content-aware layout selection, distinct slide messages, reading-weighted dwell budgeting, and storyboard transition pairing.
+- **Chained Anchor Reuse & Convergence Exemption (`scripts/choreography_engine.py`, `scripts/transition_audit.py`)**: Reused existing `!!` actors when chaining transitions onto populated slides and exempted inward magnetic convergence behind opaque hub cores alongside radial explosion seeds.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

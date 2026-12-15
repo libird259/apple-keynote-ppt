@@ -23,6 +23,8 @@ param(
   [int]$Mp4Fps = 30,
   [int]$Mp4Quality = 88,
   [int]$VideoTimeoutSec = 300,
+  [switch]$UseTimings,
+  [switch]$VerifySlideShow,
   [string]$ReportJson = ""
 )
 
@@ -208,31 +210,153 @@ try {
     if (-not (Test-Path $mp4Dir)) { New-Item -ItemType Directory -Force $mp4Dir | Out-Null }
     if (Test-Path $absMp4) { Remove-Item $absMp4 -Force }
 
-    $pres.CreateVideo($absMp4, $false, $DefaultSlideDuration, $Mp4Resolution, $Mp4Fps, $Mp4Quality)
-    $swWatch = [System.Diagnostics.Stopwatch]::StartNew()
-    $lastLog = -5
-    # CreateVideoStatus: 0=None, 1=InProgress, 2=Queued, 3=Done, 4=Failed
-    while ($pres.CreateVideoStatus -eq 1 -or $pres.CreateVideoStatus -eq 2) {
-      $elapsed = [int]$swWatch.Elapsed.TotalSeconds
-      if ($elapsed -ge $VideoTimeoutSec) {
-        throw "PowerPoint CreateVideo timed out after ${VideoTimeoutSec}s (status=$($pres.CreateVideoStatus))"
+    $savedTimings = @()
+    if ($UseTimings) {
+      foreach ($s in $pres.Slides) {
+        $savedTimings += [pscustomobject]@{
+          Slide = $s
+          AdvOn = [bool]$s.SlideShowTransition.AdvanceOnTime
+          AdvTime = [single]$s.SlideShowTransition.AdvanceTime
+        }
+        if (-not $s.SlideShowTransition.AdvanceOnTime) {
+          $s.SlideShowTransition.AdvanceOnTime = $true
+          $s.SlideShowTransition.AdvanceTime = [single]$DefaultSlideDuration
+        }
       }
-      if ($elapsed -ge ($lastLog + 5)) {
-        Write-Host "[COM] CreateVideo status=$($pres.CreateVideoStatus) elapsed=${elapsed}s"
-        $lastLog = $elapsed
+    }
+
+    try {
+      $pres.CreateVideo($absMp4, [bool]$UseTimings, $DefaultSlideDuration, $Mp4Resolution, $Mp4Fps, $Mp4Quality)
+      $swWatch = [System.Diagnostics.Stopwatch]::StartNew()
+      $lastLog = -5
+      # CreateVideoStatus: 0=None, 1=InProgress, 2=Queued, 3=Done, 4=Failed
+      while ($pres.CreateVideoStatus -eq 1 -or $pres.CreateVideoStatus -eq 2) {
+        $elapsed = [int]$swWatch.Elapsed.TotalSeconds
+        if ($elapsed -ge $VideoTimeoutSec) {
+          throw "PowerPoint CreateVideo timed out after ${VideoTimeoutSec}s (status=$($pres.CreateVideoStatus))"
+        }
+        if ($elapsed -ge ($lastLog + 5)) {
+          Write-Host "[COM] CreateVideo status=$($pres.CreateVideoStatus) elapsed=${elapsed}s"
+          $lastLog = $elapsed
+        }
+        Start-Sleep -Milliseconds 500
       }
-      Start-Sleep -Milliseconds 500
+      $finalStatus = [int]$pres.CreateVideoStatus
+      $report.mp4_status = $finalStatus
+      $report.mp4_use_timings = [bool]$UseTimings
+      if ($finalStatus -ne 3) {
+        throw "PowerPoint CreateVideo failed with status=$finalStatus (expected 3=ppMediaTaskStatusDone)"
+      }
+      if (-not (Test-Path $absMp4) -or (Get-Item $absMp4).Length -le 0) {
+        throw "PowerPoint CreateVideo reported done but MP4 file is missing or empty: $absMp4"
+      }
+      $report.mp4_path = $absMp4
+      Write-Host "[COM] Video export succeeded (status=$finalStatus, use_timings=$UseTimings) -> $absMp4"
+    } finally {
+      foreach ($st in $savedTimings) {
+        $st.Slide.SlideShowTransition.AdvanceOnTime = $st.AdvOn
+        $st.Slide.SlideShowTransition.AdvanceTime = $st.AdvTime
+      }
     }
-    $finalStatus = [int]$pres.CreateVideoStatus
-    $report.mp4_status = $finalStatus
-    if ($finalStatus -ne 3) {
-      throw "PowerPoint CreateVideo failed with status=$finalStatus (expected 3=ppMediaTaskStatusDone)"
+  }
+
+  if ($VerifySlideShow) {
+    $slideTotal = $pres.Slides.Count
+    $ssInfo = [ordered]@{
+      slide_count = $slideTotal
+      forward_visited = @()
+      bridge_auto_advanced = @()
+      reverse_ok = $false
+      goto_ok = $false
+      rapid_click_ok = $false
+      notes_accessible = $true
+      errors = @()
     }
-    if (-not (Test-Path $absMp4) -or (Get-Item $absMp4).Length -le 0) {
-      throw "PowerPoint CreateVideo reported done but MP4 file is missing or empty: $absMp4"
+    $ssView = $null
+    try {
+      $pres.SlideShowSettings.ShowType = 1
+      $ssWin = $pres.SlideShowSettings.Run()
+      $ssView = $ssWin.View
+      Start-Sleep -Milliseconds 350
+
+      $visited = New-Object System.Collections.Generic.List[int]
+      $autoAdv = New-Object System.Collections.Generic.List[int]
+      $maxSteps = ($slideTotal * 2) + 4
+      $step = 0
+      while ($step -lt $maxSteps) {
+        $step++
+        try {
+          $cur = $ssView.Slide.SlideIndex
+          $visited.Add($cur)
+          try {
+            $null = $ssView.Slide.NotesPage.Shapes.Placeholders.Item(2).TextFrame.TextRange.Text
+          } catch {
+            # Not all slides have notes text placeholder populated
+          }
+          if ($cur -ge $slideTotal) { break }
+          $ssView.Next()
+          Start-Sleep -Milliseconds 180
+          $landed = $ssView.Slide.SlideIndex
+          if ($landed -gt $cur) {
+            $advTime = [double]$ssView.Slide.SlideShowTransition.AdvanceTime
+            $advOn = [bool]$ssView.Slide.SlideShowTransition.AdvanceOnTime
+            if ($advOn -and $advTime -lt 0.35) {
+              Start-Sleep -Milliseconds ([int]([Math]::Max(450, ($advTime * 1000) + 600)))
+              $afterAuto = $ssView.Slide.SlideIndex
+              if ($afterAuto -gt $landed) {
+                if (-not $autoAdv.Contains($landed)) { $autoAdv.Add($landed) }
+              }
+            }
+          }
+        } catch {
+          $ssInfo.errors += "forward_step_${step}: $($_.Exception.Message)"
+          break
+        }
+      }
+      $ssInfo.forward_visited = @($visited)
+      $ssInfo.bridge_auto_advanced = @($autoAdv)
+
+      if ($slideTotal -ge 2) {
+        try {
+          $ssView.GotoSlide(2)
+          Start-Sleep -Milliseconds 220
+          $beforeRev = $ssView.Slide.SlideIndex
+          $ssView.Previous()
+          Start-Sleep -Milliseconds 220
+          $afterRev = $ssView.Slide.SlideIndex
+          $ssInfo.reverse_ok = ($afterRev -lt $beforeRev)
+        } catch {
+          $ssInfo.errors += "reverse: $($_.Exception.Message)"
+        }
+        try {
+          $ssView.GotoSlide(1)
+          Start-Sleep -Milliseconds 150
+          $ssInfo.goto_ok = ($ssView.Slide.SlideIndex -eq 1)
+        } catch {
+          $ssInfo.errors += "goto: $($_.Exception.Message)"
+        }
+        try {
+          $ssView.Next()
+          $ssView.Next()
+          Start-Sleep -Milliseconds 200
+          $ssInfo.rapid_click_ok = ($ssView.Slide.SlideIndex -ge 2)
+        } catch {
+          $ssInfo.errors += "rapid_click: $($_.Exception.Message)"
+        }
+      } else {
+        $ssInfo.reverse_ok = $true
+        $ssInfo.goto_ok = $true
+        $ssInfo.rapid_click_ok = $true
+      }
+    } catch {
+      $ssInfo.errors += "slideshow_run: $($_.Exception.Message)"
+    } finally {
+      if ($null -ne $ssView) {
+        try { $ssView.Exit() } catch {}
+      }
     }
-    $report.mp4_path = $absMp4
-    Write-Host "[COM] Video export succeeded (status=$finalStatus) -> $absMp4"
+    $report.slideshow_verification = $ssInfo
+    Write-Host "[COM] SlideShow verify visited=$($ssInfo.forward_visited -join ',') rev=$($ssInfo.reverse_ok) goto=$($ssInfo.goto_ok) rapid=$($ssInfo.rapid_click_ok)"
   }
 } catch {
   $report.ok = $false

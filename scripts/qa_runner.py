@@ -20,7 +20,7 @@ from pptx.oxml.ns import qn
 from .audit_motion import audit_motion
 from .audit_structure import CHROME_PREFIXES, audit_structure, flatten_slide_shapes
 from .audit_visual import audit_visual
-from .morph_engine import P_NS, inspect_transition, set_morph
+from .morph_engine import P_NS, inspect_transition, read_deck_meta, set_morph
 from .powerpoint_com import is_powerpoint_available, run_com_pipeline
 
 
@@ -28,9 +28,10 @@ def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
     """Apply safe deterministic OOXML fixes to a copy of `pptx_in`, returning descriptions of fixes."""
     shutil.copy2(pptx_in, pptx_out)
     prs = Presentation(str(pptx_out))
+    deck_meta = read_deck_meta(prs)
     applied: list[str] = []
 
-    # 1. Deduplicate direct transition & timing nodes + prune dangling spTgt
+    # 1. Deduplicate direct transition & timing nodes + prune ONLY leaf dangling <p:par> nodes
     for idx, sl in enumerate(prs.slides):
         snum = idx + 1
         sld = sl._element
@@ -52,8 +53,10 @@ def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
             applied.append(f"Slide {snum:02d}: removed {len(timings) - 1} duplicate <p:timing> node(s)")
 
         valid_ids = {f.shape_id for f in flatten_slide_shapes(sl)} | {int(s.shape_id) for s in sl.shapes}
-        for t_el in sld.findall(qn("p:timing")):
-            for par in list(t_el.findall(f".//{{{P_NS}}}par")):
+        for t_el in list(sld.findall(qn("p:timing"))):
+            # Only inspect leaf effect <p:par> nodes (those without nested <p:par> descendants)
+            leaf_pars = [par for par in t_el.findall(f".//{{{P_NS}}}par") if par.find(f".//{{{P_NS}}}par") is None]
+            for par in leaf_pars:
                 bad = [
                     sp
                     for sp in par.findall(f".//{{{P_NS}}}spTgt")
@@ -61,9 +64,27 @@ def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
                 ]
                 if bad:
                     parent = par.getparent()
-                    if parent is not None:
-                        parent.remove(par)
-                        applied.append(f"Slide {snum:02d}: pruned dangling animation target(s)")
+                    if parent is None:
+                        continue
+                    removed_ctn = par.find(f"{{{P_NS}}}cTn")
+                    was_after = removed_ctn is not None and removed_ctn.get("nodeType") == "afterEffect"
+                    parent.remove(par)
+                    applied.append(f"Slide {snum:02d}: pruned leaf animation targeting invalid spid")
+                    # Preserve auto-play trigger if we removed the leading afterEffect leaf
+                    if was_after:
+                        for sib in parent.findall(f"{{{P_NS}}}par"):
+                            s_ctn = sib.find(f"{{{P_NS}}}cTn")
+                            if s_ctn is not None and s_ctn.get("nodeType") == "withEffect":
+                                s_ctn.set("nodeType", "afterEffect")
+                                break
+            # Only remove <p:timing> if zero valid <p:spTgt> remain anywhere inside it
+            remaining_valid = [
+                sp
+                for sp in t_el.findall(f".//{{{P_NS}}}spTgt")
+                if sp.get("spid") and sp.get("spid").isdigit() and int(sp.get("spid")) in valid_ids
+            ]
+            if not remaining_valid:
+                sld.remove(t_el)
 
         # 2. Deduplicate !! names on the same slide
         seen: Counter[str] = Counter()
@@ -82,7 +103,7 @@ def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
         mb = {s.name: s for s in sb.shapes if s.name.startswith("!!")}
         heroes = [n for n in (set(ma) & set(mb)) if not n.startswith(CHROME_PREFIXES)]
         tr_b = inspect_transition(sb)
-        if heroes and not tr_b.is_morph:
+        if heroes and not tr_b.present and not deck_meta.get("reduced_motion", False):
             set_morph(sb, dur=950, mode="replace")
             applied.append(f"Slide {idx + 2:02d}: added missing <p159:morph> transition")
             tr_b = inspect_transition(sb)
@@ -110,7 +131,7 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
         f"- **Input PPTX**: `{rep['input_pptx']}`",
         f"- **Audited PPTX**: `{rep['audited_pptx']}`",
         f"- **Timestamp (UTC)**: `{rep['timestamp_utc']}`",
-        f"- **Overall Passed**: `{'PASS' if rep['passed'] else 'FAIL'}`",
+        f"- **Overall Status**: `{rep.get('status', 'FAIL')}` (Structure: `{'PASS' if rep.get('structure_passed') else 'FAIL'}` · Full Verification: `{'PASS' if rep.get('full_verification_passed') else 'NO'}`)",
         f"- **Auto-Fix Rounds Applied**: `{rep['autofix_rounds']}`",
         "",
         "## Summary by Tier",
@@ -154,6 +175,11 @@ def run_qa(
     auto_fix: bool = False,
     max_fix_rounds: int = 3,
     export_com: bool = False,
+    use_timings: bool = True,
+    verify_slideshow: bool = False,
+    export_clips: bool = False,
+    visual_reviewed: bool = False,
+    continuity_profile: str | None = None,
 ) -> dict[str, Any]:
     """Run Tier 1 -> optional bounded auto-fix -> optional COM export -> Tier 2 -> Tier 3 QA."""
     src = Path(pptx_path).resolve()
@@ -182,32 +208,66 @@ def run_qa(
     eff_png_dir = Path(png_dir).resolve() if png_dir else None
     eff_mp4_path = Path(mp4_path).resolve() if mp4_path else None
 
+    com_report: dict[str, Any] | None = None
     if export_com and is_powerpoint_available():
         com_png_dir = eff_png_dir or (odir / "slides_png")
         com_mp4 = eff_mp4_path or (odir / f"{current_pptx.stem}.mp4")
-        run_com_pipeline(
+        com_report = run_com_pipeline(
             current_pptx,
             export_png_dir=com_png_dir,
             export_mp4_path=com_mp4,
+            use_timings=use_timings,
+            verify_slideshow=verify_slideshow,
         )
         eff_png_dir = com_png_dir
         eff_mp4_path = com_mp4
 
     t2 = audit_visual(current_pptx, png_dir=eff_png_dir, out_dir=odir)
-    t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir)
+    t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir, export_clips=export_clips)
 
-    overall_passed = bool(t1["passed"] and t2["passed"] and t3["passed"])
+    t1_ok = bool(t1["passed"])
+    t2_skip = bool(t2.get("skipped"))
+    t3_skip = bool(t3.get("skipped"))
+
+    has_error = (not t1_ok) or (not t2_skip and not t2["passed"]) or (not t3_skip and not t3["passed"])
+    needs_review = any(
+        f.get("certainty") == "needs_visual_review"
+        for tier in (t1, t2, t3)
+        for f in tier.get("findings", [])
+    )
+
+    if has_error:
+        status = "FAIL"
+    elif t2_skip or t3_skip:
+        status = "PARTIAL" if t1_ok else "SKIPPED"
+    elif needs_review and not visual_reviewed:
+        status = "NEEDS_VISUAL_REVIEW"
+    else:
+        status = "PASS"
+
+    structure_passed = t1_ok
+    full_verification_passed = (status == "PASS")
+    overall_passed = full_verification_passed
     report: dict[str, Any] = {
         "input_pptx": str(src),
         "audited_pptx": str(current_pptx),
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "autofix_rounds": rounds,
         "autofixes_applied": fixes_log,
+        "status": status,
+        "structure_passed": structure_passed,
+        "full_verification_passed": full_verification_passed,
         "passed": overall_passed,
         "tier1": t1,
         "tier2": t2,
         "tier3": t3,
     }
+    if com_report is not None:
+        report["com_report"] = com_report
+    if continuity_profile is not None:
+        from .transition_audit import audit_continuity
+
+        report["continuity"] = audit_continuity(current_pptx, profile=continuity_profile, out_json=odir / "continuity_audit.json")
 
     (odir / "qa_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (odir / "qa_report.md").write_text(_format_markdown_report(report), encoding="utf-8")
@@ -237,12 +297,12 @@ def main() -> None:
     t2_s = "skip" if rep["tier2"].get("skipped") else f"err={rep['tier2']['errors']}"
     t3_s = "skip" if rep["tier3"].get("skipped") else f"err={rep['tier3']['errors']}"
     print(
-        f"[QA] {'PASS' if rep['passed'] else 'FAIL'} | "
+        f"[QA] {rep['status']} | "
         f"T1(err={rep['tier1']['errors']}, warn={rep['tier1']['warnings']}) | "
         f"T2({t2_s}) | "
         f"T3({t3_s})"
     )
-    sys.exit(0 if rep["passed"] else 1)
+    sys.exit(0 if rep["structure_passed"] and rep["status"] != "FAIL" else 1)
 
 
 if __name__ == "__main__":

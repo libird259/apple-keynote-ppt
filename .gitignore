@@ -15,3 +15,14 @@ tmp_*/
 *.mp4
 *.mkv
 *.mov
+.cache/
+**/qa/
+**/renders/
+**/slides_png/
+examples/*/assets/
+examples/*/manifest.json
+examples/*/continuity_audit.json
+*_raw.pptx
+examples/demo1_hardware_launch/aetherone_launch.pptx
+examples/demo2_software_launch/lumenflow_launch.pptx
+examples/demo3_academic_defense/academic_defense.pptx

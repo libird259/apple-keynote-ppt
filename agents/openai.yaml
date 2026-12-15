@@ -1,9 +1,9 @@
 interface:
   display_name: "Apple Keynote PPT"
-  short_description: "Cinematic spatial-Morph PowerPoint decks with visual QA"
+  short_description: "Cinematic spatial-Morph PowerPoint decks with Motion Continuity"
   icon_small: "./assets/icon-small.svg"
   icon_large: "./assets/icon-large.png"
   brand_color: "#2997FF"
-  default_prompt: "Use $apple-keynote-ppt to plan narrative, art direction, spatial Morph choreography, and quality-checked slides for this presentation."
+  default_prompt: "Use $apple-keynote-ppt to plan narrative, art direction, continuous cross-slide actor choreography, and quality-checked slides for this presentation."
 policy:
   allow_implicit_invocation: true

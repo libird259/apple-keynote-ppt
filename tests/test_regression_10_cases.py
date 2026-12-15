@@ -134,5 +134,7 @@ def test_10_regression_cases(tmp_path: Path):
     p10 = tmp_path / "case10_qa.pptx"
     d10.save(p10)
     rep10 = run_qa(p10, out_dir=tmp_path / "qa10")
-    assert rep10["passed"] is True
+    assert rep10["structure_passed"] is True
+    assert rep10["status"] == "PARTIAL"
+    assert rep10["passed"] is False
     assert MotionLevel.STATIC_READ.value == "static_read"

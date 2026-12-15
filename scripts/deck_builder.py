@@ -16,9 +16,11 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
+from .actor_registry import ActorRegistry
 from .animation_engine import AnimationSpec, MotionDirector, MotionLevel
 from .art_director import ArtDirectionPlan, ArtDirector, PresentationBrief
 from .camera_engine import CameraEngine, CameraMovePlan
+from .continuity_engine import BridgeSlideManager, ContinuityEngine
 from .exceptions import InvalidParameterError, ProtectedInputError
 from .layout_catalog import render_layout as _render_catalog_layout
 from .material_engine import (
@@ -33,12 +35,15 @@ from .morph_engine import (
     SmartTextMatcher,
     clear_transition,
     inspect_transition,
+    read_deck_meta,
     set_fade_black,
     set_morph,
     set_transition,
+    write_deck_meta,
 )
 from .narrative_engine import CopyMode
 from .theme_engine import ThemeSpec, get_theme, normalize_hex, resolve_os_fonts
+from .transition_planner import MotionIntensity
 
 EMU = 914400
 
@@ -90,6 +95,9 @@ class DeckBuilder:
         mono: str | None = None,
         reduced_motion: bool = False,
         motion_level: MotionLevel | str = MotionLevel.SPATIAL_REFLOW,
+        motion_intensity: MotionIntensity | str = MotionIntensity.BALANCED,
+        allow_bridge_slides: bool = True,
+        strict_slide_count: bool = False,
         copy_mode: CopyMode | str = CopyMode.PRODUCT_LAUNCH,
         cache_dir: str | Path | None = None,
         source_pptx: str | Path | None = None,
@@ -117,6 +125,9 @@ class DeckBuilder:
             if not self.source_pptx.is_file():
                 raise InvalidParameterError(f"Source presentation not found: {self.source_pptx}")
             self.prs = Presentation(str(self.source_pptx))
+            existing_meta = read_deck_meta(self.prs)
+            if not reduced_motion and existing_meta.get("reduced_motion"):
+                reduced_motion = True
         else:
             self.prs = Presentation()
             self.prs.slide_width = Inches(slide_width_in)
@@ -135,6 +146,24 @@ class DeckBuilder:
         self.mono = mono or resolved_fonts["mono"]
 
         self.reduced_motion = bool(reduced_motion)
+        self.motion_intensity = (
+            MotionIntensity.MINIMAL
+            if self.reduced_motion
+            else (
+                motion_intensity
+                if isinstance(motion_intensity, MotionIntensity)
+                else MotionIntensity(str(motion_intensity).lower())
+            )
+        )
+        self.allow_bridge_slides = bool(allow_bridge_slides)
+        self.strict_slide_count = bool(strict_slide_count)
+        write_deck_meta(
+            self.prs,
+            reduced_motion=self.reduced_motion,
+            motion_intensity=self.motion_intensity.value,
+            allow_bridge_slides=self.allow_bridge_slides,
+            strict_slide_count=self.strict_slide_count,
+        )
         self.default_motion_level = (
             motion_level if isinstance(motion_level, MotionLevel) else MotionLevel(str(motion_level).lower())
         )
@@ -149,11 +178,19 @@ class DeckBuilder:
         )
         self.camera = CameraEngine(slide_width=self.sw, slide_height=self.sh)
         self.scene = SceneGraph(slide_width=self.sw, slide_height=self.sh)
+        self.actors = ActorRegistry(slide_width=self.sw, slide_height=self.sh)
+        self.bridge_manager = BridgeSlideManager(
+            allow_bridge_slides=self.allow_bridge_slides,
+            strict_slide_count=self.strict_slide_count,
+        )
+        self.continuity = ContinuityEngine(self)
         self.text_matcher = SmartTextMatcher()
         self.art_director = ArtDirector()
         self._slide_index_map: dict[int, int] = {
             sl.slide_id: idx + 1 for idx, sl in enumerate(self.prs.slides)
         }
+        for idx, _ in enumerate(self.prs.slides):
+            self.bridge_manager.page_map.register_content(idx + 1)
 
     @classmethod
     def from_existing(
@@ -173,9 +210,11 @@ class DeckBuilder:
         return self._slide_index_map[slide.slide_id]
 
     def new_slide(self, notes: str = "", bg: str | None = None):
-        """Append a blank slide using theme background and optional speaker notes."""
+        """Append a blank content slide using theme background and optional speaker notes."""
         s = self.prs.slides.add_slide(self.blank)
-        self._slide_index_map[s.slide_id] = len(self.prs.slides)
+        phys_idx = len(self.prs.slides)
+        self._slide_index_map[s.slide_id] = phys_idx
+        self.bridge_manager.page_map.register_content(phys_idx)
         s.background.fill.solid()
         s.background.fill.fore_color.rgb = rgb(bg or self.default_bg)
         if notes:
@@ -491,15 +530,16 @@ class DeckBuilder:
         )
 
     def footer(self, s, left_text: str | None = None):
-        """Add subtle slide footer and slide index."""
-        n = self._slide_num(s)
+        """Add subtle slide footer and logical slide index (bridge slides don't advance numbering)."""
+        phys_n = self._slide_num(s)
+        n = self.bridge_manager.page_map.physical_to_logical.get(phys_n, phys_n)
         mx = self.theme.spacing.margin_x
         fy = self.sh - self.theme.spacing.margin_bottom
         muted = self.theme.color("fg_muted")
         foot_txt = left_text if left_text is not None else self.deck_title
         foot_name, _ = self.text_matcher.resolve_name("foot", foot_txt, n)
         self.text(s, mx, fy, 7.2, 0.28, foot_txt, size=self.theme.type_scale.footer, color=muted, name=foot_name)
-        self.text(s, self.sw - mx - 1.0, fy, 1.0, 0.28, f"{n:02d}", size=self.theme.type_scale.footer, color=muted, align="r", name=f"num_s{n:02d}")
+        self.text(s, self.sw - mx - 1.0, fy, 1.0, 0.28, f"{n:02d}", size=self.theme.type_scale.footer, color=muted, align="r", name=f"num_s{phys_n:02d}")
 
     # ------------------------------------------------------------------
     # Idempotent Transitions & Animations
@@ -564,6 +604,88 @@ class DeckBuilder:
 
     def plan_camera_move(self, technique: str, tag: str = "hero", count: int = 3, duration_ms: int | None = None) -> CameraMovePlan:
         return self.camera.plan_move(technique, tag=tag, count=count, duration_ms=duration_ms)
+
+    def transition(
+        self,
+        *,
+        source=None,
+        target=None,
+        effect: str = "hero_to_feature",
+        actor: str = "hero",
+        duration_ms: int | None = None,
+        stagger_ms: int = 75,
+        title_a: str | None = None,
+        title_b: str | None = None,
+    ):
+        """Execute one of the 36 spatial relay transitions across `source` -> `target` slides."""
+        return self.continuity.transition(
+            source=source,
+            target=target,
+            effect=effect,
+            actor=actor,
+            duration_ms=duration_ms,
+            stagger_ms=stagger_ms,
+            title_a=title_a,
+            title_b=title_b,
+        )
+
+    def handoff(
+        self,
+        *,
+        source_actor: str,
+        target_actors: list[str],
+        effect: str = "radial_explode",
+        source_slide=None,
+        target_slide=None,
+        stagger_ms: int = 65,
+        duration_ms: int | None = None,
+        title_a: str | None = None,
+        title_b: str | None = None,
+    ):
+        """Execute a 1-to-N or N-to-1 subject handoff between `source_actor` and `target_actors`."""
+        return self.continuity.handoff(
+            source_actor=source_actor,
+            target_actors=target_actors,
+            effect=effect,
+            source_slide=source_slide,
+            target_slide=target_slide,
+            stagger_ms=stagger_ms,
+            duration_ms=duration_ms,
+            title_a=title_a,
+            title_b=title_b,
+        )
+
+    def sequence(
+        self,
+        *,
+        scenes: list[dict[str, Any]],
+        mode: str = "continuous",
+        advance: str = "single_click",
+    ):
+        """Chain multiple scenes together with continuous Morph propagation and optional Bridge Slides."""
+        return self.continuity.sequence(scenes=scenes, mode=mode, advance=advance)
+
+    def add_bridge_slide(
+        self,
+        *,
+        after_logical_slide: int | None = None,
+        transition_id: str = "bridge_step",
+        morph_dur_ms: int = 380,
+        adv_tm_ms: int = 50,
+    ):
+        """Insert an auto-advancing Bridge Slide unless disabled or `strict_slide_count=True`."""
+        after_n = after_logical_slide if after_logical_slide is not None else max(1, len(self.bridge_manager.page_map.logical_to_physical))
+        return self.bridge_manager.create_bridge_slide(
+            self,
+            after_logical_slide=after_n,
+            transition_id=transition_id,
+            morph_dur_ms=morph_dur_ms,
+            adv_tm_ms=adv_tm_ms,
+        )
+
+    def logical_page_manifest(self) -> dict[str, Any]:
+        """Return mapping between logical content slides and physical PPTX slides."""
+        return self.bridge_manager.page_map.to_manifest()
 
     @staticmethod
     def rgb(hex6: str):

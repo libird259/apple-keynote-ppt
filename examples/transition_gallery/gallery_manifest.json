@@ -1,0 +1,947 @@
+{
+  "total_transitions": 36,
+  "master_pptx": "examples/transition_gallery/transition_gallery_36.pptx",
+  "master_continuity": {
+    "1_subject_continuity_rate": 0.486,
+    "2_meaningful_handoff_ratio": 0.493,
+    "3_max_continuity_chain_length": 2,
+    "3b_longest_chain_actor": "!!m01",
+    "4_repeated_animation_ratio": 0.486,
+    "5_animation_type_distribution": {
+      "morph": 37,
+      "hard_cut": 35
+    },
+    "6_morph_subject_matches": 104,
+    "7_total_animation_duration_ms": 38870,
+    "8_static_reading_time_sec": 119.53,
+    "9_bridge_slide_count": 1,
+    "10_total_subject_travel_in": 326.2,
+    "11_unexpected_hard_cut_count": 35,
+    "12_trajectory_collision_count": 5,
+    "13_meaningless_bg_match_count": 73,
+    "distinct_choreography_variants": 12,
+    "physical_slides": 73,
+    "content_slides": 72
+  },
+  "category_sheets": [
+    "docs/previews/transitions_cat_A.png",
+    "docs/previews/transitions_cat_B.png",
+    "docs/previews/transitions_cat_C.png",
+    "docs/previews/transitions_cat_D.png",
+    "docs/previews/transitions_cat_E.png",
+    "docs/previews/transitions_cat_F.png"
+  ],
+  "transitions": [
+    {
+      "number": 1,
+      "transition_id": "hero_to_feature",
+      "category": "A_subject_handoff",
+      "display_name": "Hero To Feature",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Hero centered large; feature cards occluded underneath hero.",
+      "end_state": "Hero docked left; feature cards fanned out right with staggered copy.",
+      "naming_strategy": "!!{actor}, !!{actor}_feat_1..3",
+      "z_order_rule": "Hero sits above occluded seeds on Slide A.",
+      "use_cases": [
+        "Product intro -> feature breakdown",
+        "Hardware overview -> key specs"
+      ],
+      "fallback": "Left-align hero directly with gentle fade.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/01_hero_to_feature.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 4,
+      "master_slides": [
+        1,
+        2
+      ]
+    },
+    {
+      "number": 2,
+      "transition_id": "feature_to_detail",
+      "category": "A_subject_handoff",
+      "display_name": "Feature To Detail",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Compact feature card among siblings on Slide A.",
+      "end_state": "Selected card expands into full detail panel while siblings glide off-canvas.",
+      "naming_strategy": "!!{actor}_focus, !!{actor}_sib_1..2",
+      "z_order_rule": "Focus card elevated above receding siblings.",
+      "use_cases": [
+        "Drill-down into one capability",
+        "Module deep dive"
+      ],
+      "fallback": "Cross-fade into detail slide.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/02_feature_to_detail.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        3,
+        4
+      ]
+    },
+    {
+      "number": 3,
+      "transition_id": "detail_to_overview",
+      "category": "A_subject_handoff",
+      "display_name": "Detail To Overview",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Enlarged detail panel dominating Slide A.",
+      "end_state": "Detail shrinks cleanly into its overview grid slot while surrounding modules enter.",
+      "naming_strategy": "!!{actor}_focus, !!{actor}_ov_1..3",
+      "z_order_rule": "Overview siblings staged off-canvas or occluded behind focus.",
+      "use_cases": [
+        "Return from deep dive to system map"
+      ],
+      "fallback": "Shrink detail with subtle fade.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/03_detail_to_overview.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        5,
+        6
+      ]
+    },
+    {
+      "number": 4,
+      "transition_id": "object_to_object",
+      "category": "A_subject_handoff",
+      "display_name": "Object To Object",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 950,
+      "start_state": "Source visual silhouette at left/center.",
+      "end_state": "Target visual shares matching silhouette/centroid & takes over color/role.",
+      "naming_strategy": "!!{actor}_morph_bridge",
+      "z_order_rule": "Single persistent geometric carrier matched 1-to-1.",
+      "use_cases": [
+        "Metaphor handoff",
+        "Icon-to-hardware relay"
+      ],
+      "fallback": "Matched cross-fade.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/04_object_to_object.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        7,
+        8
+      ]
+    },
+    {
+      "number": 5,
+      "transition_id": "object_to_typography",
+      "category": "A_subject_handoff",
+      "display_name": "Object To Typography",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1000,
+      "start_state": "Centered hero object dominating Slide A.",
+      "end_state": "Object shrinks into headline badge slot while giant display type steals focus.",
+      "naming_strategy": "!!{actor}_badge",
+      "z_order_rule": "Badge sits cleanly beside giant headline.",
+      "use_cases": [
+        "Visual hook -> bold thesis statement"
+      ],
+      "fallback": "Direct cut to giant typography.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/05_object_to_typography.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        9,
+        10
+      ]
+    },
+    {
+      "number": 6,
+      "transition_id": "typography_to_object",
+      "category": "A_subject_handoff",
+      "display_name": "Typography To Object",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Giant headline centered; hero object occluded underneath a clean backing pill.",
+      "end_state": "Headline shrinks into compact eyebrow pill while hero object emerges forward.",
+      "naming_strategy": "!!{actor}_anchor, !!{actor}_subject",
+      "z_order_rule": "Subject ordered behind anchor pill on Slide A, forward on Slide B.",
+      "use_cases": [
+        "Thesis statement -> product reveal"
+      ],
+      "fallback": "Fade-in hero below headline.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/06_typography_to_object.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        11,
+        12
+      ]
+    },
+    {
+      "number": 7,
+      "transition_id": "radial_explode",
+      "category": "B_assembly",
+      "display_name": "Radial Explode",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "Core hero covers N occluded child modules strictly inside opaque bounds.",
+      "end_state": "Core centers; child modules radiate symmetrically without crossing paths.",
+      "naming_strategy": "!!{actor}_core, !!{actor}_part_1..N",
+      "z_order_rule": "part_1..N created BEFORE core on Slide A (z_seed < z_core).",
+      "use_cases": [
+        "Hardware teardown",
+        "Subsystem architecture"
+      ],
+      "fallback": "Direct grid appearance of modules.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/07_radial_explode.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 5,
+      "master_slides": [
+        13,
+        14
+      ]
+    },
+    {
+      "number": 8,
+      "transition_id": "magnetic_assembly",
+      "category": "B_assembly",
+      "display_name": "Magnetic Assembly",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Peripheral modules arranged around canvas edges.",
+      "end_state": "Modules converge inward behind emerging unified product core.",
+      "naming_strategy": "!!{actor}_core, !!{actor}_part_1..N",
+      "z_order_rule": "Converging parts tuck behind core on Slide B.",
+      "use_cases": [
+        "Architecture synthesis -> unified product"
+      ],
+      "fallback": "Fade-out parts into product slide.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/08_magnetic_assembly.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 5,
+      "master_slides": [
+        15,
+        16
+      ]
+    },
+    {
+      "number": 9,
+      "transition_id": "layer_separation",
+      "category": "B_assembly",
+      "display_name": "Layer Separation",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Compact vertical or horizontal stack of concentric layers.",
+      "end_state": "Layers fan cleanly into separated parallel depth planes with labels.",
+      "naming_strategy": "!!{actor}_layer_1..N",
+      "z_order_rule": "Strict front-to-back Z-order preserved.",
+      "use_cases": [
+        "Thermal stack",
+        "Software architecture layers"
+      ],
+      "fallback": "Stacked list diagram.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/09_layer_separation.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 4,
+      "master_slides": [
+        17,
+        18
+      ]
+    },
+    {
+      "number": 10,
+      "transition_id": "stack_peel",
+      "category": "B_assembly",
+      "display_name": "Stack Peel",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Cards stacked tightly with subtle angular/pixel offset.",
+      "end_state": "Cards deal out sequentially side-by-side in monotonic order.",
+      "naming_strategy": "!!{actor}_card_1..N",
+      "z_order_rule": "Top card sits highest on Slide A, fanned left-to-right on Slide B.",
+      "use_cases": [
+        "Multi-feature card deck",
+        "Workflow steps"
+      ],
+      "fallback": "Sequential horizontal fade-in.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/10_stack_peel.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 4,
+      "master_slides": [
+        19,
+        20
+      ]
+    },
+    {
+      "number": 11,
+      "transition_id": "stack_collapse",
+      "category": "B_assembly",
+      "display_name": "Stack Collapse",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1000,
+      "start_state": "Fanned cards distributed across canvas.",
+      "end_state": "Cards collapse cleanly back into one unified hero stack/anchor.",
+      "naming_strategy": "!!{actor}_card_1..N",
+      "z_order_rule": "Converging stack yields focus to top card.",
+      "use_cases": [
+        "Consolidating options -> chosen path"
+      ],
+      "fallback": "Fade to summary card.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/11_stack_collapse.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 4,
+      "master_slides": [
+        21,
+        22
+      ]
+    },
+    {
+      "number": 12,
+      "transition_id": "bento_magnetic_merge",
+      "category": "B_assembly",
+      "display_name": "Bento Magnetic Merge",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "4+2 distributed feature tiles and off-canvas strip.",
+      "end_state": "Asymmetric zero-waste Apple Bento panorama + verification strip.",
+      "naming_strategy": "!!bento_a, !!bento_b, !!bento_c, !!bento_d, !!bento_e, !!bento_strip",
+      "z_order_rule": "All Bento tiles non-crossing monotonic assignment.",
+      "use_cases": [
+        "Executive feature summary",
+        "At-a-glance recap"
+      ],
+      "fallback": "Static Bento grid.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/12_bento_magnetic_merge.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 6,
+      "master_slides": [
+        23,
+        24
+      ]
+    },
+    {
+      "number": 13,
+      "transition_id": "infinite_push_in",
+      "category": "C_camera_continuity",
+      "display_name": "Infinite Push In",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "Full product + framing context on Slide A.",
+      "end_state": "Product scales 2.2x+ so internal core/screen fills stage while context drifts off-canvas.",
+      "naming_strategy": "!!{actor}, !!{actor}_ctx_l, !!{actor}_ctx_r",
+      "z_order_rule": "Core detail layer sits atop hero center.",
+      "use_cases": [
+        "Zoom into chip/OLED/UI"
+      ],
+      "fallback": "Standard scale-up Morph.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/13_infinite_push_in.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        25,
+        26
+      ]
+    },
+    {
+      "number": 14,
+      "transition_id": "infinite_pull_out",
+      "category": "C_camera_continuity",
+      "display_name": "Infinite Pull Out",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "Macro close-up filling center of Slide A.",
+      "end_state": "Macro shrinks into system hub while peripheral cards enter from off-canvas.",
+      "naming_strategy": "!!{actor}, !!{actor}_ctx_l, !!{actor}_ctx_r",
+      "z_order_rule": "Peripheral cards staged strictly outside [0,SW]x[0,SH] on Slide A.",
+      "use_cases": [
+        "Macro detail -> full ecosystem"
+      ],
+      "fallback": "Shrink hero with fade.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/14_infinite_pull_out.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        27,
+        28
+      ]
+    },
+    {
+      "number": 15,
+      "transition_id": "continuous_horizontal_pan",
+      "category": "C_camera_continuity",
+      "display_name": "Continuous Horizontal Pan",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Panel A centered, Panel B peeking/off-canvas right.",
+      "end_state": "Entire virtual canvas shifts left by dx so Panel B centers cleanly.",
+      "naming_strategy": "!!{actor}_pan_1..N",
+      "z_order_rule": "Uniform delta-x vector across all virtual canvas actors.",
+      "use_cases": [
+        "Wide storyboard",
+        "Multi-chapter horizontal tour"
+      ],
+      "fallback": "Push left transition.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/15_continuous_horizontal_pan.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        29,
+        30
+      ]
+    },
+    {
+      "number": 16,
+      "transition_id": "continuous_vertical_scroll",
+      "category": "C_camera_continuity",
+      "display_name": "Continuous Vertical Scroll",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Upper section centered; lower section staged off-canvas bottom.",
+      "end_state": "Upper section scrolls off-canvas top while lower section glides into center.",
+      "naming_strategy": "!!{actor}_sec_1..N",
+      "z_order_rule": "Strict negative delta-y scroll matching Apple web feel.",
+      "use_cases": [
+        "Web-style product narrative scroll"
+      ],
+      "fallback": "Push up transition.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/16_continuous_vertical_scroll.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        31,
+        32
+      ]
+    },
+    {
+      "number": 17,
+      "transition_id": "diagonal_camera_travel",
+      "category": "C_camera_continuity",
+      "display_name": "Diagonal Camera Travel",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Actors positioned upper-right / center.",
+      "end_state": "Synchronized diagonal vector (-dx, -dy) shifts viewport smoothly across canvas.",
+      "naming_strategy": "!!{actor}_diag_1..N",
+      "z_order_rule": "Consistent diagonal vector prevents path crossings.",
+      "use_cases": [
+        "Spatial map navigation"
+      ],
+      "fallback": "Linear Morph shift.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/17_diagonal_camera_travel.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        33,
+        34
+      ]
+    },
+    {
+      "number": 18,
+      "transition_id": "multi_layer_parallax",
+      "category": "C_camera_continuity",
+      "display_name": "Multi-layer Parallax",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Background glow, midground hero, foreground HUD aligned left.",
+      "end_state": "Layers translate at 0.35x / 1.0x / 1.55x horizontal speeds creating depth.",
+      "naming_strategy": "!!glow1, !!{actor}_mid, !!{actor}_fg",
+      "z_order_rule": "Strict Background < Midground < Foreground Z-order.",
+      "use_cases": [
+        "Depth separation across editorial splits"
+      ],
+      "fallback": "Uniform translation.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/18_multi_layer_parallax.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        35,
+        36
+      ]
+    },
+    {
+      "number": 19,
+      "transition_id": "orbit_camera",
+      "category": "C_camera_continuity",
+      "display_name": "Orbit Camera",
+      "native_mode": "native_3d_glb",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "Product 3D `.glb` (or hero angle A) on right.",
+      "end_state": "Product rotates via native `Model3D.RotationX/Y/Z` (or matched Blender angle B) on left.",
+      "naming_strategy": "!!model_3d (or !!{actor}_angle)",
+      "z_order_rule": "Requires `.glb` via PowerPoint COM or Blender multi-angle renders.",
+      "use_cases": [
+        "360° industrial design showcase"
+      ],
+      "fallback": "Cross-fade between multi-angle Blender PNG renders.",
+      "media_note": "True 3D rotation uses native `.glb` via PowerPoint COM or pre-rendered Blender renders.",
+      "pptx": "examples/transition_gallery/standalone/19_orbit_camera.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        37,
+        38
+      ]
+    },
+    {
+      "number": 20,
+      "transition_id": "portal_zoom",
+      "category": "C_camera_continuity",
+      "display_name": "Portal Zoom",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1200,
+      "start_state": "Cutout frame/ring centered around next-scene preview.",
+      "end_state": "Cutout portal scales 12x off-canvas while inner scene expands to full frame.",
+      "naming_strategy": "!!{actor}_portal, !!{actor}_inner",
+      "z_order_rule": "Portal PNG/ring sits above inner scene.",
+      "use_cases": [
+        "Opening title fly-through",
+        "Entering device/lens"
+      ],
+      "fallback": "Fade through black.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/20_portal_zoom.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        39,
+        40
+      ]
+    },
+    {
+      "number": 21,
+      "transition_id": "device_to_fullscreen",
+      "category": "D_ui_device",
+      "display_name": "Device To Fullscreen",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Framed device mockup (`!!dev::frame` + `!!dev::screen`) on stage.",
+      "end_state": "Screen (`!!dev::screen`) scales to full-bleed canvas while bezel moves off-canvas.",
+      "naming_strategy": "!!{actor}::frame, !!{actor}::screen",
+      "z_order_rule": "Screen layered directly over matching frame.",
+      "use_cases": [
+        "Entering live software workflow"
+      ],
+      "fallback": "Zoom whole device.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/21_device_to_fullscreen.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        41,
+        42
+      ]
+    },
+    {
+      "number": 22,
+      "transition_id": "fullscreen_to_device",
+      "category": "D_ui_device",
+      "display_name": "Fullscreen To Device",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Fullscreen UI filling Slide A.",
+      "end_state": "UI shrinks accurately back inside `!!dev::frame` on Slide B.",
+      "naming_strategy": "!!{actor}::frame, !!{actor}::screen",
+      "z_order_rule": "Bezel returns cleanly from off-canvas.",
+      "use_cases": [
+        "Returning from app demo to hardware context"
+      ],
+      "fallback": "Fade into device mockup.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/22_fullscreen_to_device.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        43,
+        44
+      ]
+    },
+    {
+      "number": 23,
+      "transition_id": "cross_device_handoff",
+      "category": "D_ui_device",
+      "display_name": "Cross Device Handoff",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Active UI window on Desktop (`!!hand_ui`) with Phone staged off-canvas right.",
+      "end_state": "Desktop recedes left while identical `!!hand_ui` transfers cleanly onto Phone screen.",
+      "naming_strategy": "!!{actor}_ui, !!{actor}_desk::frame, !!{actor}_phone::frame",
+      "z_order_rule": "Shared UI card sits above target bezel.",
+      "use_cases": [
+        "Ecosystem continuity Desktop -> Tablet -> Phone"
+      ],
+      "fallback": "Side-by-side device comparison.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/23_cross_device_handoff.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        45,
+        46
+      ]
+    },
+    {
+      "number": 24,
+      "transition_id": "ui_element_extraction",
+      "category": "D_ui_device",
+      "display_name": "UI Element Extraction",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Full UI dashboard containing widget `!!{actor}_widget`.",
+      "end_state": "Dashboard recedes & dims left while widget extracts and scales up right.",
+      "naming_strategy": "!!{actor}_host, !!{actor}_widget",
+      "z_order_rule": "Extracted widget z-order > host UI.",
+      "use_cases": [
+        "Explaining one interactive control"
+      ],
+      "fallback": "Highlighted callout box.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/24_ui_element_extraction.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        47,
+        48
+      ]
+    },
+    {
+      "number": 25,
+      "transition_id": "ui_element_reintegration",
+      "category": "D_ui_device",
+      "display_name": "UI Element Reintegration",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Enlarged spotlight widget on Slide A.",
+      "end_state": "Widget shrinks cleanly back into its exact host UI slot as dashboard restores.",
+      "naming_strategy": "!!{actor}_host, !!{actor}_widget",
+      "z_order_rule": "Widget stays above host slot.",
+      "use_cases": [
+        "Returning control back to full dashboard"
+      ],
+      "fallback": "Fade back to full dashboard.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/25_ui_element_reintegration.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        49,
+        50
+      ]
+    },
+    {
+      "number": 26,
+      "transition_id": "wake_ripple",
+      "category": "D_ui_device",
+      "display_name": "Wake Ripple",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "Small concentric ring `!!wake_ring` centered over device action button.",
+      "end_state": "Ring blooms 7x into soft ambient stage halo while active UI peels out.",
+      "naming_strategy": "!!wake_ring, !!{actor}_ui",
+      "z_order_rule": "Halo expands smoothly behind foreground UI.",
+      "use_cases": [
+        "Tap/wake interaction -> active console"
+      ],
+      "fallback": "Glow intensity pulse.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/26_wake_ripple.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 2,
+      "master_slides": [
+        51,
+        52
+      ]
+    },
+    {
+      "number": 27,
+      "transition_id": "number_to_chart",
+      "category": "E_data_structure",
+      "display_name": "Number To Chart",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Giant metric pill (`!!{actor}_metric`) centered on Slide A.",
+      "end_state": "Metric pill docks as highlighted bar/label on full comparison chart.",
+      "naming_strategy": "!!{actor}_metric, !!{actor}_bar_hi",
+      "z_order_rule": "Chart context bars staged off-canvas or fade-in.",
+      "use_cases": [
+        "Headline claim -> empirical chart proof"
+      ],
+      "fallback": "Direct cut to chart.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/27_number_to_chart.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        53,
+        54
+      ]
+    },
+    {
+      "number": 28,
+      "transition_id": "chart_to_metric",
+      "category": "E_data_structure",
+      "display_name": "Chart To Metric",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Full bar chart with highlighted winning bar (`!!{actor}_metric`).",
+      "end_state": "Winning bar expands into centered monumental KPI readout.",
+      "naming_strategy": "!!{actor}_metric",
+      "z_order_rule": "Secondary bars recede off-canvas.",
+      "use_cases": [
+        "Chart exploration -> singular takeaway KPI"
+      ],
+      "fallback": "Fade to giant metric.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/28_chart_to_metric.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        55,
+        56
+      ]
+    },
+    {
+      "number": 29,
+      "transition_id": "list_to_orbit",
+      "category": "E_data_structure",
+      "display_name": "List To Orbit",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1150,
+      "start_state": "5 horizontal state pills + occluded `!!loop_core` behind middle pill.",
+      "end_state": "Pills map clockwise (non-crossing!) around expanded central loop core.",
+      "naming_strategy": "!!pill1..5, !!loop_core",
+      "z_order_rule": "Clockwise monotonic assignment prevents center crossing.",
+      "use_cases": [
+        "Sequential pipeline -> non-blocking event loop"
+      ],
+      "fallback": "Static ring diagram.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/29_list_to_orbit.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 6,
+      "master_slides": [
+        57,
+        58
+      ]
+    },
+    {
+      "number": 30,
+      "transition_id": "grid_to_architecture",
+      "category": "E_data_structure",
+      "display_name": "Grid To Architecture",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Uniform 2x2 or 3x2 feature grid.",
+      "end_state": "Modules reposition into layered system architecture while connectors animate in.",
+      "naming_strategy": "!!{actor}_mod_1..4",
+      "z_order_rule": "Connectors appear last in Stage 4.",
+      "use_cases": [
+        "Feature list -> connected system architecture"
+      ],
+      "fallback": "Static architecture slide.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/30_grid_to_architecture.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 4,
+      "master_slides": [
+        59,
+        60
+      ]
+    },
+    {
+      "number": 31,
+      "transition_id": "timeline_to_feature",
+      "category": "E_data_structure",
+      "display_name": "Timeline To Feature",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Horizontal milestone track with highlighted node `!!{actor}_node`.",
+      "end_state": "Highlighted milestone expands into full feature spotlight card.",
+      "naming_strategy": "!!{actor}_node",
+      "z_order_rule": "Track recedes cleanly off-canvas left.",
+      "use_cases": [
+        "Roadmap -> deep dive on key milestone"
+      ],
+      "fallback": "Fade to milestone detail.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/31_timeline_to_feature.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        61,
+        62
+      ]
+    },
+    {
+      "number": 32,
+      "transition_id": "architecture_to_product",
+      "category": "E_data_structure",
+      "display_name": "Architecture To Product",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Architecture blocks arranged around canvas.",
+      "end_state": "Blocks converge inward behind the emerging physical product hero.",
+      "naming_strategy": "!!{actor}_mod_1..4, !!{actor}_product",
+      "z_order_rule": "Modules sit behind emerging product on Slide B.",
+      "use_cases": [
+        "System theory -> physical product realization"
+      ],
+      "fallback": "Fade to product slide.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/32_architecture_to_product.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 5,
+      "master_slides": [
+        63,
+        64
+      ]
+    },
+    {
+      "number": 33,
+      "transition_id": "foreground_wipe",
+      "category": "F_advanced_reveal",
+      "display_name": "Foreground Wipe",
+      "native_mode": "bridge_assisted_morph",
+      "requires_bridge": true,
+      "duration_ms": 750,
+      "start_state": "Scene A with foreground wipe bar staged off-canvas left.",
+      "end_state": "Bridge Slide covers frame at t50 while background swaps cleanly -> wipe exits right on Slide B.",
+      "naming_strategy": "!!{actor}_wiper",
+      "z_order_rule": "Wiper remains top-most Z-order across A -> Bridge -> B.",
+      "use_cases": [
+        "Hard context reset between acts"
+      ],
+      "fallback": "Push or Wipe native slide transition.",
+      "media_note": "Uses auto-advance Bridge Slide (`advTm=50`) so wiper sweeps completely across screen in one click.",
+      "pptx": "examples/transition_gallery/standalone/33_foreground_wipe.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 0,
+      "master_slides": [
+        65,
+        67
+      ]
+    },
+    {
+      "number": 34,
+      "transition_id": "split_gate",
+      "category": "F_advanced_reveal",
+      "display_name": "Split Gate",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "Two opaque gate panels meeting at x=6.666\" concealing hero underneath.",
+      "end_state": "Left & right gates slide outward off-canvas revealing hero subject.",
+      "naming_strategy": "!!{actor}_gate_l, !!{actor}_gate_r, !!{actor}_hero",
+      "z_order_rule": "Gates sit strictly above concealed hero on Slide A.",
+      "use_cases": [
+        "Dramatic keynote act reveal"
+      ],
+      "fallback": "Split transition.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/34_split_gate.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 3,
+      "master_slides": [
+        68,
+        69
+      ]
+    },
+    {
+      "number": 35,
+      "transition_id": "accordion_reveal",
+      "category": "F_advanced_reveal",
+      "display_name": "Accordion Reveal",
+      "native_mode": "media_assisted",
+      "requires_bridge": false,
+      "duration_ms": 1100,
+      "start_state": "10 vertical image strips (`!!slice_0..9`, +0.012\" overlap) staggered/compressed.",
+      "end_state": "Strips align seamlessly into a continuous full-width visual canvas.",
+      "naming_strategy": "!!slice_0..9",
+      "z_order_rule": "Requires 10 pre-sliced PNG strips with +0.012in seam overlap.",
+      "use_cases": [
+        "Editorial poster reveal",
+        "Hardware silhouette shatter/assemble"
+      ],
+      "fallback": "Single full image fade-in.",
+      "media_note": "Uses Pillow-sliced PNG strips with +0.012in anti-aliasing overlap.",
+      "pptx": "examples/transition_gallery/standalone/35_accordion_reveal.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 10,
+      "master_slides": [
+        70,
+        71
+      ]
+    },
+    {
+      "number": 36,
+      "transition_id": "shape_mask_expansion",
+      "category": "F_advanced_reveal",
+      "display_name": "Shape Mask Expansion",
+      "native_mode": "native_morph",
+      "requires_bridge": false,
+      "duration_ms": 1050,
+      "start_state": "Compact rounded-pill or circular aperture framing a preview.",
+      "end_state": "Aperture expands to full-stage framing card as interior copy builds in.",
+      "naming_strategy": "!!{actor}_mask",
+      "z_order_rule": "Aperture sits cleanly behind Stage-4 typography.",
+      "use_cases": [
+        "Focus reveal",
+        "Window opening"
+      ],
+      "fallback": "Zoom transition.",
+      "media_note": "100% native PowerPoint OOXML shapes & Morph",
+      "pptx": "examples/transition_gallery/standalone/36_shape_mask_expansion.pptx",
+      "tier1_passed": true,
+      "continuity_matches": 1,
+      "master_slides": [
+        72,
+        73
+      ]
+    }
+  ]
+}
