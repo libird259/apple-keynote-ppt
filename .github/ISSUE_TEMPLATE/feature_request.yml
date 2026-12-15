@@ -1,0 +1,17 @@
+name: Feature Request
+description: Propose a new layout, theme, spatial camera move, or QA check
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case & Goal
+      description: Describe the presentation scenario or engineering capability you need.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: Optional API design, OOXML behavior, or compatibility notes.

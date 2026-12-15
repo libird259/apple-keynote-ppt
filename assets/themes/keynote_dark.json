@@ -1,0 +1,82 @@
+{
+  "name": "keynote_dark",
+  "display_name": "Keynote Dark",
+  "mode": "dark",
+  "description": "Pure pitch-black auditorium canvas with Apple off-white typography and high-contrast electric accents.",
+  "colors": {
+    "bg": "000000",
+    "surface": "111114",
+    "surface_alt": "1F1F24",
+    "fg": "F5F5F7",
+    "fg_secondary": "AEAEB2",
+    "fg_muted": "8E8E93",
+    "border": "32323A",
+    "border_highlight": "7465FF",
+    "accent": "2997FF",
+    "accent_secondary": "5AC8FA",
+    "success": "30D158",
+    "warning": "FF9F0A",
+    "danger": "FF375F",
+    "card_grad": ["1F1F24", "111114"],
+    "card_hi_grad": ["242233", "111117"],
+    "card_success_grad": ["112418", "0A150E"],
+    "accent_grad": ["2997FF", "5AC8FA"],
+    "brand_grad": ["8168FF", "2AC9FF"],
+    "warm_grad": ["FF9F0A", "FF375F"],
+    "green_grad": ["30D158", "64D2FF"],
+    "pink_grad": ["FF6EC7", "7B61FF"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["SF Pro Display", "Inter", "Helvetica Neue", "Liberation Sans", "DejaVu Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei Light",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "SimHei"],
+    "mono": "Consolas",
+    "mono_fallbacks": ["SF Mono", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 13.0,
+    "hero_title": 56.0,
+    "slide_title": 42.0,
+    "section_title": 48.0,
+    "card_title": 20.0,
+    "body": 14.0,
+    "caption": 11.5,
+    "footer": 10.0,
+    "giant_metric": 110.0
+  },
+  "spacing": {
+    "margin_x": 0.9,
+    "margin_top": 0.72,
+    "margin_bottom": 0.48,
+    "gutter": 0.22,
+    "card_padding": 0.24,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.16,
+    "pill": 0.28,
+    "device": 0.42,
+    "image": 0.14
+  },
+  "shadow": {
+    "opacity": 0.45,
+    "blur_px": 24,
+    "offset_y_px": 10
+  },
+  "glow": {
+    "primary_color": "2997FF",
+    "secondary_color": "8168FF",
+    "default_alpha": 28,
+    "default_radius": 3.4
+  },
+  "motion": {
+    "style": "cinematic_precision",
+    "morph_duration_ms": 950,
+    "hero_morph_duration_ms": 1150,
+    "build_fade_ms": 500,
+    "build_move_ms": 620,
+    "stagger_ms": 95
+  }
+}

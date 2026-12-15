@@ -1,0 +1,82 @@
+{
+  "name": "education",
+  "display_name": "Education & Academic",
+  "mode": "light",
+  "description": "High-legibility warm paper white canvas with deep navy authority colors tailored for thesis defenses and lectures.",
+  "colors": {
+    "bg": "FAF9F6",
+    "surface": "FFFFFF",
+    "surface_alt": "EFECE6",
+    "fg": "182230",
+    "fg_secondary": "3B4859",
+    "fg_muted": "5F6C7B",
+    "border": "D8D3C8",
+    "border_highlight": "1B4D89",
+    "accent": "1B4D89",
+    "accent_secondary": "2F75B5",
+    "success": "1E7D4D",
+    "warning": "B86B00",
+    "danger": "B42318",
+    "card_grad": ["FFFFFF", "F3F0EA"],
+    "card_hi_grad": ["EEF4FB", "E1ECF8"],
+    "card_success_grad": ["ECF8F2", "DFF2E8"],
+    "accent_grad": ["1B4D89", "2F75B5"],
+    "brand_grad": ["1B4D89", "0F766E"],
+    "warm_grad": ["B86B00", "B42318"],
+    "green_grad": ["1E7D4D", "0F766E"],
+    "pink_grad": ["8E3B6E", "1B4D89"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["Calibri", "Inter", "Liberation Sans", "DejaVu Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"],
+    "mono": "Consolas",
+    "mono_fallbacks": ["DejaVu Sans Mono", "Liberation Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 12.5,
+    "hero_title": 48.0,
+    "slide_title": 36.0,
+    "section_title": 42.0,
+    "card_title": 18.5,
+    "body": 14.0,
+    "caption": 11.5,
+    "footer": 10.0,
+    "giant_metric": 92.0
+  },
+  "spacing": {
+    "margin_x": 0.9,
+    "margin_top": 0.68,
+    "margin_bottom": 0.48,
+    "gutter": 0.22,
+    "card_padding": 0.22,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.12,
+    "pill": 0.2,
+    "device": 0.36,
+    "image": 0.1
+  },
+  "shadow": {
+    "opacity": 0.12,
+    "blur_px": 14,
+    "offset_y_px": 6
+  },
+  "glow": {
+    "primary_color": "2F75B5",
+    "secondary_color": "0F766E",
+    "default_alpha": 10,
+    "default_radius": 2.8
+  },
+  "motion": {
+    "style": "scholarly_clarity",
+    "morph_duration_ms": 800,
+    "hero_morph_duration_ms": 950,
+    "build_fade_ms": 400,
+    "build_move_ms": 480,
+    "stagger_ms": 80
+  }
+}

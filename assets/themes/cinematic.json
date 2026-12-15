@@ -1,0 +1,82 @@
+{
+  "name": "cinematic",
+  "display_name": "Cinematic",
+  "mode": "dark",
+  "description": "Deep theatre charcoal with dramatic amber-gold and ice-cyan contrast for filmic storytelling and dramatic reveals.",
+  "colors": {
+    "bg": "050506",
+    "surface": "121215",
+    "surface_alt": "1C1C21",
+    "fg": "F7F5F0",
+    "fg_secondary": "C9C5BC",
+    "fg_muted": "8D8A82",
+    "border": "333136",
+    "border_highlight": "FFB340",
+    "accent": "FFB340",
+    "accent_secondary": "5AC8FA",
+    "success": "32D74B",
+    "warning": "FF9F0A",
+    "danger": "FF375F",
+    "card_grad": ["1D1C21", "0E0E11"],
+    "card_hi_grad": ["2B241A", "14110D"],
+    "card_success_grad": ["12241A", "0A150F"],
+    "accent_grad": ["FFB340", "FF6B3D"],
+    "brand_grad": ["FFB340", "5AC8FA"],
+    "warm_grad": ["FFB340", "FF375F"],
+    "green_grad": ["32D74B", "5AC8FA"],
+    "pink_grad": ["FF6EC7", "FFB340"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["SF Pro Display", "Inter", "Helvetica Neue", "Liberation Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei Light",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"],
+    "mono": "Consolas",
+    "mono_fallbacks": ["SF Mono", "JetBrains Mono", "DejaVu Sans Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 12.5,
+    "hero_title": 60.0,
+    "slide_title": 44.0,
+    "section_title": 52.0,
+    "card_title": 20.0,
+    "body": 14.0,
+    "caption": 11.5,
+    "footer": 10.0,
+    "giant_metric": 118.0
+  },
+  "spacing": {
+    "margin_x": 0.92,
+    "margin_top": 0.75,
+    "margin_bottom": 0.5,
+    "gutter": 0.24,
+    "card_padding": 0.24,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.14,
+    "pill": 0.26,
+    "device": 0.42,
+    "image": 0.12
+  },
+  "shadow": {
+    "opacity": 0.55,
+    "blur_px": 28,
+    "offset_y_px": 14
+  },
+  "glow": {
+    "primary_color": "FFB340",
+    "secondary_color": "2997FF",
+    "default_alpha": 26,
+    "default_radius": 3.6
+  },
+  "motion": {
+    "style": "widescreen_drama",
+    "morph_duration_ms": 1050,
+    "hero_morph_duration_ms": 1250,
+    "build_fade_ms": 540,
+    "build_move_ms": 680,
+    "stagger_ms": 105
+  }
+}

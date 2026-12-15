@@ -1,0 +1,82 @@
+{
+  "name": "wwdc_developer",
+  "display_name": "WWDC Developer",
+  "mode": "dark",
+  "description": "Developer keynote dark slate palette optimized for code blocks, terminal diagrams, APIs, and technical sessions.",
+  "colors": {
+    "bg": "0D1117",
+    "surface": "161B22",
+    "surface_alt": "21262D",
+    "fg": "F0F6FC",
+    "fg_secondary": "C9D1D9",
+    "fg_muted": "8B949E",
+    "border": "30363D",
+    "border_highlight": "58A6FF",
+    "accent": "58A6FF",
+    "accent_secondary": "79C0FF",
+    "success": "3FB950",
+    "warning": "D29922",
+    "danger": "F85149",
+    "card_grad": ["1C222B", "131820"],
+    "card_hi_grad": ["1B283A", "131B26"],
+    "card_success_grad": ["14281D", "0E1A13"],
+    "accent_grad": ["58A6FF", "56D4DD"],
+    "brand_grad": ["79C0FF", "A371F7"],
+    "warm_grad": ["FFA657", "F85149"],
+    "green_grad": ["3FB950", "56D4DD"],
+    "pink_grad": ["F778BA", "A371F7"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["SF Pro Text", "Inter", "Liberation Sans", "DejaVu Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei Light",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"],
+    "mono": "Cascadia Mono",
+    "mono_fallbacks": ["Consolas", "SF Mono", "JetBrains Mono", "DejaVu Sans Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 12.5,
+    "hero_title": 52.0,
+    "slide_title": 38.0,
+    "section_title": 44.0,
+    "card_title": 19.0,
+    "body": 13.5,
+    "caption": 11.0,
+    "footer": 10.0,
+    "giant_metric": 96.0
+  },
+  "spacing": {
+    "margin_x": 0.88,
+    "margin_top": 0.7,
+    "margin_bottom": 0.46,
+    "gutter": 0.2,
+    "card_padding": 0.22,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.14,
+    "pill": 0.24,
+    "device": 0.38,
+    "image": 0.12
+  },
+  "shadow": {
+    "opacity": 0.35,
+    "blur_px": 18,
+    "offset_y_px": 8
+  },
+  "glow": {
+    "primary_color": "58A6FF",
+    "secondary_color": "A371F7",
+    "default_alpha": 22,
+    "default_radius": 3.0
+  },
+  "motion": {
+    "style": "crisp_developer",
+    "morph_duration_ms": 850,
+    "hero_morph_duration_ms": 1000,
+    "build_fade_ms": 420,
+    "build_move_ms": 500,
+    "stagger_ms": 75
+  }
+}

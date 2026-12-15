@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apple-keynote-ppt"
+version = "2.0.0"
+description = "An AI agent skill and Python OOXML toolkit for creating cinematic, editable PowerPoint presentations with spatial Morph transitions, intelligent motion choreography, and automated visual QA."
+readme = "README.en.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "libird259" }]
+keywords = ["powerpoint", "pptx", "morph", "keynote", "agent-skill", "presentation"]
+dependencies = [
+  "python-pptx>=1.0.0",
+  "lxml>=5.0.0",
+  "Pillow>=10.0.0",
+  "numpy>=1.26.0",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+video = ["av>=12.0.0"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
+all = ["av>=12.0.0", "pytest>=8.0", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/libird259/apple-keynote-ppt"
+Repository = "https://github.com/libird259/apple-keynote-ppt"
+Issues = "https://github.com/libird259/apple-keynote-ppt/issues"
+
+[tool.setuptools.packages.find]
+include = ["scripts*"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["scripts", "."]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501", "E701", "E702"]
+
+[tool.ruff.lint.per-file-ignores]
+"examples/*.py" = ["E402"]
+"examples/**/*.py" = ["E402"]

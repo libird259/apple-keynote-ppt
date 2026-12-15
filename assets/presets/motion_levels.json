@@ -1,0 +1,56 @@
+{
+  "static_read": {
+    "morph_dur_ms": 650,
+    "fade_dur_ms": 0,
+    "move_dur_ms": 0,
+    "glide_offset": 0.0,
+    "stagger_ms": 0,
+    "build_enabled": false,
+    "best_for": ["Technical specifications", "Dense tables", "Reduced motion reading"]
+  },
+  "subtle_entrance": {
+    "morph_dur_ms": 780,
+    "fade_dur_ms": 360,
+    "move_dur_ms": 420,
+    "glide_offset": 0.012,
+    "stagger_ms": 55,
+    "build_enabled": true,
+    "best_for": ["Data visualization", "Closing statements", "Academic evidence"]
+  },
+  "standard_switch": {
+    "morph_dur_ms": 900,
+    "fade_dur_ms": 460,
+    "move_dur_ms": 560,
+    "glide_offset": 0.020,
+    "stagger_ms": 80,
+    "build_enabled": true,
+    "best_for": ["Process flows", "Timelines", "Product comparisons"]
+  },
+  "spatial_reflow": {
+    "morph_dur_ms": 1050,
+    "fade_dur_ms": 500,
+    "move_dur_ms": 620,
+    "glide_offset": 0.026,
+    "stagger_ms": 95,
+    "build_enabled": true,
+    "best_for": ["Bento grids", "Module architectures", "3x2 grid reflows"]
+  },
+  "focal_reveal": {
+    "morph_dur_ms": 1120,
+    "fade_dur_ms": 540,
+    "move_dur_ms": 680,
+    "glide_offset": 0.032,
+    "stagger_ms": 110,
+    "build_enabled": true,
+    "best_for": ["Device showcases", "Before/After contrasts", "Giant metrics"]
+  },
+  "hero_launch": {
+    "morph_dur_ms": 1200,
+    "fade_dur_ms": 580,
+    "move_dur_ms": 740,
+    "glide_offset": 0.036,
+    "stagger_ms": 120,
+    "build_enabled": true,
+    "best_for": ["Hero product openers", "Exploded hardware views", "Flagship launches"]
+  }
+}

@@ -1,0 +1,249 @@
+"""Unified 3-tier QA runner with bounded auto-fix loop and JSON/Markdown reporting."""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "scripts"
+
+from pptx import Presentation
+from pptx.oxml.ns import qn
+
+from .audit_motion import audit_motion
+from .audit_structure import CHROME_PREFIXES, audit_structure, flatten_slide_shapes
+from .audit_visual import audit_visual
+from .morph_engine import P_NS, inspect_transition, set_morph
+from .powerpoint_com import is_powerpoint_available, run_com_pipeline
+
+
+def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
+    """Apply safe deterministic OOXML fixes to a copy of `pptx_in`, returning descriptions of fixes."""
+    shutil.copy2(pptx_in, pptx_out)
+    prs = Presentation(str(pptx_out))
+    applied: list[str] = []
+
+    # 1. Deduplicate direct transition & timing nodes + prune dangling spTgt
+    for idx, sl in enumerate(prs.slides):
+        snum = idx + 1
+        sld = sl._element
+        tr_nodes = [
+            ch
+            for ch in list(sld)
+            if ch.tag == f"{{{P_NS}}}transition"
+            or (ch.tag.endswith("}AlternateContent") and ch.find(f".//{{{P_NS}}}transition") is not None)
+        ]
+        if len(tr_nodes) > 1:
+            for extra in tr_nodes[1:]:
+                sld.remove(extra)
+            applied.append(f"Slide {snum:02d}: removed {len(tr_nodes) - 1} duplicate transition node(s)")
+
+        timings = sld.findall(qn("p:timing"))
+        if len(timings) > 1:
+            for extra in timings[1:]:
+                sld.remove(extra)
+            applied.append(f"Slide {snum:02d}: removed {len(timings) - 1} duplicate <p:timing> node(s)")
+
+        valid_ids = {f.shape_id for f in flatten_slide_shapes(sl)} | {int(s.shape_id) for s in sl.shapes}
+        for t_el in sld.findall(qn("p:timing")):
+            for par in list(t_el.findall(f".//{{{P_NS}}}par")):
+                bad = [
+                    sp
+                    for sp in par.findall(f".//{{{P_NS}}}spTgt")
+                    if not (sp.get("spid") and sp.get("spid").isdigit() and int(sp.get("spid")) in valid_ids)
+                ]
+                if bad:
+                    parent = par.getparent()
+                    if parent is not None:
+                        parent.remove(par)
+                        applied.append(f"Slide {snum:02d}: pruned dangling animation target(s)")
+
+        # 2. Deduplicate !! names on the same slide
+        seen: Counter[str] = Counter()
+        for sh in sl.shapes:
+            if sh.name.startswith("!!"):
+                seen[sh.name] += 1
+                if seen[sh.name] > 1:
+                    old = sh.name
+                    sh.name = f"{old}_dup{seen[old]}"
+                    applied.append(f"Slide {snum:02d}: renamed duplicate '{old}' -> '{sh.name}'")
+
+    # 3. Fix missing <p159:morph> & differing !!title ghosting across consecutive slides
+    for idx in range(len(prs.slides) - 1):
+        sa, sb = prs.slides[idx], prs.slides[idx + 1]
+        ma = {s.name: s for s in sa.shapes if s.name.startswith("!!")}
+        mb = {s.name: s for s in sb.shapes if s.name.startswith("!!")}
+        heroes = [n for n in (set(ma) & set(mb)) if not n.startswith(CHROME_PREFIXES)]
+        tr_b = inspect_transition(sb)
+        if heroes and not tr_b.is_morph:
+            set_morph(sb, dur=950, mode="replace")
+            applied.append(f"Slide {idx + 2:02d}: added missing <p159:morph> transition")
+            tr_b = inspect_transition(sb)
+
+        if tr_b.is_morph and "!!title" in ma and "!!title" in mb:
+            ta = (ma["!!title"].text_frame.text or "").strip() if getattr(ma["!!title"], "has_text_frame", False) else ""
+            tb = (mb["!!title"].text_frame.text or "").strip() if getattr(mb["!!title"], "has_text_frame", False) else ""
+            if ta and tb and ta != tb:
+                mb["!!title"].name = f"title_s{idx + 2:02d}"
+                applied.append(f"Slide {idx + 2:02d}: renamed differing '!!title' -> '{mb['!!title'].name}' to eliminate CJK ghosting")
+
+    prs.save(str(pptx_out))
+    return applied
+
+
+def _format_markdown_report(rep: dict[str, Any]) -> str:
+    t1 = rep["tier1"]
+    t2 = rep["tier2"]
+    t3 = rep["tier3"]
+    t2_note = t2.get("reason", f"{t2.get('png_count', 0)} PNGs")
+    t3_note = t3.get("reason", f"{t3.get('frames', 0)} frames @ {t3.get('fps', 0)} fps")
+    lines = [
+        "# Apple Keynote PPT — 3-Tier Quality Audit Report",
+        "",
+        f"- **Input PPTX**: `{rep['input_pptx']}`",
+        f"- **Audited PPTX**: `{rep['audited_pptx']}`",
+        f"- **Timestamp (UTC)**: `{rep['timestamp_utc']}`",
+        f"- **Overall Passed**: `{'PASS' if rep['passed'] else 'FAIL'}`",
+        f"- **Auto-Fix Rounds Applied**: `{rep['autofix_rounds']}`",
+        "",
+        "## Summary by Tier",
+        "",
+        "| Tier | Scope | Status | Errors | Warnings | Notes |",
+        "|---|---|---|---|---|---|",
+        f"| Tier 1 | Structure & OOXML | {'PASS' if t1['passed'] else 'FAIL'} | {t1['errors']} | {t1['warnings']} | {t1.get('slides', 0)} slides |",
+        f"| Tier 2 | Static Visual (PNG) | {'SKIPPED' if t2.get('skipped') else ('PASS' if t2['passed'] else 'FAIL')} | {t2['errors']} | {t2['warnings']} | {t2_note} |",
+        f"| Tier 3 | Dynamic Motion (MP4) | {'SKIPPED' if t3.get('skipped') else ('PASS' if t3['passed'] else 'FAIL')} | {t3['errors']} | {t3['warnings']} | {t3_note} |",
+        "",
+    ]
+
+    if rep["autofixes_applied"]:
+        lines.append("## Deterministic Auto-Fixes Applied")
+        lines.append("")
+        for fx in rep["autofixes_applied"]:
+            lines.append(f"- {fx}")
+        lines.append("")
+
+    for label, tier_res in (("Tier 1 Findings", t1), ("Tier 2 Findings", t2), ("Tier 3 Findings", t3)):
+        findings = tier_res.get("findings", [])
+        lines.append(f"## {label} ({len(findings)})")
+        lines.append("")
+        if not findings:
+            lines.append("- None")
+        else:
+            for f in findings:
+                s_tag = f"Slide {f['slide']:02d}" if f.get("slide") else "Deck"
+                lines.append(f"- **[{f['severity'].upper()}]** `{f['code']}` ({f['certainty']}, {s_tag}): {f['message']}")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def run_qa(
+    pptx_path: str | Path,
+    *,
+    out_dir: str | Path | None = None,
+    png_dir: str | Path | None = None,
+    mp4_path: str | Path | None = None,
+    auto_fix: bool = False,
+    max_fix_rounds: int = 3,
+    export_com: bool = False,
+) -> dict[str, Any]:
+    """Run Tier 1 -> optional bounded auto-fix -> optional COM export -> Tier 2 -> Tier 3 QA."""
+    src = Path(pptx_path).resolve()
+    odir = Path(out_dir).resolve() if out_dir else (src.parent / f"{src.stem}_qa")
+    odir.mkdir(parents=True, exist_ok=True)
+
+    current_pptx = src
+    fixes_log: list[str] = []
+    rounds = 0
+
+    t1 = audit_structure(current_pptx)
+    if auto_fix and max_fix_rounds > 0:
+        while rounds < max_fix_rounds:
+            has_fixable = any(f.get("autofixable") for f in t1.get("findings", []))
+            if not has_fixable:
+                break
+            rounds += 1
+            fixed_copy = odir / f"{src.stem}_fixed_r{rounds}.pptx"
+            applied = apply_deterministic_autofixes(current_pptx, fixed_copy)
+            if not applied:
+                break
+            fixes_log.extend(applied)
+            current_pptx = fixed_copy
+            t1 = audit_structure(current_pptx)
+
+    eff_png_dir = Path(png_dir).resolve() if png_dir else None
+    eff_mp4_path = Path(mp4_path).resolve() if mp4_path else None
+
+    if export_com and is_powerpoint_available():
+        com_png_dir = eff_png_dir or (odir / "slides_png")
+        com_mp4 = eff_mp4_path or (odir / f"{current_pptx.stem}.mp4")
+        run_com_pipeline(
+            current_pptx,
+            export_png_dir=com_png_dir,
+            export_mp4_path=com_mp4,
+        )
+        eff_png_dir = com_png_dir
+        eff_mp4_path = com_mp4
+
+    t2 = audit_visual(current_pptx, png_dir=eff_png_dir, out_dir=odir)
+    t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir)
+
+    overall_passed = bool(t1["passed"] and t2["passed"] and t3["passed"])
+    report: dict[str, Any] = {
+        "input_pptx": str(src),
+        "audited_pptx": str(current_pptx),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "autofix_rounds": rounds,
+        "autofixes_applied": fixes_log,
+        "passed": overall_passed,
+        "tier1": t1,
+        "tier2": t2,
+        "tier3": t3,
+    }
+
+    (odir / "qa_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    (odir / "qa_report.md").write_text(_format_markdown_report(report), encoding="utf-8")
+    return report
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Run 3-tier Apple Keynote PPT QA.")
+    ap.add_argument("pptx", type=Path, help="Input .pptx deck path")
+    ap.add_argument("--out-dir", type=Path, default=None, help="Directory for reports, contact sheets, and strips")
+    ap.add_argument("--png-dir", type=Path, default=None, help="Existing slide PNG export directory")
+    ap.add_argument("--mp4", type=Path, default=None, help="Existing rendered MP4 preview video")
+    ap.add_argument("--auto-fix", action="store_true", help="Apply bounded deterministic auto-fixes to a copy")
+    ap.add_argument("--max-fix-rounds", type=int, default=3, help="Max auto-fix iterations")
+    ap.add_argument("--export-com", action="store_true", help="Export PNG & MP4 via Windows PowerPoint COM before Tier 2/3")
+    args = ap.parse_args()
+
+    rep = run_qa(
+        args.pptx,
+        out_dir=args.out_dir,
+        png_dir=args.png_dir,
+        mp4_path=args.mp4,
+        auto_fix=args.auto_fix,
+        max_fix_rounds=args.max_fix_rounds,
+        export_com=args.export_com,
+    )
+    t2_s = "skip" if rep["tier2"].get("skipped") else f"err={rep['tier2']['errors']}"
+    t3_s = "skip" if rep["tier3"].get("skipped") else f"err={rep['tier3']['errors']}"
+    print(
+        f"[QA] {'PASS' if rep['passed'] else 'FAIL'} | "
+        f"T1(err={rep['tier1']['errors']}, warn={rep['tier1']['warnings']}) | "
+        f"T2({t2_s}) | "
+        f"T3({t3_s})"
+    )
+    sys.exit(0 if rep["passed"] else 1)
+
+
+if __name__ == "__main__":
+    main()

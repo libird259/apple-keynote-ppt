@@ -1,0 +1,82 @@
+{
+  "name": "liquid_glass",
+  "display_name": "Liquid Glass",
+  "mode": "dark",
+  "description": "Atmospheric midnight ocean canvas engineered for optical Liquid Glass refraction panels and luminous software UI.",
+  "colors": {
+    "bg": "09101D",
+    "surface": "121E33",
+    "surface_alt": "1A2B47",
+    "fg": "F4F8FF",
+    "fg_secondary": "C7D8F2",
+    "fg_muted": "8FA5C7",
+    "border": "3B557D",
+    "border_highlight": "82D4FF",
+    "accent": "64D2FF",
+    "accent_secondary": "A68CFF",
+    "success": "32D74B",
+    "warning": "FFD60A",
+    "danger": "FF453A",
+    "card_grad": ["1C2D4A", "111C30"],
+    "card_hi_grad": ["243A61", "14233C"],
+    "card_success_grad": ["15332E", "0E211E"],
+    "accent_grad": ["64D2FF", "5E5CE6"],
+    "brand_grad": ["7CE0FF", "B28DFF"],
+    "warm_grad": ["FFB340", "FF6482"],
+    "green_grad": ["48E5A8", "64D2FF"],
+    "pink_grad": ["FF8AD4", "7E8CFF"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["SF Pro Display", "Inter", "Helvetica Neue", "Liberation Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei Light",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"],
+    "mono": "Consolas",
+    "mono_fallbacks": ["SF Mono", "JetBrains Mono", "DejaVu Sans Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 13.0,
+    "hero_title": 56.0,
+    "slide_title": 42.0,
+    "section_title": 48.0,
+    "card_title": 20.0,
+    "body": 14.0,
+    "caption": 11.5,
+    "footer": 10.0,
+    "giant_metric": 106.0
+  },
+  "spacing": {
+    "margin_x": 0.9,
+    "margin_top": 0.72,
+    "margin_bottom": 0.48,
+    "gutter": 0.24,
+    "card_padding": 0.26,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.22,
+    "pill": 0.34,
+    "device": 0.42,
+    "image": 0.18
+  },
+  "shadow": {
+    "opacity": 0.38,
+    "blur_px": 28,
+    "offset_y_px": 12
+  },
+  "glow": {
+    "primary_color": "3898FF",
+    "secondary_color": "8E6BFF",
+    "default_alpha": 34,
+    "default_radius": 3.8
+  },
+  "motion": {
+    "style": "refractive_glide",
+    "morph_duration_ms": 950,
+    "hero_morph_duration_ms": 1150,
+    "build_fade_ms": 500,
+    "build_move_ms": 620,
+    "stagger_ms": 90
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "layouts": [
+    {
+      "name": "hero_product",
+      "display_name": "Hero Product",
+      "use_cases": ["Product launch opening", "Flagship hardware reveal", "Keynote centerpiece"],
+      "content_capacity": "1 eyebrow, 1 crisp headline (<=10 words), 1 short subtitle, 1 hero render or 3D GLB",
+      "typography_rules": "52-60pt bold headline anchored left or top-center; zero body paragraphs or card clutter",
+      "visual_ratio": "65% product & negative space / 20% typography / 15% ambient glow",
+      "recommended_motion": "HERO_LAUNCH + camera_push_in or object_orbit",
+      "anti_patterns": "Do not box the product inside a rounded card or surround it with 4+ feature badges."
+    },
+    {
+      "name": "macro_detail",
+      "display_name": "Macro Detail",
+      "use_cases": ["Material craftsmanship", "Thermal/acoustic precision", "Camera/chip close-up"],
+      "content_capacity": "1 macro visual occupying >=55% canvas, 1 headline, 2-3 micro callouts",
+      "typography_rules": "40-44pt headline + subtle hairline leader lines; clean 13pt technical callouts",
+      "visual_ratio": "60% macro render / 25% negative space / 15% annotation",
+      "recommended_motion": "FOCAL_REVEAL + camera_push_in",
+      "anti_patterns": "Avoid low-resolution upscaled crops or cluttered text blocks overlapping the detail."
+    },
+    {
+      "name": "giant_typography",
+      "display_name": "Giant Typography",
+      "use_cases": ["Manifesto thesis", "Core design philosophy", "Dramatic keynote pivot"],
+      "content_capacity": "1 monumental statement (3-12 words) + optional subtle eyebrow",
+      "typography_rules": "56-84pt bold with tight line-spacing (1.02-1.08) and optional gradient emphasis on 1 keyword",
+      "visual_ratio": "35% typography / 65% pure negative space + soft atmospheric glow",
+      "recommended_motion": "STANDARD_SWITCH + cinematic_typography",
+      "anti_patterns": "Never wrap giant typography in a card border or pair with long explanatory bullets."
+    },
+    {
+      "name": "giant_metric",
+      "display_name": "Giant Metric",
+      "use_cases": ["Benchmark breakthrough", "Latency/efficiency proof", "Key quantitative result"],
+      "content_capacity": "1 primary numeral (84-160pt), 1 unit/delta label, 1-2 short context lines + optional footnote",
+      "typography_rules": "Gradient numeral 96-140pt paired with 24-36pt unit and clean 14pt methodology caption",
+      "visual_ratio": "45% giant numeral / 40% whitespace / 15% baseline context",
+      "recommended_motion": "FOCAL_REVEAL + match_cut",
+      "anti_patterns": "Never display 4+ competing giant numbers on one slide; give one metric breathing room."
+    },
+    {
+      "name": "exploded_view",
+      "display_name": "Exploded View",
+      "use_cases": ["Hardware subsystem breakdown", "Multi-layer software stack", "Architecture reveal"],
+      "content_capacity": "1 central exploded render or core diagram + 4-6 concise peripheral subsystem blocks",
+      "typography_rules": "38-42pt title, 16-18pt subsystem headers, 12.5pt descriptions",
+      "visual_ratio": "40% central hardware / 40% peripheral callouts / 20% breathing room",
+      "recommended_motion": "HERO_LAUNCH + occluded_seed_explode or product_disassembly",
+      "anti_patterns": "Avoid crossing connector lines or placing >6 dense blocks around the core."
+    },
+    {
+      "name": "cinematic_split",
+      "display_name": "Cinematic Split",
+      "use_cases": ["Problem framing", "Editorial narrative + visual", "Case study context"],
+      "content_capacity": "Left or right 45% typographic column (headline + 2-3 short insights) + opposite 55% edge-aligned media",
+      "typography_rules": "40-48pt headline, 14-15pt body with 1.3x line spacing; no enclosing card on text side",
+      "visual_ratio": "50% media / 30% editorial text / 20% margin & gutter",
+      "recommended_motion": "STANDARD_SWITCH + parallax",
+      "anti_patterns": "Do not squeeze equal 5-bullet lists into both halves."
+    },
+    {
+      "name": "before_after",
+      "display_name": "Before / After",
+      "use_cases": ["Acoustic/latency optimization", "UI redesign contrast", "Ablation result comparison"],
+      "content_capacity": "2 clean contrasting columns (Baseline vs Proposed/New) with 1 headline metric + 2 bullets each",
+      "typography_rules": "Muted foreground on Before side; crisp accent/success highlight on After side",
+      "visual_ratio": "45% Before / 45% After / 10% center divider",
+      "recommended_motion": "FOCAL_REVEAL + focus_shift",
+      "anti_patterns": "Do not distort scales or omit test conditions when showing performance deltas."
+    },
+    {
+      "name": "full_bleed",
+      "display_name": "Full Bleed",
+      "use_cases": ["Atmospheric visual pause", "Environment/hardware lifestyle shot", "Full-canvas software preview"],
+      "content_capacity": "1 edge-to-edge visual + translucent scrim + 1 concise overlay statement",
+      "typography_rules": "44-52pt high-contrast title placed over low-detail safe corner with subtle gradient scrim",
+      "visual_ratio": "85% full-bleed imagery / 15% floating overlay copy",
+      "recommended_motion": "SUBTLE_ENTRANCE + mask_reveal",
+      "anti_patterns": "Never place thin text directly over busy high-frequency image regions without contrast scrim."
+    },
+    {
+      "name": "bento_grid",
+      "display_name": "Bento Grid",
+      "use_cases": ["Multi-feature recap", "Ecosystem overview", "Hardware + software summary"],
+      "content_capacity": "4-6 asymmetrically proportioned tiles + optional bottom verification strip",
+      "typography_rules": "36-38pt title, 17-19pt tile headings, 12.5pt concise descriptors, 1 dominant hero tile",
+      "visual_ratio": "75% asymmetric grid / 25% header & margins",
+      "recommended_motion": "SPATIAL_REFLOW + cards_to_bento_mosaic",
+      "anti_patterns": "Use at most once per deck; avoid making every tile identical size or stuffing 10+ tiny boxes."
+    },
+    {
+      "name": "ambient_minimal",
+      "display_name": "Ambient Minimal",
+      "use_cases": ["Thesis opening", "Calm narrative reset", "Thoughtful conclusion"],
+      "content_capacity": "1 centered eyebrow, 1 clean headline, 1 subtle supporting line over atmospheric light",
+      "typography_rules": "48-56pt centered headline with generous 0.9in+ padding on all sides",
+      "visual_ratio": "25% typography / 75% ambient dark or paper-light canvas",
+      "recommended_motion": "SUBTLE_ENTRANCE + depth_transition",
+      "anti_patterns": "Do not clutter with sidebars, badges, or dense footers."
+    },
+    {
+      "name": "product_comparison",
+      "display_name": "Product Comparison",
+      "use_cases": ["Model tiers", "Baseline vs proposed methods", "Architecture trade-offs"],
+      "content_capacity": "2-3 vertical comparison columns across 3-5 structured criteria rows",
+      "typography_rules": "18-20pt column headers with subtle highlight border on the recommended/proposed tier",
+      "visual_ratio": "70% structured matrix / 30% header & margins",
+      "recommended_motion": "STANDARD_SWITCH + continuous_canvas",
+      "anti_patterns": "Avoid tiny 9pt walls of text inside dense 8-column tables."
+    },
+    {
+      "name": "technical_specification",
+      "display_name": "Technical Specification",
+      "use_cases": ["Engineering parameters", "Hardware I/O & power specs", "Experimental setup table"],
+      "content_capacity": "6-10 clean key-value specification rows grouped into 2 balanced columns using hairline rules",
+      "typography_rules": "12pt muted labels + 14-15pt crisp monospace/tabular values; high readability",
+      "visual_ratio": "65% hairline spec rows / 35% margins & header",
+      "recommended_motion": "STATIC_READ or SUBTLE_ENTRANCE",
+      "anti_patterns": "Never wrap every single spec row in heavy rounded boxes; use clean horizontal hairline rules."
+    },
+    {
+      "name": "timeline",
+      "display_name": "Timeline",
+      "use_cases": ["Research roadmap", "Product evolution", "Execution milestones"],
+      "content_capacity": "3-5 chronological milestones along a continuous horizontal track",
+      "typography_rules": "Monospace/bold date tags + 17pt milestone titles + 12.5pt outcome notes",
+      "visual_ratio": "55% timeline track / 45% whitespace & header",
+      "recommended_motion": "STANDARD_SWITCH + continuous_canvas",
+      "anti_patterns": "Avoid zig-zagging >6 milestones that force microscopic fonts."
+    },
+    {
+      "name": "feature_spotlight",
+      "display_name": "Feature Spotlight",
+      "use_cases": ["Deep dive into 1 capability", "Glass UI interaction highlight", "Algorithm insight"],
+      "content_capacity": "1 featured visual/Glass panel (55% width) + 2-3 stacked editorial points (40% width)",
+      "typography_rules": "38-42pt headline; open editorial list or subtle accent rule instead of heavy nested boxes",
+      "visual_ratio": "55% visual feature / 30% copy / 15% breathing space",
+      "recommended_motion": "FOCAL_REVEAL + focus_shift",
+      "anti_patterns": "Do not split attention across 3 unrelated features on one spotlight slide."
+    },
+    {
+      "name": "device_showcase",
+      "display_name": "Device Showcase",
+      "use_cases": ["Mobile app control UI", "Cross-device continuity", "Desktop + phone workflow"],
+      "content_capacity": "1-2 framed device mockups + concise contextual caption & 2-3 interactive highlights",
+      "typography_rules": "38-42pt title + crisp 13-14pt UI callouts",
+      "visual_ratio": "55% device hardware & screen / 30% copy / 15% margins",
+      "recommended_motion": "FOCAL_REVEAL + wake_ripple_deck_peel or device_screen_zoom",
+      "anti_patterns": "Never stretch screenshots into wrong device aspect ratios."
+    },
+    {
+      "name": "gallery",
+      "display_name": "Gallery",
+      "use_cases": ["Multi-screen UI tour", "Photography showcase", "Design variants"],
+      "content_capacity": "3-4 curated visual frames arranged horizontally with minimal caption tags",
+      "typography_rules": "36-40pt title + 12pt clean caption below each frame",
+      "visual_ratio": "70% media frames / 30% header & margins",
+      "recommended_motion": "STANDARD_SWITCH + seamless_gallery",
+      "anti_patterns": "Avoid mismatched aspect ratios or cluttered paragraph overlays on gallery frames."
+    },
+    {
+      "name": "process_flow",
+      "display_name": "Process Flow",
+      "use_cases": ["System pipeline", "Control loop / state machine", "Software architecture flow"],
+      "content_capacity": "3-5 sequential stages connected by clean directional vectors",
+      "typography_rules": "16-18pt stage titles + 12pt step descriptors; numbered badges `01..05`",
+      "visual_ratio": "60% connected pipeline / 40% header & whitespace",
+      "recommended_motion": "STANDARD_SWITCH + linear_to_orbital_ring",
+      "anti_patterns": "Never use tangled diagonal arrows or >6 stages in a single row."
+    },
+    {
+      "name": "data_visualization",
+      "display_name": "Data Visualization",
+      "use_cases": ["Experimental ablation results", "Latency/noise measurements", "Trend comparison"],
+      "content_capacity": "1 primary chart (bar/comparison/metric bars) + 1 takeaway headline + 2-3 analytical callouts + data label",
+      "typography_rules": "36-40pt conclusion-first title, tabular numeric labels, explicit source/demo badge",
+      "visual_ratio": "60% clear chart area / 25% insight callouts / 15% whitespace",
+      "recommended_motion": "SUBTLE_ENTRANCE (prioritize calm reading time)",
+      "anti_patterns": "Never use 3D pie charts, rainbow palettes, or missing axis units."
+    },
+    {
+      "name": "closing_statement",
+      "display_name": "Closing Statement",
+      "use_cases": ["Final Q&A slide", "Brand lockup", "Takeaway & contact"],
+      "content_capacity": "1 memorable closing line, subtle product/project name, and optional Q&A / repo link",
+      "typography_rules": "48-60pt centered statement + restrained 13-14pt secondary metadata",
+      "visual_ratio": "30% typography / 70% serene negative space",
+      "recommended_motion": "SUBTLE_ENTRANCE",
+      "anti_patterns": "Avoid noisy thank-you clip art or cramming a full summary table onto the final slide."
+    },
+    {
+      "name": "section_divider",
+      "display_name": "Section Divider",
+      "use_cases": ["Act transitions", "Topic shift between architecture & experiments"],
+      "content_capacity": "1 oversized section index (`01`..`05`), 1 section title, 1 short subtitle",
+      "typography_rules": "96-120pt muted/gradient index numeral paired with 46-52pt section headline",
+      "visual_ratio": "30% typography / 70% negative space",
+      "recommended_motion": "STANDARD_SWITCH + match_cut",
+      "anti_patterns": "Do not place detailed body copy on a section divider."
+    }
+  ]
+}

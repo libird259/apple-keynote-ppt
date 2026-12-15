@@ -1,7 +1,17 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
 .DS_Store
 Thumbs.db
 .chrome_render_profile/
 *.tmp
+qa_out/
+tmp_*/
+*.mp4
+*.mkv
+*.mov

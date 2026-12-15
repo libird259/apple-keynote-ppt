@@ -1,0 +1,82 @@
+{
+  "name": "pro_titanium",
+  "display_name": "Pro Titanium",
+  "mode": "dark",
+  "description": "Brushed titanium charcoal surfaces with warm desert-titanium metallic accents for flagship hardware launches.",
+  "colors": {
+    "bg": "0B0B0D",
+    "surface": "18181B",
+    "surface_alt": "26262A",
+    "fg": "F5F3EE",
+    "fg_secondary": "C4BFB6",
+    "fg_muted": "8E8A82",
+    "border": "3C3A36",
+    "border_highlight": "C9B393",
+    "accent": "D4B996",
+    "accent_secondary": "F0DFC8",
+    "success": "4CD964",
+    "warning": "FFB340",
+    "danger": "FF453A",
+    "card_grad": ["242321", "131314"],
+    "card_hi_grad": ["2E2A24", "171512"],
+    "card_success_grad": ["15251A", "0C150F"],
+    "accent_grad": ["D4B996", "F2E3CE"],
+    "brand_grad": ["C2A680", "E8D5BA"],
+    "warm_grad": ["E69F5C", "D96248"],
+    "green_grad": ["4CD964", "A2E5B5"],
+    "pink_grad": ["D99B9B", "C2A680"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["SF Pro Display", "Inter", "Helvetica Neue", "Liberation Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei Light",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"],
+    "mono": "Consolas",
+    "mono_fallbacks": ["SF Mono", "JetBrains Mono", "DejaVu Sans Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 12.5,
+    "hero_title": 58.0,
+    "slide_title": 42.0,
+    "section_title": 48.0,
+    "card_title": 20.0,
+    "body": 14.0,
+    "caption": 11.5,
+    "footer": 10.0,
+    "giant_metric": 112.0
+  },
+  "spacing": {
+    "margin_x": 0.9,
+    "margin_top": 0.72,
+    "margin_bottom": 0.48,
+    "gutter": 0.24,
+    "card_padding": 0.24,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.14,
+    "pill": 0.24,
+    "device": 0.42,
+    "image": 0.12
+  },
+  "shadow": {
+    "opacity": 0.5,
+    "blur_px": 26,
+    "offset_y_px": 12
+  },
+  "glow": {
+    "primary_color": "C9B393",
+    "secondary_color": "5A6678",
+    "default_alpha": 24,
+    "default_radius": 3.5
+  },
+  "motion": {
+    "style": "weighted_metallic",
+    "morph_duration_ms": 1000,
+    "hero_morph_duration_ms": 1200,
+    "build_fade_ms": 520,
+    "build_move_ms": 640,
+    "stagger_ms": 100
+  }
+}

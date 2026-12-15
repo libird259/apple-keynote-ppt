@@ -1,0 +1,218 @@
+{
+  "materials": [
+    {
+      "name": "liquid_glass",
+      "display_name": "Liquid Glass",
+      "category": "optical_surface",
+      "implementation": "Multi-layer optical compositor (Pillow + NumPy): samples underlying canvas patch or backdrop, applies Gaussian frosted blur, radial rim refraction displacement, RGB edge dispersion, directional top-left caustic + bottom-right rim specular highlight, translucent multi-stop tint, and soft drop shadow; placed as transparent RGBA PNG beneath native editable PowerPoint text.",
+      "use_cases": ["Software UI overlays", "Floating toolbars", "Hero callout lenses", "Device HUD panels"],
+      "param_ranges": {
+        "radius_in": [0.10, 0.45],
+        "blur_radius_px": [8, 36],
+        "refraction_px": [4.0, 22.0],
+        "dispersion_px": [0.5, 4.0],
+        "tint_alpha": [0.10, 0.42]
+      },
+      "native_editability": "Hybrid: optical glass plate is high-DPI transparent PNG; typography, icons, and badges layered above remain 100% native editable PPTX shapes. Set native_only=True for pure OOXML editable gradient + alpha shape.",
+      "fallback": "Pure OOXML gradient-filled rounded rectangle with translucent alpha stops and semi-transparent specular hairline border.",
+      "performance_impact": "Moderate (~25-60 ms per panel render at 144 DPI; cached by visual hash)."
+    },
+    {
+      "name": "frosted_glass",
+      "display_name": "Frosted Glass",
+      "category": "optical_surface",
+      "implementation": "Diffused translucent surface via heavy Gaussian blur + subtle luminance lift and crisp 1pt rim stroke, or native translucent OOXML fill.",
+      "use_cases": ["Sidebar panels", "Modal cards", "Legibility backplates over imagery"],
+      "param_ranges": {
+        "blur_radius_px": [14, 48],
+        "tint_alpha": [0.18, 0.65],
+        "border_alpha": [0.15, 0.45]
+      },
+      "native_editability": "Hybrid PNG backdrop or 100% native OOXML shape when native_only=True.",
+      "fallback": "Semi-transparent solid/gradient OOXML card with hairline border.",
+      "performance_impact": "Low (~15-30 ms per panel)."
+    },
+    {
+      "name": "metallic_surface",
+      "display_name": "Metallic Surface",
+      "category": "physical_surface",
+      "implementation": "Multi-stop anisotropic linear OOXML gradient with directional brushed specular bands and crisp machined edge stroke.",
+      "use_cases": ["Hardware specification plaques", "Chassis cross-sections", "Machined badge accents"],
+      "param_ranges": {
+        "angle_deg": [0, 180],
+        "contrast": [0.1, 0.5]
+      },
+      "native_editability": "100% native editable PowerPoint OOXML shape + gradient stops.",
+      "fallback": "Two-stop linear gradient fill.",
+      "performance_impact": "Negligible (<1 ms)."
+    },
+    {
+      "name": "titanium",
+      "display_name": "Pro Titanium",
+      "category": "physical_surface",
+      "implementation": "Warm micro-brushed grade-5 titanium multi-stop OOXML gradient (or subtle micro-grain PNG texture overlay) paired with chamfered rim highlight.",
+      "use_cases": ["Flagship hardware keynotes", "Device frames", "Pro spec callouts"],
+      "param_ranges": {
+        "tone": ["natural", "desert", "black", "white"],
+        "sheen": [0.15, 0.45]
+      },
+      "native_editability": "100% native editable OOXML shape and border.",
+      "fallback": "Warm metallic charcoal two-stop gradient.",
+      "performance_impact": "Negligible (<1 ms)."
+    },
+    {
+      "name": "iridescent_gradient",
+      "display_name": "Iridescent Gradient",
+      "category": "chromatic_surface",
+      "implementation": "Multi-stop diagonal OOXML `<a:gradFill>` blending cyan, electric blue, violet, and rose stops.",
+      "use_cases": ["AI/intelligence highlights", "Interactive ribbons", "Hero metric callouts"],
+      "param_ranges": {
+        "angle_deg": [0, 360],
+        "stops": [3, 5]
+      },
+      "native_editability": "100% native editable OOXML multi-stop gradient.",
+      "fallback": "Two-stop brand accent gradient.",
+      "performance_impact": "Negligible (<1 ms)."
+    },
+    {
+      "name": "soft_shadow",
+      "display_name": "Soft Shadow",
+      "category": "depth_elevation",
+      "implementation": "OOXML `<a:outerShdw>` with large blur radius, low alpha, and subtle downward offset, or layered feathered RGBA contact shadow PNG for floating hardware.",
+      "use_cases": ["Floating devices", "Elevated light-mode cards", "Hero product grounding"],
+      "param_ranges": {
+        "blur_pt": [12, 48],
+        "dist_pt": [4, 24],
+        "alpha": [0.12, 0.55]
+      },
+      "native_editability": "100% native OOXML `<a:outerShdw>` or separate `::shadow` PNG layer.",
+      "fallback": "Reduced-blur OOXML outer shadow.",
+      "performance_impact": "Negligible."
+    },
+    {
+      "name": "edge_highlight",
+      "display_name": "Edge Highlight",
+      "category": "depth_elevation",
+      "implementation": "Inner top/left specular hairline border using gradient or translucent white/accent stroke (`0.75-1.25 pt`).",
+      "use_cases": ["Dark-mode card separation", "Glass rim definition", "Device bezels"],
+      "param_ranges": {
+        "width_pt": [0.5, 1.75],
+        "alpha": [0.12, 0.55]
+      },
+      "native_editability": "100% native editable OOXML line/gradient stroke.",
+      "fallback": "Solid muted hairline border.",
+      "performance_impact": "Negligible."
+    },
+    {
+      "name": "mesh_gradient",
+      "display_name": "Mesh Gradient",
+      "category": "atmospheric_backdrop",
+      "implementation": "Smooth multi-pole inverse-distance/Gaussian color field rendered via NumPy at 960x540 and upsampled cleanly as a slide backdrop or card fill.",
+      "use_cases": ["Software launch backdrops", "Section dividers", "Ambient hero canvases"],
+      "param_ranges": {
+        "poles": [3, 6],
+        "softness": [0.25, 0.85]
+      },
+      "native_editability": "Rendered PNG backdrop image (replaceable cleanly; foreground remains 100% editable).",
+      "fallback": "Stacked native circular OOXML radial glows on solid theme background.",
+      "performance_impact": "Low (~20-40 ms per backdrop, cached)."
+    },
+    {
+      "name": "noise_texture",
+      "display_name": "Noise Texture",
+      "category": "atmospheric_backdrop",
+      "implementation": "Fine monochrome film/anodized-metal grain tile generated via NumPy with subtle alpha modulation to prevent gradient banding.",
+      "use_cases": ["Anti-banding on dark gradients", "Anodized aluminum texture", "Editorial print feel"],
+      "param_ranges": {
+        "strength": [0.015, 0.08],
+        "monochrome": [true]
+      },
+      "native_editability": "Optional subtle PNG overlay layer.",
+      "fallback": "Omit grain layer cleanly without affecting layout.",
+      "performance_impact": "Low (~10 ms, cached)."
+    },
+    {
+      "name": "atmospheric_glow",
+      "display_name": "Atmospheric Glow",
+      "category": "lighting",
+      "implementation": "True OOXML `<a:path path=\"circle\">` radial gradient inside an oval shape with `rotWithShape=\"1\"` decaying to 0% alpha by 68% radius.",
+      "use_cases": ["Ambient stage lighting", "Morphing spotlight drifts", "Hero depth separation"],
+      "param_ranges": {
+        "radius_in": [1.5, 6.0],
+        "alpha_pct": [8, 45]
+      },
+      "native_editability": "100% native editable OOXML shape (zero external images).",
+      "fallback": "Lower-alpha solid oval behind content.",
+      "performance_impact": "Negligible (<1 ms)."
+    },
+    {
+      "name": "volumetric_light",
+      "display_name": "Volumetric Light",
+      "category": "lighting",
+      "implementation": "Directional conical/linear gradient beam (`<a:lin>` or soft feathered RGBA beam PNG) with smooth Gaussian falloff.",
+      "use_cases": ["Hardware stage key-light", "Reveal spotlights", "Product launch openers"],
+      "param_ranges": {
+        "angle_deg": [-60, 60],
+        "intensity": [0.10, 0.45]
+      },
+      "native_editability": "Native gradient beam shape or transparent RGBA light layer.",
+      "fallback": "Dual stacked `atmospheric_glow` ellipses.",
+      "performance_impact": "Low."
+    },
+    {
+      "name": "gradient_typography",
+      "display_name": "Gradient Typography",
+      "category": "typography",
+      "implementation": "Native OOXML `<a:rPr><a:gradFill>` applied per run in strict ECMA-376 child element order.",
+      "use_cases": ["Hero metrics", "Eyebrow labels", "Keynote statement highlights"],
+      "param_ranges": {
+        "angle_deg": [0, 90],
+        "stops": [2, 3]
+      },
+      "native_editability": "100% native editable PowerPoint text with live text gradient.",
+      "fallback": "Solid accent foreground color.",
+      "performance_impact": "Negligible."
+    },
+    {
+      "name": "device_mockup",
+      "display_name": "Device Mockup",
+      "category": "hardware_framing",
+      "implementation": "Multi-part composite frame (`phone`, `tablet`, `laptop`, `desktop`) with machined metallic bezel, inner hairline, Dynamic Island/camera bar, soft contact shadow, and rounded screen picture (`!!tag::frame`, `!!tag::screen`, `!!tag::shadow`).",
+      "use_cases": ["App UI showcases", "Multi-device ecosystem", "Deck-peel phone Morphs"],
+      "param_ranges": {
+        "device_type": ["phone", "tablet", "laptop", "desktop"],
+        "bezel_in": [0.05, 0.14]
+      },
+      "native_editability": "100% native editable shapes + replaceable picture fill.",
+      "fallback": "Clean rounded picture with thin border.",
+      "performance_impact": "Negligible."
+    },
+    {
+      "name": "floating_product",
+      "display_name": "Floating Product",
+      "category": "hardware_framing",
+      "implementation": "Transparent-background product render (`!!tag::product`) paired with elliptical feathered floor shadow (`!!tag::shadow`) and optional ambient glow.",
+      "use_cases": ["Blender studio product heroes", "Levitating hardware showcases", "Exploded assemblies"],
+      "param_ranges": {
+        "shadow_offset_in": [0.10, 0.45],
+        "shadow_opacity": [0.20, 0.55]
+      },
+      "native_editability": "Separate native shadow + replaceable product PNG.",
+      "fallback": "Product image with OOXML `<a:outerShdw>`.",
+      "performance_impact": "Low."
+    },
+    {
+      "name": "rounded_image_mask",
+      "display_name": "Rounded Image Mask",
+      "category": "imagery",
+      "implementation": "OOXML `<a:prstGeom prst=\"roundRect\">` crop geometry with exact inch-to-adjustment math plus aspect-ratio-safe center cropping (`crop_to_aspect`) before embedding.",
+      "use_cases": ["Editorial photography", "App screenshots", "Bento media tiles"],
+      "param_ranges": {
+        "radius_in": [0.06, 0.45]
+      },
+      "native_editability": "100% native PowerPoint cropped picture.",
+      "fallback": "Unrounded rectangular picture.",
+      "performance_impact": "Negligible."
+    }
+  ]
+}

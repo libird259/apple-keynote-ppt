@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.12", "3.13"]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[all]"
+
+      - name: Lint with ruff
+        run: ruff check .
+
+      - name: Validate Skill metadata (SKILL.md & agents/openai.yaml)
+        shell: python
+        run: |
+          import re, yaml
+          from pathlib import Path
+
+          skill_md = Path("SKILL.md").read_text(encoding="utf-8")
+          assert skill_md.startswith("---"), "Missing YAML frontmatter"
+          m = re.match(r"^---\r?\n(.*?)\r?\n---", skill_md, re.DOTALL)
+          assert m, "Invalid YAML frontmatter block"
+          fm = yaml.safe_load(m.group(1))
+          assert set(fm.keys()) <= {"name", "description", "license", "allowed-tools", "metadata"}
+          assert fm["name"] == "apple-keynote-ppt"
+          desc = fm["description"].strip()
+          assert desc and "<" not in desc and ">" not in desc and len(desc) <= 1024
+
+          oa = yaml.safe_load(Path("agents/openai.yaml").read_text(encoding="utf-8"))
+          assert oa["interface"]["display_name"] == "Apple Keynote PPT"
+          assert len(oa["interface"]["short_description"]) <= 64
+          assert Path(oa["interface"]["icon_small"].lstrip("./")).is_file()
+          assert Path(oa["interface"]["icon_large"].lstrip("./")).is_file()
+          print("Skill metadata validated successfully.")
+
+      - name: Run pytest suite
+        run: pytest -v
+
+      - name: Build & audit all 3 official demos (headless cross-platform)
+        shell: python
+        run: |
+          import subprocess, sys
+          from pathlib import Path
+          from scripts.audit_structure import audit_structure
+
+          demos = [
+              ("examples/demo1_hardware_launch/build_demo.py", "build/ci_demo1", "aetherone_launch.pptx"),
+              ("examples/demo2_software_launch/build_demo.py", "build/ci_demo2", "lumenflow_launch.pptx"),
+              ("examples/demo3_academic_defense/build_demo.py", "build/ci_demo3", "academic_defense.pptx"),
+          ]
+          for script, out_dir, fname in demos:
+              subprocess.run([sys.executable, script, "--out-dir", out_dir], check=True)
+              res = audit_structure(Path(out_dir) / fname)
+              assert res["passed"] and res["errors"] == 0, f"Audit failed for {script}: {res}"
+              print(f"Verified {script}: {res['slides']} slides, 0 errors")
+
+      - name: Check internal markdown links & stale repo URLs
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          stale = "libird259/" + "-ppt"
+          for fp in list(Path(".").glob("*.md")) + list(Path("references").glob("*.md")) + list(Path("docs").glob("*.md")) + list(Path("examples").rglob("*.md")):
+              text = fp.read_text(encoding="utf-8")
+              assert stale not in text, f"Stale repository URL found in {fp}"
+              for target in re.findall(r"(?<!!)\[[^\]]*\]\(([^)#\s]+)|!\[[^\]]*\]\(([^)#\s]+)", text):
+                  link = target[0] or target[1]
+                  if link.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  resolved = (fp.parent / link).resolve()
+                  assert resolved.exists(), f"Broken relative link in {fp}: {link} -> {resolved}"
+          print("All internal markdown links & repository URLs verified.")
+
+      - name: Package skill ZIP & verify clean-directory install
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        shell: python
+        run: |
+          import shutil, subprocess, sys, tempfile, zipfile
+          from pathlib import Path
+
+          bundle_items = [
+              "SKILL.md", "LICENSE", "README.md", "README.en.md", "pyproject.toml",
+              "agents", "assets", "references", "scripts", "examples", "docs/architecture.md",
+          ]
+          zip_path = Path("build/apple-keynote-ppt-v2.0.0.zip")
+          zip_path.parent.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+              for item in bundle_items:
+                  p = Path(item)
+                  if p.is_file():
+                      zf.write(p, f"apple-keynote-ppt/{item}")
+                  elif p.is_dir():
+                      for sub in p.rglob("*"):
+                          if sub.is_file() and "__pycache__" not in sub.parts and ".cache" not in sub.parts:
+                              zf.write(sub, f"apple-keynote-ppt/{sub.as_posix()}")
+
+          with tempfile.TemporaryDirectory() as td:
+              with zipfile.ZipFile(zip_path, "r") as zf:
+                  zf.extractall(td)
+              root = Path(td) / "apple-keynote-ppt"
+              assert (root / "SKILL.md").is_file()
+              out_pptx = Path(td) / "clean_smoke.pptx"
+              code = (
+                  f"import sys; sys.path.insert(0, {str(root)!r}); "
+                  "from scripts import DeckBuilder; "
+                  "from scripts.audit_structure import audit_structure; "
+                  "d = DeckBuilder('Clean Install', theme='dark'); "
+                  "d.render_layout('hero_product', {'title': 'Clean Verify'}); "
+                  f"d.save({str(out_pptx)!r}); "
+                  f"assert audit_structure({str(out_pptx)!r})['passed']"
+              )
+              subprocess.run([sys.executable, "-c", code], check=True)
+          print("Clean-directory skill package smoke test passed.")

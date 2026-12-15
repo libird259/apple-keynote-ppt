@@ -1,75 +1,63 @@
 ---
 name: apple-keynote-ppt
 description: >-
-  Build Apple-Keynote-grade PowerPoint (.pptx) presentations with silky Magic-Move spatial Morph
-  transitions (`!!name` object matching), auto-grouped micro-glide entrance animations (`<p:timing>`),
-  radial atmospheric glows, Apple Bento summary grids, native 3D `.glb` orbit morphs, transition SFX,
-  and embedded 60fps videos. Compatible with both Antigravity and Codex. Activate whenever the user
-  asks to create, redesign, or upgrade a PPT/slide deck with Apple-style design, smooth Morph
-  transitions, defense slides, or launch keynote visuals.
+  Build cinematic, editable PowerPoint (.pptx) presentations with Apple Keynote-inspired visual
+  design, deterministic spatial Morph transitions, intelligent motion choreography, multi-theme
+  typography, optional Blender 3D studio renders, PowerPoint COM export, and 3-tier automated QA.
+  Activate when the user requests Apple Keynote or Magic-Move style slides, product launch keynotes,
+  hardware or software showcases, defense or pitch decks needing spatial motion, or upgrading an
+  existing deck with Morph choreography and visual verification. Do not force Apple styling onto
+  plain corporate or standard template decks unless requested.
+license: MIT
+metadata:
+  version: "2.0.0"
+  compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote Spatial-Morph PowerPoint Skill (`apple-keynote-ppt`)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.0.0)
 
-Create **Apple Keynote-caliber `.pptx` decks** programmatically in Python (`python-pptx` + `lxml` OOXML + optional PowerPoint COM polish) that feel like live software motion rather than static bullet slides.
-
----
-
-## Core Motion Architecture: Two-Layer Hybrid Choreography
-
-A genuine Apple Keynote slide transition combines **two distinct animation layers** that never fight each other:
-
-1. **Layer 1 — Deterministic `!!` Spatial Morph (`p159:morph option="byObject"`)**
-   - Prefix persistent actors across Slide `N` and Slide `N+1` with **`!!`** (e.g., `!!esp_chip`, `!!hw_key`, `!!pill1`, `!!web_main_f`, `!!web_main_p`, `!!bento_a`).
-   - PowerPoint's Morph solver force-matches identical `!!` shape names 1-to-1 regardless of position, scale, aspect ratio, corner radius, fill gradient, or rotation (`850–1200 ms`).
-   - Keepchrome/ambient anchors (`!!glow1`, `!!eyebrow`, `!!title`, `!!foot`, `!!num`) named consistently so atmospheric light drifts smoothly from slide to slide instead of flashing.
-2. **Layer 2 — Auto-Grouped Post-Morph Micro-Glide (`<p:timing>` `afterEffect`)**
-   - Fresh text labels, data bars, and connector arrows on Slide `N+1` must **NOT** carry `!!` names (morphing unrelated paragraphs creates ugly text scrambling).
-   - Instead, `add_builds(slide)` in [apple_deck_kit.py](./scripts/apple_deck_kit.py) automatically assigns every non-`!!` child shape to its enclosing card container (by bounding-box containment) or horizontal row, puts connector lines last, and injects a zero-click `afterEffect` entrance (`500 ms` fade + `620 ms` decelerated `0.026` upward micro-glide, staggered `40–120 ms` per card).
-   - Result: **Cards fly & morph into position first, then crisp typography glides effortlessly into place inside them—with zero extra mouse clicks.**
-
-Read the full spatial choreography recipes before designing slide layouts:
-- 7 signature Morph archetypes, Apple Bento grid math, design tokens & speaker-pause rules: [morph_choreography_catalog.md](./references/morph_choreography_catalog.md)
+Build **editable, presentation-ready `.pptx` decks** with structured narrative planning, disciplined art direction, deterministic spatial Morph choreography, and 3-tier automated quality assurance (`python-pptx` + `lxml` OOXML + optional Blender 3D & Windows PowerPoint COM).
 
 ---
 
-## Mandatory 6-Step Deck Production Workflow
+## Activation & Restraint Rules
 
-### Step 1: Narrative & Rhythm Planning (Don't Over-Stunt Every Slide!)
-- Structure a 15–20 slide deck into **3–4 narrative acts** with **5–7 signature Spatial Morph climaxes** (`1050–1200 ms`) interspersed with calm, high-legibility content slides (`850 ms` gentle Morph).
-- Embed `[⏸ 翻下页停1秒 · <动作提示>]` directly into `notes_slide` on every Setup slide so the live presenter pauses half a second after clicking to let judges admire the transition.
-- **One Slide = One Big Idea**: Replace dense paragraphs with monumental gradient numerals (`84–210 pt`), clean comparison tables, state flows, and culminate in a **Signature Apple Bento Grid** (`AT A GLANCE`) right before the Thank-You slide.
+- **Respect User Scope**: Honor user-requested slide count, audience, language, and duration. Do not force fixed slide counts, mandatory climax quotas, or repetitive Bento summary cards.
+- **No Unrequested Apple Branding**: Never copy Apple logos, trademarks, or copyrighted product imagery. Use original or user-supplied assets.
+- **Fact Grounding**: Never invent benchmark numbers, experimental results, product specifications, or citations not provided by the user. Clearly label any placeholder/demo figures as demo data.
+- **Non-Destructive Existing Decks**: When editing or upgrading an existing `.pptx`, preserve the original file untouched by default and write to a new output path.
+- **Reduced Motion Option**: Support `reduced_motion=True` (caps motion to subtle cross-fades and static legibility) when the user prefers low-motion delivery.
 
-### Step 2: Author Deck Using `apple_deck_kit.py`
-Import or copy primitives from [apple_deck_kit.py](./scripts/apple_deck_kit.py):
-- `DeckBuilder(theme="dark" | "light")`: Pre-configured `13.333" × 7.5"` (`16:9`) canvas with dual-script font locking (`a:latin` Segoe UI/SF + `a:ea` Microsoft YaHei/PingFang + `spc` tracking + inline `<a:gradFill>` text gradients).
-- `glow(slide, cx, cy, r, hex_color, alpha, slot)`: True OOXML circular `<a:path path="circle">` radial light nebula (`rotWithShape="1"`, fading smoothly to `0%` alpha by `68%` radius so rectangular shape bounds are never visible).
-- `rect()`, `round_pic()`, `phone()` (paired `!!tag_f` bezel + `!!tag_p` screenshot), `eyebrow()`, `title()`, `footer()`.
-- `add_morph(slide, dur)` & `add_builds(slide)` applied at the end of deck generation.
+---
 
-### Step 3: Enforce the 4 Golden Rules of Seamless Morph Staging
-1. **Zero Duplicate `!!` Names on the Same Slide**: Never put two shapes with the same `!!name` on one slide—PowerPoint falls back to heuristic matching and scrambles trajectories.
-2. **Occluded Seeding (`z_seed < z_occluder` & `bbox_seed ⊆ bbox_occluder`)**: When hiding cards on Slide `N` so they "explode" out of a hero object on Slide `N+1`, create the hidden cards **before** (underneath) an opaque region of the hero object, strictly smaller than its opaque bounds. Never rely on `alpha=0` shapes sitting in open background.
-3. **Clean Off-Canvas Staging**: When flying elements in from outside the frame, place their entire bounding box strictly outside `[0, 13.333] × [0, 7.5]` (e.g., `x <= -w - 0.3` or `x >= 13.6`, `y >= 7.8`).
-4. **Non-Crossing Trajectories**: When morphing `K` items from a row/grid into a ring or new grid, assign `!!pill1..K` in **clockwise / monotonic spatial order** so motion paths never intersect in the center.
+## 6-Stage Production Workflow
 
-### Step 4: Run Automated Structural & Morph Audit (`audit_pptx.py`)
-Run [audit_pptx.py](./scripts/audit_pptx.py) immediately after saving `.pptx`:
-```powershell
-python .agents/skills/apple-keynote-ppt/scripts/audit_pptx.py path/to/deck.pptx
+### Stage 1: Narrative & Copywriting (`narrative_engine.py`)
+Choose the copy mode matching the occasion: `product_launch`, `academic_defense`, or `technical_presentation`. Distill one core idea per slide, link claims to real evidence in `FactLedger`, and generate natural presenter notes.
+- Load details on demand: [storytelling.md](./references/storytelling.md) · [copywriting.md](./references/copywriting.md)
+
+### Stage 2: Art Direction & Theme Selection (`art_director.py`, `theme_engine.py`, `layout_catalog.py`)
+Generate an internal `ArtDirectionPlan` before building slides: select one of 8 built-in themes (`keynote_dark`, `keynote_light`, `pro_titanium`, `intelligence_gradient`, `wwdc_developer`, `liquid_glass`, `education`, `cinematic`) or a custom `ThemeSpec`, choose from 20 specialized layouts (`hero_product`, `macro_detail`, `giant_typography`, `giant_metric`, `exploded_view`, `cinematic_split`, `before_after`, `full_bleed`, `bento_grid`, `ambient_minimal`, `product_comparison`, `technical_specification`, `timeline`, `feature_spotlight`, `device_showcase`, `gallery`, `process_flow`, `data_visualization`, `closing_statement`, `section_divider`), and vary spatial density so slides never collapse into monotonous rounded-rectangle cards.
+- Load details on demand: [art_direction.md](./references/art_direction.md) · [typography.md](./references/typography.md) · [layout_catalog.md](./references/layout_catalog.md)
+
+### Stage 3: Materials, Mockups & Optional 3D Renders (`material_engine.py`, `blender_renderer.py`)
+Apply physically grounded visual components (true multi-layer `liquid_glass` compositing with native fallback, circular radial `atmospheric_glow`, `device_mockup`, `floating_product`, `gradient_typography`, `rounded_image_mask`). If the user supplies a 3D model (`.blend`, `.glb`, `.gltf`, `.obj`, `.fbx`) and Blender is available, render studio hero, macro, exploded, or turntable shots non-destructively.
+- Load details on demand: [material_system.md](./references/material_system.md) · [blender_workflow.md](./references/blender_workflow.md)
+
+### Stage 4: Spatial Morph & Motion Choreography (`morph_engine.py`, `camera_engine.py`, `animation_engine.py`)
+Assign `!!` persistent anchors across consecutive slides using `SceneGraph` and `SmartTextMatcher` (keeping unchanged titles continuous while preventing CJK Morph ghosting on differing titles). Use `::` composite naming (`!!phone::frame`, `!!phone::screen`) for multi-part objects, choose from 7 signature Morph archetypes + 15 spatial camera/motion moves, and apply `MotionDirector` (`6` motion levels from `STATIC_READ` to `HERO_LAUNCH`) with idempotent OOXML `<p:timing>` (`replace`, `merge`, `preserve`, or `clear_generated_animations`).
+- Load details on demand: [motion_choreography.md](./references/motion_choreography.md) · [camera_language.md](./references/camera_language.md)
+
+### Stage 5: Optional PowerPoint COM Media & Export (`export_powerpoint.ps1`, `powerpoint_com.py`)
+On Windows with Microsoft PowerPoint installed, optionally inject native `.glb` 3D models (`Model3D.RotationX/Y/Z`), embed `.mp4` videos with poster frames, attach `.wav` transition foley, and export high-res PNGs or MP4 video with safe COM lifecycle handling (never closing unrelated user presentations).
+
+### Stage 6: 3-Tier Automated QA & Visual Inspection (`qa_runner.py`)
+Run the unified auditor immediately after generating `.pptx`:
+```bash
+python scripts/qa_runner.py path/to/deck.pptx --out-dir qa_out --auto-fix
 ```
-Fix **100% of reported errors/warnings**:
-- Duplicate `!!` names on a single slide,
-- Partially visible off-canvas shapes bleeding across `[0, 13.333] × [0, 7.5]` edges,
-- Crossing `!!` morph trajectories between Slide `N` and `N+1`,
-- Unintended card overlaps or clipped text boxes.
-
-### Step 5: Optional Native 3D `.glb`, Video `.mp4` & Cinema `.wav` Injection
-When PowerPoint desktop is installed on Windows, use [com_media_and_export.ps1](./scripts/com_media_and_export.ps1) (note: PowerPoint COM automation may require running outside the sandbox if COM access is restricted):
-- **Embed 1080p60 Promo Video**: `AddMediaObject2` with crisp poster frame, `PlayOnEntry = $true` (or click-to-play full-bleed), and `PlayFullScreen`.
-- **Interactive PBR 3D Hardware Orbit**: `Add3DModel("model.glb")` named `!!model_3d` across consecutive Morph slides with distinct `Model3D.RotationX / RotationY / RotationZ`—PowerPoint interpolates true 3D turntable orbits smoothly in real time!
-- **Subtle Transition Foley**: `SlideShowTransition.SoundEffect.ImportFromFile("whoosh.wav")`.
-
-### Step 6: Mandatory Visual Slide Inspection Loop
-1. Export all slides to `1600×900` PNGs via [com_media_and_export.ps1](./scripts/com_media_and_export.ps1) and assemble contact sheets via `audit_pptx.py --contact-sheet`.
-2. Inspect the contact sheets **and key hero/Bento slides at 1:1** using `read_file` to verify alignment, contrast, CJK line breaks, image aspect ratios, and visual hierarchy before delivering to the user.
+- **Tier 1 (`audit_structure.py`)**: OOXML validity, namespace-accurate Morph inspection, idempotency, rotated OBB & `<p:grpSp>` geometry, composite-aware trajectory crossing, off-canvas bleed, font & image integrity.
+- **Tier 2 (`audit_visual.py`)**: Rendered PNG checks (truncation, WCAG contrast, alignment, whitespace, contact sheets).
+- **Tier 3 (`audit_motion.py`)**: Rendered MP4 analysis (`t00/t25/t50/t75/t100/t_text` extraction, CJK title ghosting, black frames, flicker, Morph continuity).
+- Visually inspect generated contact sheets and key transition strips before final delivery.
+- Load details on demand: [quality_standards.md](./references/quality_standards.md)

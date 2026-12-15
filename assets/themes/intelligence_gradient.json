@@ -1,0 +1,82 @@
+{
+  "name": "intelligence_gradient",
+  "display_name": "Intelligence Gradient",
+  "mode": "dark",
+  "description": "Deep obsidian backdrop energized by multi-spectrum violet, rose, and cyan intelligence gradients.",
+  "colors": {
+    "bg": "07070D",
+    "surface": "12121E",
+    "surface_alt": "1B1B2E",
+    "fg": "F5F5FA",
+    "fg_secondary": "C1C0D4",
+    "fg_muted": "8D8CA4",
+    "border": "2E2D45",
+    "border_highlight": "A864FF",
+    "accent": "A864FF",
+    "accent_secondary": "FF6EC7",
+    "success": "32D74B",
+    "warning": "FF9F0A",
+    "danger": "FF375F",
+    "card_grad": ["1C1B2D", "10101A"],
+    "card_hi_grad": ["272042", "131122"],
+    "card_success_grad": ["122621", "0B1714"],
+    "accent_grad": ["5E9BFF", "C76BFF"],
+    "brand_grad": ["FF6EC7", "5AC8FA"],
+    "warm_grad": ["FF8A5B", "FF4D97"],
+    "green_grad": ["32D74B", "5AC8FA"],
+    "pink_grad": ["FF6EC7", "8168FF"]
+  },
+  "fonts": {
+    "latin_primary": "Segoe UI",
+    "latin_fallbacks": ["SF Pro Display", "Inter", "Helvetica Neue", "Liberation Sans", "Arial"],
+    "cjk_bold": "Microsoft YaHei",
+    "cjk_light": "Microsoft YaHei Light",
+    "cjk_fallbacks": ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "SimHei"],
+    "mono": "Consolas",
+    "mono_fallbacks": ["SF Mono", "JetBrains Mono", "DejaVu Sans Mono"]
+  },
+  "type_scale": {
+    "eyebrow": 13.0,
+    "hero_title": 56.0,
+    "slide_title": 42.0,
+    "section_title": 48.0,
+    "card_title": 20.0,
+    "body": 14.0,
+    "caption": 11.5,
+    "footer": 10.0,
+    "giant_metric": 108.0
+  },
+  "spacing": {
+    "margin_x": 0.9,
+    "margin_top": 0.72,
+    "margin_bottom": 0.48,
+    "gutter": 0.22,
+    "card_padding": 0.24,
+    "grid_columns": 12
+  },
+  "radius": {
+    "card": 0.18,
+    "pill": 0.3,
+    "device": 0.42,
+    "image": 0.16
+  },
+  "shadow": {
+    "opacity": 0.42,
+    "blur_px": 24,
+    "offset_y_px": 10
+  },
+  "glow": {
+    "primary_color": "A864FF",
+    "secondary_color": "FF6EC7",
+    "default_alpha": 32,
+    "default_radius": 3.6
+  },
+  "motion": {
+    "style": "luminous_fluid",
+    "morph_duration_ms": 950,
+    "hero_morph_duration_ms": 1150,
+    "build_fade_ms": 480,
+    "build_move_ms": 600,
+    "stagger_ms": 85
+  }
+}
