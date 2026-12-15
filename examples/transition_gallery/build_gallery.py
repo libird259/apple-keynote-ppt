@@ -67,6 +67,14 @@ def _assemble_category_sheet(title: str, pairs: list[tuple[str, list[Path]]], ou
     canvas.save(out_png)
 
 
+def _rel_path(p: Path, out_dir: Path) -> str:
+    if p.is_relative_to(REPO_ROOT):
+        return str(p.relative_to(REPO_ROOT)).replace("\\", "/")
+    if p.is_relative_to(out_dir):
+        return str(p.relative_to(out_dir)).replace("\\", "/")
+    return p.as_posix()
+
+
 def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
     out_dir.mkdir(parents=True, exist_ok=True)
     standalone_dir = out_dir / "standalone"
@@ -109,7 +117,7 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
         manifest_items.append(
             {
                 **spec.to_dict(),
-                "pptx": str(pptx_path.relative_to(REPO_ROOT)).replace("\\", "/"),
+                "pptx": _rel_path(pptx_path, out_dir),
                 "tier1_passed": st["passed"],
                 "continuity_matches": cont["metrics"]["6_morph_subject_matches"],
                 "master_slides": [start_idx, end_idx],
@@ -145,11 +153,11 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
             if cat_pairs[cat_id]:
                 sp = previews_dir / sheet_name
                 _assemble_category_sheet(cat_title, cat_pairs[cat_id], sp)
-                generated_sheets.append(str(sp.relative_to(REPO_ROOT)).replace("\\", "/"))
+                generated_sheets.append(_rel_path(sp, out_dir))
 
     manifest = {
         "total_transitions": len(manifest_items),
-        "master_pptx": str(master_pptx.relative_to(REPO_ROOT)).replace("\\", "/"),
+        "master_pptx": _rel_path(master_pptx, out_dir),
         "master_continuity": master_cont["metrics"],
         "category_sheets": generated_sheets,
         "transitions": manifest_items,

@@ -170,8 +170,8 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         notes="[⏸ 翻下页停1秒 · 微距特写推进]",
     )
     deck.materials.add_floating_product(s4, 0.85, 5.45, 1.9, 1.42, hero_png, tag="aether_hero", with_shadow=False)
-    deck.rect(s4, 10.65, 5.75, 1.85, 0.65, fill=t.gradient("card_grad"), line=t.color("border"), radius=0.12, name="!!mod_1")
-    deck.text(s4, 10.75, 5.90, 1.65, 0.35, "Titanium Ring", size=11, bold=True, color=t.color("fg"), align="c")
+    deck.rect(s4, 10.65, 5.75, 1.85, 0.65, fill=t.gradient("card_grad"), line=t.color("border"), radius=0.12, name="!!mod_4")
+    deck.text(s4, 10.75, 5.90, 1.65, 0.35, "Optical Ring", size=11, bold=True, color=t.color("fg"), align="c")
     deck.add_morph(s4, dur=1050)
     deck.add_builds(s4, level=MotionLevel.FOCAL_REVEAL)
 
