@@ -1,4 +1,4 @@
-"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v2.1.0)."""
+"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v2.1.1)."""
 from __future__ import annotations
 
 import json
@@ -129,9 +129,9 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
               ("Architecture synthesis -> unified product",),
               "Fade-out parts into product slide."),
         _spec(9, "layer_separation", "B_assembly", "Layer Separation", 1100,
-              "Compact vertical or horizontal stack of concentric layers.",
-              "Layers fan cleanly into separated parallel depth planes with labels.",
-              "!!{actor}_layer_1..N", "Strict front-to-back Z-order preserved.",
+              "Six registered Blender parts share a common camera.",
+              "Six editable pictures separate along a diagonal.",
+              "!!{actor}::foot, board, copper, rotor, grille, dial", "Strict front-to-back Z-order preserved.",
               ("Thermal stack", "Software architecture layers"),
               "Stacked list diagram."),
         _spec(10, "stack_peel", "B_assembly", "Stack Peel", 1050,
@@ -193,11 +193,11 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
         _spec(19, "orbit_camera", "C_camera_continuity", "Orbit Camera", 1150,
               "Product 3D `.glb` (or hero angle A) on right.",
               "Product rotates via native `Model3D.RotationX/Y/Z` (or matched Blender angle B) on left.",
-              "!!model_3d (or !!{actor}_angle)", "Requires `.glb` via PowerPoint COM or Blender multi-angle renders.",
+              "!!{actor}_orbit", "Two native poses share one embedded GLB with fallback pictures.",
               ("360° industrial design showcase",),
               "Cross-fade between multi-angle Blender PNG renders.",
               native_mode="native_3d_glb",
-              media_note="True 3D rotation uses native `.glb` via PowerPoint COM or pre-rendered Blender renders."),
+              media_note="Paired native PowerPoint 3D transforms. Other viewers may display static images."),
         _spec(20, "portal_zoom", "C_camera_continuity", "Portal Zoom", 1200,
               "Cutout frame/ring centered around next-scene preview.",
               "Cutout portal scales 12x off-canvas while inner scene expands to full frame.",
@@ -275,9 +275,9 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
               ("Roadmap -> deep dive on key milestone",),
               "Fade to milestone detail."),
         _spec(32, "architecture_to_product", "E_data_structure", "Architecture To Product", 1100,
-              "Architecture blocks arranged around canvas.",
+              "Four architecture blocks next to the product.",
               "Blocks converge inward behind the emerging physical product hero.",
-              "!!{actor}_mod_1..4, !!{actor}_product", "Modules sit behind emerging product on Slide B.",
+              "!!{actor}_mod_1..4, !!{actor}::part", "Modules sit behind emerging product on Slide B.",
               ("System theory -> physical product realization",),
               "Fade to product slide."),
 
@@ -332,7 +332,7 @@ def save_transitions_catalog_json(out_path: str | Path | None = None) -> Path:
     dest = Path(out_path) if out_path else (Path(__file__).resolve().parent.parent / "assets" / "presets" / "transitions_36.json")
     dest.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": "2.1.0",
+        "version": "2.1.1",
         "count": len(TRANSITION_SPECS),
         "transitions": [s.to_dict() for s in sorted(TRANSITION_SPECS.values(), key=lambda x: x.number)],
     }
@@ -426,6 +426,7 @@ class ChoreographyEngine:
         return self.deck.rect(s, x, y, w, h, name=name, **kwargs)
 
     def _apply_timeline(self, s, s_idx: int, shapes_for_build: list[Any], stagger_ms: int = 80, easing: EasingCurve = EasingCurve.DECELERATED_GLIDE) -> None:
+        shapes_for_build = [sh for sh in shapes_for_build if sh is not None]
         if not shapes_for_build:
             return
         tl = MotionTimeline(slide_index=s_idx)
@@ -469,26 +470,50 @@ class ChoreographyEngine:
         sw, sh_h = self.deck.sw, self.deck.sh
         clean_actor = actor.lstrip("!")
 
+        from .continuity_engine import is_bridge_slide
+
+        if target_slide is not None:
+            order = list(self.deck.prs.slides)
+            if source_slide is None:
+                if order.index(target_slide) == 0:
+                    raise InvalidParameterError("The first slide has no preceding source")
+                source_slide = order[order.index(target_slide) - 1]
+            if order.index(target_slide) != order.index(source_slide) + 1:
+                raise InvalidParameterError("A Morph requires adjacent source and target slides")
         sa = source_slide if source_slide is not None else self.deck.new_slide()
+        original = list(sa.shapes)
+        old_ids = {sh.shape_id for sh in original}
+        carriers = [sh for sh in original if sh.name.startswith("!!")
+                    and not sh.name.startswith(("!!glow", "!!foot", "!!num", "!!title", "!!eyebrow", "!!bg_"))
+                    and sh.left >= 0 and sh.top >= 0 and sh.left < Inches(sw) and sh.top < Inches(sh_h)]
         ia = self.deck._slide_num(sa)
 
         # Bridge-assisted wipe creates intermediate slide between sa and sb when permitted
         bridges: list[Any] = []
         if spec.requires_bridge and bridge_manager is not None and bridge_manager.can_insert():
-            sb_bridge = bridge_manager.create_bridge_slide(self.deck, after_logical_slide=ia, transition_id=tid)
+            sb_bridge = bridge_manager.create_bridge_slide(
+                self.deck, after_logical_slide=bridge_manager.page_map.physical_to_logical[ia],
+                transition_id=tid, morph_dur_ms=320,
+            )
             bridges.append(sb_bridge)
 
         sb = target_slide if target_slide is not None else self.deck.new_slide()
+        if target_slide is None and self.deck._slide_num(sb) != ia + 1 + len(bridges):
+            # Appending at the end would animate an unrelated next slide when
+            # a caller extends a sequence in the middle of an existing deck.
+            ids = self.deck.prs.slides._sldIdLst
+            ids.insert(ia + len(bridges), ids[-1])
+            self.deck.bridge_manager.rebuild(self.deck)
         ib = self.deck._slide_num(sb)
 
-        # Clear labels respecting SmartTextMatcher (avoid duplicate stacked headers when chaining onto populated slide)
-        if not any((sp.name or "").startswith("eyebrow_") for sp in sa.shapes):
+        source_bridge = is_bridge_slide(sa)
+        dest_bridge = is_bridge_slide(sb)
+        dest_ids = {sh.shape_id for sh in sb.shapes}
+        if not source_bridge and not original and tid != "fullscreen_to_device":
             self.deck.eyebrow(sa, f"{spec.number:02d} · {spec.category.upper()}", y=0.62)
-        if not any((sp.name or "").startswith(("title_", "!!title")) for sp in sa.shapes):
             self.deck.title(sa, title_a or f"{spec.display_name} — Setup", y=0.96, size=36, h=0.72)
-        if not any((sp.name or "").startswith("eyebrow_") for sp in sb.shapes):
+        if not dest_bridge and not len(sb.shapes) and tid != "device_to_fullscreen":
             self.deck.eyebrow(sb, f"{spec.number:02d} · {spec.display_name.upper()}", y=0.62)
-        if not any((sp.name or "").startswith(("title_", "!!title")) for sp in sb.shapes):
             self.deck.title(sb, title_b or f"{spec.display_name} — Active", y=0.96, size=36, h=0.72)
 
         build_targets_b: list[Any] = []
@@ -598,8 +623,25 @@ class ChoreographyEngine:
                 self._rec(ib, pid, dx, dy, 3.4, 1.65, role="chip", trole="persist", z=idx_p, parent=core)
                 build_targets_b.extend([x for x in (tp, bp) if x is not None])
 
-        elif tid in ("magnetic_assembly", "architecture_to_product"):
-            core = f"{a_id}_product" if tid == "architecture_to_product" else f"{a_id}_core"
+        elif tid == "architecture_to_product":
+            from .assembly import add_assembly
+            labels = ["Input", "Control", "Motor", "Thermal"]
+            names = target_actors or [f"{clean_actor}_mod_{i}" for i in range(1, 5)]
+            for idx, (label, part) in enumerate(zip(labels, names)):
+                name = f"!!{part.lstrip('!')}"
+                start = (1.02, 1.97 + idx * 1.13, 4.75, .92)
+                end = (6.08, 3.68 + idx * .26, 1.15, .23)
+                self._add_card(sa, *start, label, name=name, highlight=(idx == 1))
+                self.deck.rect(sb, *end, fill=t.gradient("card_grad"), name=name)
+                self._rec(ia, name, *start, role="chip", trole="merge_source")
+                self._rec(ib, name, *end, role="chip", trole="recede_behind")
+            for page, number, cx, w in [(sa, ia, 9.22, 4.3), (sb, ib, 6.66, 6.68)]:
+                boxes = add_assembly(page, clean_actor, center=(cx, 4.2), width=w)
+                for z, (name, box) in enumerate(boxes.items()):
+                    self._rec(number, name, *box, role="hero", z=10+z)
+
+        elif tid == "magnetic_assembly":
+            core = f"{a_id}_core"
             existing_parts = [
                 sp.name for sp in sa.shapes
                 if (sp.name or "").startswith("!!")
@@ -628,13 +670,11 @@ class ChoreographyEngine:
             build_targets_b.extend([x for x in (tc, bc) if x is not None])
 
         elif tid == "layer_separation":
-            for i in range(4):
-                lid = f"{a_id}_layer_{i + 1}"
-                self.deck.rect(sa, 4.2 + i * 0.08, 2.4 + i * 0.10, 4.8, 3.2, fill=t.gradient("card_hi_grad" if i == 3 else "card_grad"), line=t.color("border_highlight" if i == 3 else "border"), name=lid)
-                self._rec(ia, lid, 4.2 + i * 0.08, 2.4 + i * 0.10, 4.8, 3.2, role="chip", trole="persist", z=i)
-                _, tl, bl = self._add_card(sb, 0.90 + i * 2.95, 2.25, 2.70, 3.8, f"Layer 0{i + 1}", "Separated depth plane", name=lid, highlight=(i == 0))
-                self._rec(ib, lid, 0.90 + i * 2.95, 2.25, 2.70, 3.8, role="chip", trole="persist", z=i)
-                build_targets_b.extend([x for x in (tl, bl) if x is not None])
+            from .assembly import add_assembly
+            for page, number, pose in [(sa, ia, "closed"), (sb, ib, "exploded")]:
+                boxes = add_assembly(page, clean_actor, pose, center=(6.67, 4.36), width=6.35)
+                for z, (name, box) in enumerate(boxes.items()):
+                    self._rec(number, name, *box, role="chip", trole="persist", z=z)
 
         elif tid == "stack_peel":
             for i in range(4):
@@ -748,11 +788,15 @@ class ChoreographyEngine:
 
         elif tid == "orbit_camera":
             nm = f"{a_id}_orbit"
-            self._add_card(sa, 7.2, 2.0, 4.8, 4.2, "Hardware Angle 0°", "Use Add3DModel(.glb) or Blender angle A", name=nm, highlight=True)
-            self._rec(ia, nm, 7.2, 2.0, 4.8, 4.2, rot=0.0, path="orbit_3d")
-            _, to, bo = self._add_card(sb, 1.2, 2.0, 4.8, 4.2, "Hardware Angle 150°", "Native 3D GLB RotationY or Blender angle B", name=nm, highlight=True)
-            self._rec(ib, nm, 1.2, 2.0, 4.8, 4.2, rot=0.0, path="orbit_3d")
-            build_targets_b.extend([x for x in (to, bo) if x is not None])
+            from .native_orbit import add_orbit_pose
+            for page, number, pose, cx in [(sa, ia, 1, 9.55), (sb, ib, 2, 3.7)]:
+                box = add_orbit_pose(page, nm, pose, center=(cx, 4.15), scale=1.12)
+                self._rec(number, nm, *box, path="orbit_3d")
+                self.deck.text(page, 1.1 if pose == 1 else 7.45, 3.4, 4.65, 0.8,
+                               "AeroCore S1", size=35, bold=True, color=fg)
+                self.deck.text(page, 1.12 if pose == 1 else 7.47, 4.32, 4.6, .45,
+                               "Intake grille" if pose == 1 else "Machined base",
+                               size=18, color=fg_sec)
 
         elif tid == "portal_zoom":
             portal_png = _ensure_portal_png(self.deck.materials.cache_dir)
@@ -770,32 +814,36 @@ class ChoreographyEngine:
             build_targets_b.extend([x for x in (ti, bi) if x is not None])
 
         # ---- Category D: UI & Device Handoff (21-26) ----
-        elif tid == "device_to_fullscreen":
-            fr, sc = f"{a_id}::frame", f"{a_id}::screen"
-            self.deck.rect(sa, 4.3, 1.8, 4.7, 4.6, fill=("22242C", "111216"), line="6C6C75", radius=0.36, name=fr)
-            self.deck.rect(sa, 4.48, 2.0, 4.34, 4.2, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.26, name=sc)
-            self._rec(ia, fr, 4.3, 1.8, 4.7, 4.6, role="device", trole="exit", group=a_id)
-            self._rec(ia, sc, 4.48, 2.0, 4.34, 4.2, role="ui_widget", trole="handoff", group=a_id, parent=fr)
+        elif tid in ("device_to_fullscreen", "fullscreen_to_device"):
+            # Preserve the 16:9 gate. Each UI component remains an editable
+            # shape with its own persistent name, even on the return trip.
+            for page, number, full in [(sa, ia, tid == "fullscreen_to_device"),
+                                       (sb, ib, tid == "device_to_fullscreen")]:
+                w = sw if full else 8.3
+                h = w * 9 / 16
+                x, y = (sw - w) / 2, (0 if full else 1.88)
 
-            self.deck.rect(sb, -0.8, -0.6, sw + 1.6, sh_h + 1.2, fill=("22242C", "111216"), radius=0.36, name=fr)
-            _, ts, bs = self._add_card(sb, 0.45, 1.75, sw - 0.90, sh_h - 2.35, "Fullscreen Software UI", "Device bezel glided outside frame", name=sc, highlight=True)
-            self._rec(ib, fr, -0.8, -0.6, sw + 1.6, sh_h + 1.2, role="device", trole="exit", group=a_id)
-            self._rec(ib, sc, 0.45, 1.75, sw - 0.90, sh_h - 2.35, role="ui_widget", trole="persist", group=a_id, parent=fr)
-            build_targets_b.extend([x for x in (ts, bs) if x is not None])
+                def panel(key, box, fill, border=None, radius=.0):
+                    name = f"{a_id}::{key}"
+                    self.deck.rect(page, *box, fill=fill, line=border, radius=radius, name=name)
+                    self._rec(number, name, *box, role="device" if key == "frame" else "ui_widget", group=a_id)
 
-        elif tid == "fullscreen_to_device":
-            fr, sc = f"{a_id}::frame", f"{a_id}::screen"
-            self.deck.rect(sa, -0.8, -0.6, sw + 1.6, sh_h + 1.2, fill=("22242C", "111216"), radius=0.36, name=fr)
-            self._add_card(sa, 0.45, 1.75, sw - 0.90, sh_h - 2.35, "Fullscreen Software UI", "Shrinking back into frame", name=sc, highlight=True)
-            self._rec(ia, fr, -0.8, -0.6, sw + 1.6, sh_h + 1.2, role="device", trole="enter", group=a_id)
-            self._rec(ia, sc, 0.45, 1.75, sw - 0.90, sh_h - 2.35, role="ui_widget", trole="handoff", group=a_id, parent=fr)
-
-            self.deck.rect(sb, 7.6, 1.65, 3.3, 5.1, fill=("22242C", "111216"), line="6C6C75", radius=0.36, name=fr)
-            _, ts, bs = self._add_card(sb, 7.75, 1.82, 3.0, 4.76, "Mobile UI", "Docked back inside device", name=sc, highlight=True)
-            txt_ctx = self.deck.text(sb, 0.90, 2.5, 5.8, 2.2, "Seamless return from full-bleed UI into portable hardware frame.", size=18, color=fg_sec)
-            self._rec(ib, fr, 7.6, 1.65, 3.3, 5.1, role="device", trole="persist", group=a_id)
-            self._rec(ib, sc, 7.75, 1.82, 3.0, 4.76, role="ui_widget", trole="persist", group=a_id, parent=fr)
-            build_targets_b.extend([x for x in (ts, bs, txt_ctx) if x is not None])
+                pad = w * .017
+                panel("frame", (x-pad, y-pad, w+2*pad, h+2*pad), "262D38", "8092AA", .14)
+                panel("screen", (x, y, w, h), ("132238", "070D17"))
+                for key, label, dy, size, color in [
+                    ("label", "A E R O C O R E     /     L I V E", .105, 1.05, "80DAFF"),
+                    ("level", "21.4 dBA", .204, 4.65, "F8FBFF"),
+                    ("desc", "Ambient sound     /     Last 30 seconds", .459, 1.32, "B7CCE2"),
+                ]:
+                    name = f"{a_id}::{key}"
+                    box = (x+w*.075, y+h*dy, .86*w, h*(.23 if key == "level" else .1))
+                    self.deck.text(page, *box, label, size=size*w, bold=True, color=color, name=name)
+                    self._rec(number, name, *box, role="ui_widget", group=a_id)
+                for k in range(30):
+                    height = h*(.07 + .18*(.5+.5*math.sin(k*.36))*(.72+.28*math.sin(k*2.2)))
+                    panel(f"sample_{k}", (x + w*(.078 + k*.0286), y+.88*h-height, .017*w, height),
+                          "68D7FF" if k >= 20 else "4677A6", radius=.012)
 
         elif tid == "cross_device_handoff":
             ui = f"{a_id}_ui"
@@ -880,11 +928,11 @@ class ChoreographyEngine:
 
         elif tid == "list_to_orbit":
             core = "!!loop_core"
+            self.deck.rect(sa, 6.41, 3.25, 0.5, 0.5, fill=ag, radius=0.25, name=core)
             for i in range(5):
                 pid = f"!!pill{i + 1}"
                 self._add_card(sa, 0.90 + i * 2.34, 3.0, 2.15, 1.0, f"Stage 0{i + 1}", "", name=pid)
                 self._rec(ia, pid, 0.90 + i * 2.34, 3.0, 2.15, 1.0, role="chip", trole="persist", z=5)
-            self.deck.rect(sa, 6.41, 3.25, 0.5, 0.5, fill=ag, radius=0.25, name=core)
             self._rec(ia, core, 6.41, 3.25, 0.5, 0.5, role="hero", trole="emerge_behind", z=1)
 
             ring_pos = [(1.9, 2.4), (1.9, 4.9), (5.36, 5.75), (8.83, 4.9), (8.83, 2.4)]
@@ -927,7 +975,8 @@ class ChoreographyEngine:
         # ---- Category F: Advanced Reveals (33-36) ----
         elif tid == "foreground_wipe":
             wid = f"{a_id}_wiper"
-            self._add_card(sa, 1.2, 2.2, 10.9, 4.2, "Scene A", "Before foreground wipe", name=f"{a_id}_scene_a")
+            if not original:
+                self._add_card(sa, 1.2, 2.2, 10.9, 4.2, "Scene A", "Before foreground wipe", name=f"{a_id}_scene_a")
             self.deck.rect(sa, -sw - 0.5, 0.0, sw + 0.4, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
             self._rec(ia, wid, -sw - 0.5, 0.0, sw + 0.4, sh_h, role="mask", trole="handoff", z=20)
 
@@ -937,7 +986,9 @@ class ChoreographyEngine:
                 set_morph(br, dur=320, adv_click=False, adv_tm_ms=50)
                 self._rec(self.deck._slide_num(br), wid, 0.0, 0.0, sw, sh_h, role="mask", trole="bridge", z=20)
 
-            _, ts, bs = self._add_card(sb, 1.2, 2.2, 10.9, 4.2, "Scene B Revealed", "Revealed cleanly behind wipe", name=f"{a_id}_scene_b", highlight=True)
+            ts = bs = None
+            if not dest_ids:
+                _, ts, bs = self._add_card(sb, 1.2, 2.2, 10.9, 4.2, "Scene B Revealed", "Revealed cleanly behind wipe", name=f"{a_id}_scene_b", highlight=True)
             self.deck.rect(sb, sw + 0.5, 0.0, sw + 0.4, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
             self._rec(ib, wid, sw + 0.5, 0.0, sw + 0.4, sh_h, role="mask", trole="exit", z=20)
             build_targets_b.extend([x for x in (ts, bs) if x is not None])
@@ -983,17 +1034,58 @@ class ChoreographyEngine:
         else:
             raise InvalidParameterError(f"Transition {tid!r} missing implementation")
 
-        # Apply native Morph on Slide B (unless reduced_motion clamps it)
-        if self.deck.reduced_motion:
-            self.deck.add_fade_black(sb, dur=min(700, dur))
+        # The preceding end frame is authoritative. Never paint the next
+        # example's labels or duplicate setup boxes over that frame.
+        if carriers:
+            existing = {sh.name for sh in original}
+            destinations = {sh.name for sh in sb.shapes if sh.name.startswith("!!")}
+            host = max(carriers, key=lambda sh: sh.width * sh.height)
+            seeds = [sh for sh in sa.shapes if sh.shape_id not in old_ids and sh.name in destinations]
+            group_w = max((sh.width for sh in seeds), default=host.width)
+            group_h = max((sh.height for sh in seeds), default=host.height)
+            ratio = min(.72 * host.width / group_w, .72 * host.height / group_h)
+            for sh in list(sa.shapes):
+                if sh.shape_id in old_ids:
+                    continue
+                if sh.name in existing or not sh.name.startswith("!!") or sh.name not in destinations:
+                    sa.shapes._spTree.remove(sh._element)
+                elif sh.left >= 0 and sh.left < Inches(sw):
+                    # Seed missing children *under* the current subject.
+                    sh.width, sh.height = int(sh.width*ratio), int(sh.height*ratio)
+                    sh.left = host.left + (host.width - sh.width)//2
+                    sh.top = host.top + (host.height - sh.height)//2
+                    if sh.has_text_frame and sh.text:
+                        sh.text = ""
+                    host._element.addprevious(sh._element)
+            for sh in sa.shapes:
+                if sh.name in destinations:
+                    self._rec(ia, sh.name, *(v/914400 for v in (sh.left, sh.top, sh.width, sh.height)))
+
+        if dest_bridge:
+            # Keep the configured advTm. A bridge is an intermediate pose,
+            # never a second completed slide with text entrance animations.
+            a_shapes = {sp.name: sp for sp in sa.shapes}
+            for sp in list(sb.shapes):
+                if sp.shape_id in dest_ids:
+                    continue
+                if not sp.name.startswith("!!"):
+                    sb.shapes._spTree.remove(sp._element)
+                elif sp.name in a_shapes:
+                    for key in ("left", "top", "width", "height"):
+                        setattr(sp, key, (getattr(a_shapes[sp.name], key) + getattr(sp, key)) // 2)
+                    self._rec(ib, sp.name, *(v/914400 for v in (sp.left, sp.top, sp.width, sp.height)))
+        elif self.deck.reduced_motion:
+            self.deck.set_transition(sb, kind="fade", dur=min(500, dur))
         else:
             set_morph(sb, dur=dur, option="byObject", mode="replace")
 
-        self._apply_timeline(sb, ib, build_targets_b, stagger_ms=stagger_ms)
-        self.deck.footer(sa)
-        for br in bridges:
-            self.deck.footer(br)
-        self.deck.footer(sb)
+        if not dest_bridge:
+            self._apply_timeline(sb, ib, build_targets_b, stagger_ms=stagger_ms)
+        for page, is_bridge in ((sa, source_bridge), (sb, dest_bridge)):
+            if (tid == "device_to_fullscreen" and page is sb) or (tid == "fullscreen_to_device" and page is sa):
+                continue
+            if not is_bridge and not (old_ids if page is sa else dest_ids) and not any(sh.name.startswith(("num_s", "!!num")) for sh in page.shapes):
+                self.deck.footer(page)
 
         self.deck.actors.register_handoff(
             HandoffLink(

@@ -1,4 +1,4 @@
-# Motion Continuity Engine Reference (`apple-keynote-ppt` v2.1.0)
+# Motion Continuity Engine Reference (`apple-keynote-ppt` v2.1.1)
 
 Build presentations where **primary visual subjects continuously move, split, merge, zoom, and hand off focus** across consecutive slides—rather than rebuilding disconnected elements per page.
 

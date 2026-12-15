@@ -1,4 +1,4 @@
-"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v2.1.0)."""
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v2.1.1)."""
 from __future__ import annotations
 
 import json
@@ -26,8 +26,8 @@ def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, st
     # Off-canvas on both slides = invisible staging placeholder
     a_out = fa.obb_x1 <= 0.0 or fa.obb_x0 >= sw or fa.obb_y1 <= 0.0 or fa.obb_y0 >= sh
     b_out = fb.obb_x1 <= 0.0 or fb.obb_x0 >= sw or fb.obb_y1 <= 0.0 or fb.obb_y0 >= sh
-    if a_out and b_out:
-        return True, "invisible_both_slides"
+    if a_out or b_out:
+        return True, "invisible_both_slides" if a_out and b_out else "exit" if b_out else "entry"
     dx = abs(fa.x - fb.x)
     dy = abs(fa.y - fb.y)
     dw = abs(fa.w - fb.w)
@@ -45,6 +45,8 @@ def audit_continuity(
     out_json: str | Path | None = None,
 ) -> dict[str, Any]:
     """Compute all 13 quantitative Motion Continuity metrics on any `.pptx` presentation."""
+    if profile not in ("standard", "showcase"):
+        raise ValueError(f"Unknown continuity profile: {profile}")
     p = Path(pptx_path).resolve()
     prs = Presentation(str(p))
     sw, sh = prs.slide_width / EMU, prs.slide_height / EMU
@@ -76,6 +78,7 @@ def audit_continuity(
     total_anim_ms = 0
     transition_kinds: Counter[str] = Counter()
     chain_tracker: dict[str, list[int]] = {}
+    runs: list[tuple[str, list[int]]] = []
     per_pair: list[dict[str, Any]] = []
 
     for idx in range(total_transitions):
@@ -92,6 +95,7 @@ def audit_continuity(
         shared = sorted(set(fa_map) & set(fb_map))
         pair_meaningful: list[str] = []
         pair_bg: list[str] = []
+        edge_only: list[str] = []
         pair_travel = 0.0
         pair_sigs: list[str] = []
         moving: list[tuple[str, tuple[float, float], tuple[float, float], tuple[float, float, float, float], tuple[float, float, float, float]]] = []
@@ -100,8 +104,12 @@ def audit_continuity(
             fa, fb = fa_map[nm], fb_map[nm]
             excluded, reason = _is_decorative_or_stationary(fa, fb, sw, sh)
             if excluded:
+                if reason in ("entry", "exit"):
+                    edge_only.append(nm)
                 if reason in ("chrome_or_glow", "full_canvas_backdrop", "stationary"):
                     pair_bg.append(nm)
+                continue
+            if not tr_b.is_morph:
                 continue
             pair_meaningful.append(nm)
             ca, cb = fa.center, fb.center
@@ -125,10 +133,10 @@ def audit_continuity(
             if dist > 0.5:
                 moving.append((nm, ca, cb, fa.obb, fb.obb))
 
-            if nm not in chain_tracker:
+            if nm not in chain_tracker or chain_tracker[nm][-1] != sa_num:
                 chain_tracker[nm] = [sa_num]
-            if sb_num not in chain_tracker[nm]:
-                chain_tracker[nm].append(sb_num)
+                runs.append((nm, chain_tracker[nm]))
+            chain_tracker[nm].append(sb_num)
 
         for i in range(len(moving)):
             for j in range(i + 1, len(moving)):
@@ -150,8 +158,10 @@ def audit_continuity(
         meaningless_bg_matches += len(pair_bg)
         total_travel_in += pair_travel
 
-        if not tr_b.is_morph or not pair_meaningful:
+        if not tr_b.is_morph:
             geo_pattern = f"non_morph:{tr_b.kind}"
+        elif not pair_meaningful:
+            geo_pattern = "entry_exit_only" if edge_only else "no_visible_handoff"
         elif sb_num in bridge_indices:
             geo_pattern = "bridge_stage"
         elif len(pair_meaningful) >= 4:
@@ -178,6 +188,7 @@ def audit_continuity(
                 "motion_pattern": geo_pattern,
                 "duration_ms": tr_b.duration_ms,
                 "meaningful_actors": pair_meaningful,
+                "entries_or_exits": edge_only,
                 "excluded_bg_or_stationary": pair_bg,
                 "travel_in": round(pair_travel, 2),
             }
@@ -186,14 +197,14 @@ def audit_continuity(
     # Calculate longest continuous chain counted in CONTENT slides
     max_chain_len = 0
     longest_actor = None
-    for aid, phys_slides in chain_tracker.items():
+    for aid, phys_slides in runs:
         content_len = sum(1 for s in phys_slides if s not in bridge_indices)
         if content_len > max_chain_len:
             max_chain_len = content_len
             longest_actor = aid
 
     # Measure distinct spatial choreography patterns using true geometric transform classes
-    distinct_patterns: set[str] = {pair["motion_pattern"] for pair in per_pair}
+    distinct_patterns: set[str] = {pair["motion_pattern"] for pair in per_pair if pair["meaningful_actors"]}
 
     most_common_pat = Counter(
         pair["motion_pattern"] for pair in per_pair
@@ -204,14 +215,25 @@ def audit_continuity(
     # Estimate static reading time conservatively (~2.2s default per content slide minus animation time)
     static_read_sec = round(max(0.0, len(content_slides) * 2.2 - total_anim_ms / 1000.0), 2)
 
+    # A -> bridge(s) -> B represents one handoff. Require a visible match
+    # on every leg. A hard cut, entry or exit alone breaks the relay.
+    logical_matches = sum(
+        all(pair["meaningful_actors"] for pair in per_pair[start - 1:end - 1])
+        for start, end in zip(content_slides, content_slides[1:])
+    )
     metrics = {
         "1_subject_continuity_rate": round(continuity_rate, 3),
-        "2_meaningful_handoff_ratio": round(meaningful_transitions / max(1, content_transitions), 3),
+        "2_meaningful_handoff_ratio": round(logical_matches / max(1, content_transitions), 3),
+        "logical_handoffs": logical_matches,
+        "logical_transitions": content_transitions,
         "3_max_continuity_chain_length": max_chain_len,
         "3b_longest_chain_actor": longest_actor,
         "4_repeated_animation_ratio": round(repeated_ratio, 3),
         "5_animation_type_distribution": dict(transition_kinds),
-        "6_morph_subject_matches": total_subject_matches,
+        "6_morph_subject_matches": total_subject_matches + sum(
+            len(p["entries_or_exits"]) for p in per_pair if p["transition"] == "morph"
+        ),
+        "visible_subject_matches": total_subject_matches,
         "7_total_animation_duration_ms": total_anim_ms,
         "8_static_reading_time_sec": static_read_sec,
         "9_bridge_slide_count": len(bridge_indices),
@@ -243,6 +265,7 @@ def audit_continuity(
         "metrics": metrics,
         "showcase_checks": showcase_checks,
         "transitions": per_pair,
+        "runs": [{"actor": aid, "physical_slides": pages} for aid, pages in runs],
     }
     if out_json is not None:
         jp = Path(out_json)

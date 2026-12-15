@@ -30,8 +30,11 @@ from scripts import (
     audit_continuity,
 )
 from scripts.art_director import ArtDirector, PresentationBrief, SlideInput
+from scripts.assembly import PLATES, add_assembly
+from scripts.continuity_engine import save_live_copy
 from scripts.morph_engine import set_morph
 from scripts.motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
+from scripts.native_orbit import add_orbit_pose
 from scripts.powerpoint_com import is_powerpoint_available, run_com_pipeline
 from scripts.qa_runner import run_qa
 from scripts.theme_engine import get_theme
@@ -110,15 +113,7 @@ def _render_chart_card(path: Path) -> Path:
 
 def _ensure_blender_renders(assets_dir: Path, blender_exe: Path | None) -> dict[str, Path]:
     script = Path(__file__).resolve().parent / "build_aerocore_3d.py"
-    req_files = [
-        "hero_studio_dark.png",
-        "hero_three_quarter.png",
-        "top_control_closeup.png",
-        "side_profile_port.png",
-        "macro_impeller_louver.png",
-        "exploded_layers.png",
-        "pcb_m1_chip.png",
-    ]
+    req_files = ["hero_three_quarter.png", "top_control_closeup.png", "pcb_m1_chip.png"]
     missing = [f for f in req_files if not (assets_dir / f).is_file()]
     if missing and blender_exe and blender_exe.is_file():
         subprocess.run([sys.executable, str(script), "--prepare-textures", "--out-dir", str(assets_dir)], check=True)
@@ -141,16 +136,9 @@ def _ensure_blender_renders(assets_dir: Path, blender_exe: Path | None) -> dict[
             ],
             check=True,
         )
-    out = {k.replace(".png", ""): assets_dir / k for k in req_files}
-    for key, fp in out.items():
-        if not fp.is_file():
-            im = Image.new("RGBA", (960, 720), (16, 18, 26, 255) if "dark" in key else (0, 0, 0, 0))
-            dr = ImageDraw.Draw(im)
-            dr.ellipse([220, 120, 740, 600], fill=(32, 38, 52, 255), outline=(66, 185, 255, 230), width=6)
-            dr.text((340, 340), f"AeroCore S1 ({key})", fill=(240, 245, 255, 255), font=_font(26))
-            fp.parent.mkdir(parents=True, exist_ok=True)
-            im.save(fp)
-    return {**out, "glb": assets_dir / "aerocore_s1.glb"}
+    # Offline builds use the exact released shots instead of dummy ellipses.
+    return {Path(k).stem: (assets_dir / k if (assets_dir / k).is_file() else PLATES / k)
+            for k in req_files}
 
 
 def _pic(slide, img_path: Path, x: float, y: float, w: float, h: float, name: str):
@@ -295,7 +283,7 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     deck.glow(s01, 6.666, 4.25, 4.4, accent_hex, alpha=32, slot=1)
     _pic(s01, renders["hero_three_quarter"], 3.15, 1.55, 7.0, 5.25, "!!aerocore_hero")
     deck.eyebrow(s01, "AEROCORE S1  •  PRECISION DESKTOP AIRFLOW", y=0.52, x=1.2, w=10.9, align="c")
-    deck.text(s01, 1.2, 0.88, 10.9, 0.75, "Whisper quiet. Machined alive.", size=42, bold=True, color=fg_hex, align="c", name="hero_headline_01")
+    deck.text(s01, 1.2, 0.88, 10.9, 0.75, "AeroCore S1", size=42, bold=True, color=fg_hex, align="c", name="hero_headline_01")
     deck.text(s01, 1.2, 6.95, 10.9, 0.32, "Demo telemetry & procedural Blender 4.5 industrial renders", size=11, color=muted_hex, align="c")
     _stagger_names(s01, 1, ["hero_headline_01"], base_delay=120, stagger=180, dur=550, stage=TimelineStage.CONTENT_ENTRANCE)
 
@@ -305,7 +293,7 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     s02 = deck.new_slide(notes="Slide 02: Hero chassis moves left; 21.4 dBA acoustic chamber specs emerge from behind.")
     deck.glow(s02, 3.4, 3.9, 3.1, cyan_hex, alpha=22, slot=1)
     _pic(s02, renders["hero_three_quarter"], 0.65, 1.85, 5.6, 4.2, "!!aerocore_hero")
-    add_header(s02, "01 / ACOUSTIC ARCHITECTURE", "21.4 dBA laminar quietness", x=6.7, y=0.95, w=5.8, size=34)
+    add_header(s02, "01 / ACOUSTIC ARCHITECTURE", "21.4 dBA in quiet mode", x=6.7, y=0.95, w=5.8, size=34)
     add_spec_card(s02, "Dual-Chamber Stator", "9-blade swept carbon impeller tuned below whisper threshold.", 6.7, 2.45, 5.6, 1.55, "spec_acoustics_02")
     add_spec_card(s02, "CNC Titanium Collar", "Single-billet upper ring seals acoustic resonance.", 6.7, 4.22, 5.6, 1.55, "spec_chassis_02")
     set_morph(s02, dur=1050)
@@ -315,9 +303,9 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     # BEAT 03: Infinite Push In -> Top Control Dial & Circular OLED
     # ------------------------------------------------------------------
     s03 = deck.new_slide(notes="Slide 03: Camera pushes into top knurled bezel and circular sapphire OLED.")
-    _pic(s03, renders["hero_three_quarter"], -2.6, 4.6, 3.2, 2.4, "!!aerocore_hero")
-    _pic(s03, renders["top_control_closeup"], 1.55, 1.15, 7.2, 5.4, "!!oled_face")
-    add_header(s03, "02 / TACTILE CONTROL", "48-notch knurled dial. OLED heart.", x=8.65, y=2.1, w=4.0, size=29)
+    _pic(s03, renders["hero_three_quarter"], 8.65, 4.88, 2.85, 2.14, "!!aerocore_hero")
+    _pic(s03, renders["top_control_closeup"], 1.05, 1.15, 7.2, 5.4, "!!oled_face")
+    add_header(s03, "02 / TACTILE CONTROL", "Knurled dial. OLED display.", x=8.65, y=2.1, w=4.0, size=29)
     deck.text(s03, 8.65, 3.8, 4.0, 1.6, "Rotate for stepless airflow.\nTap glass to cycle Studio profiles.", size=17, color=muted_hex, name="dial_copy_03")
     set_morph(s03, dur=1150)
 
@@ -385,63 +373,43 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     _labeled_rect(s08, "!!mod_laminar", 5.2, 3.2, 2.8, 1.0, DARK_CARD, text="FOC", font_pt=12, border_rgb=ACCENT)
     _labeled_rect(s08, "!!mod_rf", 5.2, 3.2, 2.8, 1.0, DARK_CARD, text="Thread", font_pt=12, border_rgb=CYAN)
     _pic(s08, renders["pcb_m1_chip"], 5.45, 3.05, 2.4, 1.8, "!!m1_silicon")
-    _pic(s08, renders["hero_three_quarter"], 3.35, 1.45, 6.6, 4.95, "!!aerocore_hero")
-    add_header(s08, "07 / MAGNETIC CONVERGENCE", "Every subsystem folded inside 128 mm", x=0.85, y=0.45, w=11.6, size=32, align="c")
+    add_assembly(s08, "hub", center=(6.67, 4.25), width=7.35)
+    add_header(s08, "07 / INTEGRATION", "Every subsystem inside 128 mm", y=.45, size=32, align="c")
     set_morph(s08, dur=1150)
 
-    # ------------------------------------------------------------------
-    # BEAT 09: Layer Separation (Assembled Hero shifts left -> Vertical Exploded Assembly)
-    # ------------------------------------------------------------------
-    s09 = deck.new_slide(notes="Slide 09: Vertical exploded stack shows titanium cap, impeller, heatsink, and M1 PCB.")
-    _pic(s09, renders["hero_three_quarter"], 0.55, 2.25, 3.8, 2.85, "!!aerocore_hero")
-    _pic(s09, renders["exploded_layers"], 4.45, 1.62, 5.75, 5.20, "!!aerocore_exploded")
-    add_header(s09, "08 / LAYER SEPARATION", "Five serviceable CNC assemblies", x=0.85, y=0.42, w=11.6, size=32)
-    layer_notes = [
-        ("01 Sapphire + Knurled Ring", 1.75),
-        ("02 9-Blade Carbon Impeller", 2.95),
-        ("03 Micro-Fin Copper Core", 4.15),
-        ("04 AeroCore M1 Silicon PCB", 5.35),
-    ]
-    for idx, (lbl, y_pos) in enumerate(layer_notes):
-        deck.text(s09, 10.65, y_pos, 2.3, 0.5, lbl, size=14, bold=True, color=cyan_hex if idx % 2 == 0 else fg_hex, name=f"layer_lbl_{idx}")
-    set_morph(s09, dur=1100)
+    s09 = deck.new_slide(notes="Six individually editable parts, rendered through one orthographic camera.")
+    deck.glow(s09, 7.1, 3.8, 5.0, "32567D", alpha=38, slot=1)
+    add_assembly(s09, "hub", "exploded")
+    add_header(s09, "08 / ASSEMBLY", "Six layers, one axis", y=.6, w=7.4, size=34)
+    deck.text(s09, 8.1, 5.45, 4.5, .95, "Base  /  PCB  /  Copper core\nImpeller  /  Grille  /  Dial",
+              size=17, color=cyan_hex, align="r", spacing=1.35)
+    set_morph(s09, dur=1450)
 
-    # ------------------------------------------------------------------
-    # BEAT 10: Infinite Push In -> Macro Impeller & Louver Vanes
-    # ------------------------------------------------------------------
-    s10 = deck.new_slide(notes="Slide 10: Camera zooms into brushed stator blades and anodized intake louver ring.")
-    _pic(s10, renders["exploded_layers"], -3.2, 0.8, 3.2, 2.9, "!!aerocore_exploded")
-    _pic(s10, renders["macro_impeller_louver"], 0.95, 1.45, 7.2, 5.4, "!!aerocore_macro")
-    add_header(s10, "09 / AERO STATOR GEOMETRY", "28 intake vanes kill turbulence", x=8.35, y=1.8, w=4.3, size=30)
-    add_spec_card(s10, "Swept Pitch Profile", "Maintains laminar exhaust beyond 1.4 m while cutting blade-pass tone.", 8.35, 3.45, 4.2, 2.1, "card_stator_10")
-    set_morph(s10, dur=1100)
+    s10 = deck.new_slide(notes="The visible impeller stays on stage throughout the push-in.")
+    deck.glow(s10, 8.9, 3.8, 5.0, "32567D", alpha=38, slot=1)
+    add_assembly(s10, "hub", "focus", center=(8.95, 4.58), width=11.4)
+    add_header(s10, "09 / IMPELLER", "Nine blades", y=2.45, w=4.3, size=34)
+    deck.text(s10, .86, 4.12, 3.85, 1, "Blade pitch decreases from hub to tip.", size=17, color=muted_hex)
+    set_morph(s10, dur=1450)
 
-    # ------------------------------------------------------------------
-    # BEAT 11: Continuous Horizontal Pan -> Side Profile & USB-C Port
-    # ------------------------------------------------------------------
-    s11 = deck.new_slide(notes="Slide 11: Horizontal pan across recessed anodized USB-C collar and copper sink.")
-    _pic(s11, renders["macro_impeller_louver"], -5.5, 1.7, 4.8, 3.6, "!!aerocore_macro")
-    _pic(s11, renders["side_profile_port"], 1.2, 1.65, 7.4, 5.55, "!!aerocore_side")
-    add_header(s11, "10 / CONTINUOUS PAN", "Single-cable USB-C PD + Thread bridge", x=8.6, y=2.15, w=4.1, size=29)
-    _labeled_rect(s11, "!!rf_badge", 8.6, 4.15, 3.85, 1.35, DARK_CARD, text="Zero Bricks.\nUSB-C PD 15W Max", font_pt=16, border_rgb=CYAN)
-    set_morph(s11, dur=1050)
+    s11 = deck.new_slide(notes="Reassemble around the same rotor, then bring in the companion device.")
+    deck.glow(s11, 4.1, 3.8, 5.0, "32567D", alpha=38, slot=1)
+    add_assembly(s11, "hub", center=(4.15, 3.96), width=7.95)
+    add_header(s11, "10 / ENCLOSURE", "56 side vents", x=8.2, y=2.55, w=4.65, size=30)
+    deck.text(s11, 8.22, 3.97, 4.3, 1.1, "The grille directs air through the side of the housing.", size=17, color=muted_hex)
+    set_morph(s11, dur=1400)
 
-    # ------------------------------------------------------------------
-    # BEAT 12: Phone & Hub Dual Handoff (Side rotates into Hero Hub left, phone enters right)
-    # ------------------------------------------------------------------
-    s12 = deck.new_slide(notes="Slide 12: Side profile rotates into 3/4 Hero Hub on left while companion phone enters right.")
-    _pic(s12, renders["side_profile_port"], -5.8, 1.9, 4.8, 3.6, "!!aerocore_side")
-    _pic(s12, renders["hero_three_quarter"], 0.85, 1.95, 5.6, 4.2, "!!aerocore_hero")
+    s12 = deck.new_slide(notes="Physical hub on the left, companion phone on the right.")
+    add_assembly(s12, "hub", center=(3.55, 4.12), width=6.35)
     _labeled_rect(s12, "!!phone_shell", 8.05, 1.15, 3.05, 5.75, RGBColor(30, 34, 46), border_rgb=RGBColor(135, 148, 175), radius=0.14)
     _pic(s12, phone_ui, 8.22, 1.42, 2.71, 5.21, "!!phone_ui")
-    add_header(s12, "11 / COMPANION HANDOFF", "Physical hub meets pocketsize glass", x=0.85, y=0.45, w=11.5, size=32)
+    add_header(s12, "11 / COMPANION HANDOFF", "Control from your phone", x=0.85, y=0.45, w=11.5, size=32)
     set_morph(s12, dur=1100)
 
     # ------------------------------------------------------------------
     # BEAT 13: Device To Fullscreen (App UI expands stage center, bezel clears out)
     # ------------------------------------------------------------------
     s13 = deck.new_slide(notes="Slide 13: Phone UI screen takes spotlight center-stage; device frame glides off right.")
-    _pic(s13, renders["hero_three_quarter"], -4.5, 2.4, 3.2, 2.4, "!!aerocore_hero")
     _labeled_rect(s13, "!!phone_shell", 13.9, 1.15, 3.05, 5.75, RGBColor(30, 34, 46), radius=0.14)
     _pic(s13, phone_ui, 4.65, 0.92, 4.03, 6.15, "!!phone_ui")
     add_header(s13, "12 / DEVICE TO FULLSCREEN", "Unified acoustic telemetry canvas", x=0.75, y=2.55, w=3.6, size=27)
@@ -465,7 +433,7 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     _pic(s15, widget_png, 0.85, 2.25, 4.2, 2.17, "!!airflow_widget")
     _labeled_rect(s15, "!!perf_metric", 5.35, 1.55, 2.45, 0.65, ACCENT, text="21.4 dBA", font_pt=18, radius=0.22)
     _pic(s15, chart_png, 5.35, 2.38, 7.0, 3.65, "!!perf_chart")
-    add_header(s15, "14 / BENCHMARK TELEMETRY", "Measured acoustic floor across classes (Demo)", x=0.85, y=0.42, w=11.6, size=31)
+    add_header(s15, "14 / BENCHMARK TELEMETRY", "Acoustic levels by category (demo)", x=0.85, y=0.42, w=11.6, size=31)
     set_morph(s15, dur=1050)
 
     # ------------------------------------------------------------------
@@ -497,8 +465,9 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     # BEAT 18: Bento Magnetic Merge (Quadrant modules snap into crisp 2x2 Bento + Hero Hub)
     # ------------------------------------------------------------------
     s18 = deck.new_slide(notes="Slide 18: Subsystems snap magnetically into a 2x2 Bento architecture overview.")
-    _pic(s18, renders["hero_three_quarter"], 0.75, 1.85, 4.4, 3.3, "!!aerocore_hero")
-    _labeled_rect(s18, "!!mod_acoustic", 5.55, 1.55, 3.35, 2.35, DARK_CARD, text="21.4 dBA\nZero-Whine Stator", font_pt=20, border_rgb=CYAN)
+    deck.glow(s18, 2.87, 4.0, 3.65, accent_hex, alpha=22, slot=1)
+    add_orbit_pose(s18, "!!orbit", 1, center=(2.87, 4.0), scale=1.19)
+    _labeled_rect(s18, "!!mod_acoustic", 5.55, 1.55, 3.35, 2.35, DARK_CARD, text="21.4 dBA\nAcoustic level", font_pt=20, border_rgb=CYAN)
     _labeled_rect(s18, "!!mod_laminar", 9.15, 1.55, 3.35, 2.35, DARK_CARD, text="48% Laminar\nStepless Control", font_pt=20, border_rgb=ACCENT)
     _labeled_rect(s18, "!!mod_thermal", 5.55, 4.15, 3.35, 2.35, DARK_CARD, text="-4.8 °C Delta\nCopper Micro-Fin", font_pt=20, border_rgb=GREEN)
     _labeled_rect(s18, "!!mod_rf", 9.15, 4.15, 3.35, 2.35, DARK_CARD, text="Thread + BLE\nWeb & Mobile Ready", font_pt=20, border_rgb=CYAN)
@@ -510,63 +479,41 @@ def build_showcase(out_dir: Path, *, use_com: bool = False, use_blender: bool = 
     # ------------------------------------------------------------------
     s19 = deck.new_slide(notes="Slide 19: AeroCore S1 returns to stage center (with live .glb 3D orbit injected in PowerPoint).")
     deck.glow(s19, 6.666, 3.8, 3.4, accent_hex, alpha=22, slot=1)
-    _pic(s19, renders["hero_three_quarter"], 0.55, 5.25, 2.0, 1.50, "!!aerocore_hero")
-    add_header(s19, "18 / UNIFIED FORM FACTOR", "128 mm machined titanium cylinder", x=0.85, y=0.45, w=11.6, size=32, align="c")
-    deck.text(s19, 1.2, 6.82, 10.9, 0.35, "Includes Blender 4.5 procedural GLB 3D model on Windows PowerPoint", size=11, color=muted_hex, align="c")
+    add_orbit_pose(s19, "!!orbit", 1, center=(6.67, 4.22), scale=1.52)
+    add_header(s19, "18 / FORM", "128 mm of machined titanium", y=.45, size=32, align="c")
     set_morph(s19, dur=1150)
 
-    # ------------------------------------------------------------------
-    # BEAT 20: Minimal Closing Statement (Hero recedes to refined emblem)
-    # ------------------------------------------------------------------
-    s20 = deck.new_slide(notes="Slide 20: Minimal closing frame — AeroCore S1 recedes above clean final mark.")
-    _pic(s20, renders["hero_three_quarter"], 5.35, 1.15, 2.6, 1.95, "!!aerocore_hero")
-    deck.text(s20, 1.5, 3.45, 10.3, 0.95, "AeroCore S1", size=56, bold=True, color=fg_hex, align="c", name="closing_title_20")
-    deck.text(s20, 1.5, 4.48, 10.3, 0.6, "Calm precision. Engineered inside.", size=22, color=cyan_hex, align="c", name="closing_sub_20")
-    set_morph(s20, dur=1050)
-    _stagger_names(s20, 20, ["closing_title_20", "closing_sub_20"], base_delay=220, stagger=140, dur=500)
+    s20 = deck.new_slide(notes="The same embedded 3D model turns to show the machined base.")
+    deck.glow(s20, 9.04, 3.82, 4.1, accent_hex, alpha=22, slot=1)
+    add_orbit_pose(s20, "!!orbit", 2, center=(9.04, 3.82), scale=1.72)
+    deck.text(s20, .85, 2.83, 5.75, 1, "AeroCore S1", size=51, bold=True, color=fg_hex, name="closing_title_20")
+    deck.text(s20, .87, 3.94, 5.8, .6, "Quiet by design.", size=24, color=cyan_hex, name="closing_sub_20")
+    set_morph(s20, dur=1750)
 
     raw_pptx = out_dir / "aerocore_s1_motion_showcase_raw.pptx"
     final_pptx = out_dir / "aerocore_s1_motion_showcase.pptx"
     deck.save(raw_pptx)
 
-    models_3d = []
-    if renders["glb"].is_file():
-        models_3d.append(
-            {
-                "slide": len(deck.prs.slides) - 1,
-                "path": str(renders["glb"]),
-                "name": "!!aerocore_3d",
-                "left_pt": 255.6,
-                "top_pt": 111.6,
-                "width_pt": 446.4,
-                "height_pt": 334.8,
-                "rx": 14.0,
-                "ry": -24.0,
-                "rz": 0.0,
-            }
-        )
-
+    final_pptx.write_bytes(raw_pptx.read_bytes())
+    save_live_copy(final_pptx, out_dir / "aerocore_s1_live.pptx")
     com_rep: dict[str, object] | None = None
     if use_com and is_powerpoint_available():
         com_rep = run_com_pipeline(
-            raw_pptx,
-            output_pptx_path=final_pptx,
+            final_pptx,
+            mp4_resolution=1080,
             export_png_dir=out_dir / "renders" / "slides_png",
             export_mp4_path=out_dir / "renders" / "aerocore_s1_motion_showcase.mp4",
             default_slide_duration=2.1,
             use_timings=True,
             verify_slideshow=True,
-            models_3d=models_3d if models_3d else None,
         )
-    else:
-        final_pptx.write_bytes(raw_pptx.read_bytes())
 
     cont = audit_continuity(final_pptx, profile="showcase", out_json=out_dir / "continuity_audit.json")
     qa = run_qa(
         final_pptx,
         out_dir=out_dir / "qa",
         png_dir=(out_dir / "renders" / "slides_png") if (out_dir / "renders" / "slides_png").is_dir() else None,
-        mp4_path=(out_dir / "renders" / "aerocore_s1_motion_showcase.mp4") if (out_dir / "renders" / "renders").is_file() else (out_dir / "renders" / "aerocore_s1_motion_showcase.mp4") if (out_dir / "renders" / "aerocore_s1_motion_showcase.mp4").is_file() else None,
+        mp4_path=(out_dir / "renders" / "aerocore_s1_motion_showcase.mp4") if (out_dir / "renders" / "aerocore_s1_motion_showcase.mp4").is_file() else None,
         export_com=False,
         export_clips=True,
         continuity_profile="showcase",

@@ -10,11 +10,11 @@ description: >-
   Do not force Apple styling onto plain corporate or standard template decks unless requested.
 license: MIT
 metadata:
-  version: "2.1.0"
+  version: "2.1.1"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote PPT (`apple-keynote-ppt` v2.1.0 — Motion Continuity)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.1.1 — Motion Continuity)
 
 Build **editable, presentation-ready `.pptx` decks** where visual subjects continuously move, split, merge, zoom, and hand off focus across scenes—backed by `ArtDirection`, 36 named spatial relay transitions, auto-advancing Bridge Slides, OOXML motion timelines, optional Blender 3D & PowerPoint COM rendering, and 3-tier automated QA.
 
@@ -28,6 +28,13 @@ Build **editable, presentation-ready `.pptx` decks** where visual subjects conti
 - **Non-Destructive Existing Decks**: Preserve the original `.pptx` file untouched by default and write upgraded output to a new path.
 
 ---
+
+## Choose the playback path
+
+- For a live talk with backtracking, set `allow_bridge_slides=False`. To make a separate live copy of an AKP showcase, call `scripts.continuity_engine.save_live_copy(source, output)`. In the recording variant, an automatic page can send Previous back to the same content.
+- For product reveals, review [the six-slide example](./examples/motion_showcase/build_relay.py). Match actual parts in a shared camera view. Keep one part in sight through the zoom. Use original user assets for client work. Bundled AeroCore parts, dashboard values and GLB are examples.
+- For an existing deck, preserve the supplied content. Bind to its shapes directly. The 36 presets generate demonstration layouts. Supply the effect on each destination scene and check actual geometry after saving.
+- Report structure, rendered frames and slideshow navigation separately. Single-edge entries and exits do not establish a visible handoff. See [release validation](./docs/validation-2.1.1.md).
 
 ## Core Motion Continuity Directives
 

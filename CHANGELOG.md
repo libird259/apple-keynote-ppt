@@ -2,6 +2,13 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [2.1.1] - 2026-12-15
+
+- Dispatch each sequence destination to the selected effect. Reindex slides and actor state after inserting a bridge. Preserve existing content during a foreground wipe.
+- Add six registered assembly parts, two native GLB poses, an editable dashboard and an architecture-to-product convergence. Include a Chinese short demo and a speaker-controlled showcase.
+- Count uninterrupted runs and logical handoffs independently. Honor requested continuity checks in QA. Split overlapping bridge review windows and distinguish dark content from sustained black frames.
+- Test actual navigation across the automatic slide. Use the live copy for backtracking. See [validation notes](./docs/validation-2.1.1.md).
+
 ## [2.1.0] - 2026-12-15 — Motion Continuity
 
 ### Added

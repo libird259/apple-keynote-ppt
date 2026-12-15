@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v2.1.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.1.1)
 
 简体中文 | [English](./README.en.md)
 
@@ -7,34 +7,26 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-30D158)](./LICENSE)
 
-一套兼容 **OpenAI Codex**、**Claude Code** 与 **Google Antigravity** 的 Agent Skill。以 **Motion Continuity Engine**、**36 种空间接力转场**、**5 阶段物理时间线**、**无感 Bridge Slide 自动过渡页**、**Blender 4.5 工作室渲染**与 **3 层动态视频验收**为核心，生成**跨页连续运动、100% 原生可编辑、经过 Microsoft PowerPoint 实渲与放映验收**的演示文稿（`.pptx`）。
+用可编辑的 PowerPoint 对象制作产品发布会、演示和答辩。可在 Codex、Claude Code 和 Antigravity 中使用。
 
----
+## 先看一段实播
 
-## 动态演示集锦（Microsoft PowerPoint 原生实渲）
+[![六层拆解、叶轮推进、回装与原生 3D 旋转](./docs/previews/relay_211.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4)
 
-> 🎬 **真实来源说明**：以下动态画面与 [Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) 中的 `motion_continuity_highlight_reel.mp4` 均直接剪辑自 **Microsoft PowerPoint Office 16 COM (`CreateVideo -UseTimings`, 720p, 30 fps)** 导出的真实幻灯片视频（含 Blender 4.5 Cycles OptiX 渲染与原生 `.glb` 3D 嵌入），**未在后期添加任何 PPT 原生工程中不存在的虚假特效**。
+[中文短片 · 1080p](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4) · [可编辑源文件](./examples/motion_showcase/aerocore_relay_zh.pptx) · [新旧版并排对比](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/before_after.mp4) · [36 组转场](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/transition_gallery_36.zip)
 
-![PowerPoint 实渲连续转场集锦](./docs/previews/v21_highlight_reel.gif)
+短片由 Windows 桌面 PowerPoint 直接导出。前四页使用六张同机位的 Blender 透明渲染图，可分别选中、替换和移动。最后两页共享一个内嵌 GLB，由 PowerPoint 在两个姿态之间旋转。其他播放器可能只显示静态预览。
 
----
+## 选哪一份
 
-## Before / After：v2.0.0 vs v2.1.0 动画连续性对比
+| 用途 | 文件 | 翻页方式 |
+|---|---|---|
+| 现场演讲、答辩 | [20 页现场版](./examples/motion_showcase/aerocore_s1_live.pptx) | 无自动过渡页，已实测 3 → 4 → 3 |
+| 连贯演示、录屏 | [21 页演示版](./examples/motion_showcase/aerocore_s1_motion_showcase.pptx) · [完整视频](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_s1_motion_showcase.mp4) | 第 3 页单击后经第 4 页自动到第 5 页。实测按一次上一页会回到第 5 页 |
 
-在 v2.0.0 独立评审中，排除页脚、页码与背景光晕后，3 套示例共 25 次转场仅 **4 次（16.0%）**存在显式主体连续匹配。v2.1.0 引入跨页 `ActorRegistry` 与 `TransitionPlanner` 后，所有官方示例的主体视觉连续性得到彻底重构：
+演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-![v2.0.0 vs v2.1.0 主体动画连续性实测对比](./docs/previews/continuity_ab_v21.png)
-
-| 演示项目 | v2.0.0 主体连续率 | v2.1.0 主体连续率 | 主体匹配数 | 最长连续链 | Bridge 自动过渡页 |
-|---|---|---|---|---|---|
-| **AeroCore S1 Showcase（新增旗舰）** | — | **100.0% (20/20)** | **43** | **8 页（`!!aerocore_hero`）** | 1（单次点击自动推进） |
-| **Demo 1：硬件发布会（AetherOne）** | 22.2% (2/9) | **100.0% (9/9)** | **19** | **7 页** | 0 |
-| **Demo 2：软件发布会（LumenFlow）** | 28.6% (2/7) | **100.0% (7/7)** | **13** | **5 页** | 0 |
-| **Demo 3：中文学术答辩（Education）** | 0.0% (0/9) | **88.9% (8/9)** | **8** | **4 页（克制学术节奏）** | 0 |
-
----
-
-## v2.1.0 核心能力
+## v2.1.1 核心能力
 
 - **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
 - **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
@@ -54,9 +46,9 @@
 | 旗舰 Demo：AeroCore S1（20 节拍 · Blender Cycles OptiX） | Demo 1：智能硬件发布会（`pro_titanium`） | Demo 2：现代软件发布会（`liquid_glass`） | Demo 3：中文学术与工程答辩（`education`） |
 |---|---|---|---|
 | [![AeroCore Showcase](./docs/previews/showcase_preview.png)](./examples/motion_showcase/build_motion_showcase.py) | [![Demo 1](./docs/previews/demo1_preview.png)](./examples/demo1_hardware_launch/README.md) | [![Demo 2](./docs/previews/demo2_preview.png)](./examples/demo2_software_launch/README.md) | [![Demo 3](./docs/previews/demo3_preview.png)](./examples/demo3_academic_defense/README.md) |
-| Blender 4.5 倒角金属机身 + OLED/M1 芯片特写 + 原生 `.glb` + Bridge 页 + 100% 连续链路 | 9/9 主体连续接力 + 原生 `.glb` 3D 旋转 + 遮挡炸开 + Bento | 7/7 主体连续接力 + 多层光学 Liquid Glass + 桌面/手机接力 | 8/9 克制连续过渡 + 细线技术参数表 + 实验柱状图与消融对照 |
+| Blender 4.5 倒角金属机身 + OLED/M1 芯片特写 + 原生 `.glb` + Bridge 页 + 19 次内容页接力 | 9/9 主体连续接力 + 原生 `.glb` 3D 旋转 + 遮挡炸开 + Bento | 7/7 主体连续接力 + 多层光学 Liquid Glass + 桌面/手机接力 | 8/9 克制连续过渡 + 细线技术参数表 + 实验柱状图与消融对照 |
 
-完整演示 `.pptx` 与 30fps MP4 视频请前往 [GitHub Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) 下载。
+完整演示 `.pptx` 与 30fps MP4 视频请前往 [GitHub Release v2.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.1) 下载。
 
 ---
 
@@ -85,11 +77,11 @@
 
 | 动画类别 | 实现机制 | 原生可编辑 | 说明与诚实限制 |
 |---|---|---|---|
-| **1 对 1 移动/缩放/裁剪/视角切换** | PowerPoint 原生 `<p159:morph>` | ✅ 100% | 单页直接支持位移、尺度与裁剪位置连续插值 |
-| **1 对 N 炸开 / N 对 1 聚合** | 原生 Morph + 遮挡预置（`z_seed < z_core`） | ✅ 100% | PowerPoint 原生不支持单 ID 裂变，需通过同层序预置与非交叉轨线完成 |
-| **多阶段连续擦除与运镜** | Bridge Slide（`advClick="0" advTm="50"`） | ✅ 100% | 单次翻页自动跨状态页播放；严格锁定物理页数时自动退化为单页实现 |
-| **真 3D 环绕旋转 / 门户透视** | Windows COM `.glb` 3D 模型 / Blender 多角度渲染 / 镂空 PNG | ⚠️ 需 3D 模型或 PNG | 原生 `.glb` 仅在 Windows PowerPoint 可见立体旋转；通用模式以高精度 Blender PNG 序列替代 |
-| **时间线延迟、错落与微过冲** | 原生 OOXML `<p:timing>` (`accel`/`decel` 与 `<p:tavLst>`) | ✅ 100% | PowerPoint 原生 Morph 本身不支持每对象独立延时或自定义三次贝塞尔曲线，精细时序通过页内时间线或 Bridge 页实现 |
+| **1 对 1 移动/缩放/裁剪/视角切换** | PowerPoint 原生 `<p159:morph>` | 可编辑 | 单页直接支持位移、尺度与裁剪位置连续插值 |
+| **1 对 N 炸开 / N 对 1 聚合** | 原生 Morph + 遮挡预置（`z_seed < z_core`） | 可编辑 | PowerPoint 原生不支持单 ID 裂变，需通过同层序预置与非交叉轨线完成 |
+| **多阶段连续擦除与运镜** | Bridge Slide（`advClick="0" advTm="50"`） | 可编辑 | 单次翻页自动跨状态页播放；严格锁定物理页数时自动退化为单页实现 |
+| **真 3D 环绕旋转 / 门户透视** | Windows COM `.glb` 3D 模型 / Blender 多角度渲染 / 镂空 PNG | ⚠️ 需 3D 模型或 PNG | Windows PowerPoint 已实测，其他播放器可能仅显示静态 PNG |
+| **时间线延迟、错落与微过冲** | 原生 OOXML `<p:timing>` (`accel`/`decel` 与 `<p:tavLst>`) | 可编辑 | PowerPoint 原生 Morph 本身不支持每对象独立延时或自定义三次贝塞尔曲线，精细时序通过页内时间线或 Bridge 页实现 |
 
 ---
 
@@ -156,7 +148,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) 下载 `apple-keynote-ppt-v2.1.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v2.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.1) 下载 `apple-keynote-ppt-v2.1.1.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 
@@ -174,7 +166,7 @@ apple-keynote-ppt/
 ├── references/                       # 12 份按需加载设计/技术参考文档
 ├── scripts/                          # 连续性/编舞/时间线/材质/Blender/COM 与 3 层 QA 引擎
 ├── examples/                         # AeroCore 旗舰展示、36 转场库、链式 API、3 套官方 Demo
-├── tests/                            # 75 项单元、负向、36 转场、COM/Blender 与回归测试
+├── tests/                            # 86 项单元、负向、36 转场、COM/Blender 与回归测试
 └── docs/                             # 架构说明与 PowerPoint 实渲视觉预览
 ```
 

@@ -16,6 +16,7 @@ tmp_*/
 *.mkv
 *.mov
 .cache/
+.akp_cache/
 **/qa/
 **/renders/
 **/slides_png/

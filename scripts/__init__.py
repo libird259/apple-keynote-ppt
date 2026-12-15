@@ -1,7 +1,7 @@
-"""apple-keynote-ppt v2.1.0 core toolkit package."""
+"""apple-keynote-ppt v2.1.1 core toolkit package."""
 from __future__ import annotations
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 
 from .actor_registry import ActorRecord, ActorRegistry, ActorRelation, ContinuityChain, HandoffLink, SceneNode
 from .animation_engine import AnimationSequence, AnimationSpec, MotionDirector, MotionLevel

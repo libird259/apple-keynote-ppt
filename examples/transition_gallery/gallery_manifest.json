@@ -2,8 +2,10 @@
   "total_transitions": 36,
   "master_pptx": "examples/transition_gallery/transition_gallery_36.pptx",
   "master_continuity": {
-    "1_subject_continuity_rate": 0.486,
-    "2_meaningful_handoff_ratio": 0.493,
+    "1_subject_continuity_rate": 0.472,
+    "2_meaningful_handoff_ratio": 0.479,
+    "logical_handoffs": 34,
+    "logical_transitions": 71,
     "3_max_continuity_chain_length": 2,
     "3b_longest_chain_actor": "!!m01",
     "4_repeated_animation_ratio": 0.486,
@@ -11,15 +13,16 @@
       "morph": 37,
       "hard_cut": 35
     },
-    "6_morph_subject_matches": 104,
+    "6_morph_subject_matches": 180,
+    "visible_subject_matches": 161,
     "7_total_animation_duration_ms": 38870,
     "8_static_reading_time_sec": 119.53,
     "9_bridge_slide_count": 1,
-    "10_total_subject_travel_in": 326.2,
+    "10_total_subject_travel_in": 323.02,
     "11_unexpected_hard_cut_count": 35,
-    "12_trajectory_collision_count": 5,
-    "13_meaningless_bg_match_count": 73,
-    "distinct_choreography_variants": 12,
+    "12_trajectory_collision_count": 1,
+    "13_meaningless_bg_match_count": 66,
+    "distinct_choreography_variants": 9,
     "physical_slides": 73,
     "content_slides": 72
   },
@@ -244,9 +247,9 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "Compact vertical or horizontal stack of concentric layers.",
-      "end_state": "Layers fan cleanly into separated parallel depth planes with labels.",
-      "naming_strategy": "!!{actor}_layer_1..N",
+      "start_state": "Six registered Blender parts share a common camera.",
+      "end_state": "Six editable pictures separate along a diagonal.",
+      "naming_strategy": "!!{actor}::foot, board, copper, rotor, grille, dial",
       "z_order_rule": "Strict front-to-back Z-order preserved.",
       "use_cases": [
         "Thermal stack",
@@ -256,7 +259,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/09_layer_separation.pptx",
       "tier1_passed": true,
-      "continuity_matches": 4,
+      "continuity_matches": 6,
       "master_slides": [
         17,
         18
@@ -500,13 +503,13 @@
       "duration_ms": 1150,
       "start_state": "Product 3D `.glb` (or hero angle A) on right.",
       "end_state": "Product rotates via native `Model3D.RotationX/Y/Z` (or matched Blender angle B) on left.",
-      "naming_strategy": "!!model_3d (or !!{actor}_angle)",
-      "z_order_rule": "Requires `.glb` via PowerPoint COM or Blender multi-angle renders.",
+      "naming_strategy": "!!{actor}_orbit",
+      "z_order_rule": "Two native poses share one embedded GLB with fallback pictures.",
       "use_cases": [
         "360° industrial design showcase"
       ],
       "fallback": "Cross-fade between multi-angle Blender PNG renders.",
-      "media_note": "True 3D rotation uses native `.glb` via PowerPoint COM or pre-rendered Blender renders.",
+      "media_note": "Paired native PowerPoint 3D transforms. Other viewers may display static images.",
       "pptx": "examples/transition_gallery/standalone/19_orbit_camera.pptx",
       "tier1_passed": true,
       "continuity_matches": 1,
@@ -560,7 +563,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/21_device_to_fullscreen.pptx",
       "tier1_passed": true,
-      "continuity_matches": 2,
+      "continuity_matches": 35,
       "master_slides": [
         41,
         42
@@ -585,7 +588,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/22_fullscreen_to_device.pptx",
       "tier1_passed": true,
-      "continuity_matches": 1,
+      "continuity_matches": 35,
       "master_slides": [
         43,
         44
@@ -824,9 +827,9 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "Architecture blocks arranged around canvas.",
+      "start_state": "Four architecture blocks next to the product.",
       "end_state": "Blocks converge inward behind the emerging physical product hero.",
-      "naming_strategy": "!!{actor}_mod_1..4, !!{actor}_product",
+      "naming_strategy": "!!{actor}_mod_1..4, !!{actor}::part",
       "z_order_rule": "Modules sit behind emerging product on Slide B.",
       "use_cases": [
         "System theory -> physical product realization"
@@ -835,7 +838,7 @@
       "media_note": "100% native PowerPoint OOXML shapes & Morph",
       "pptx": "examples/transition_gallery/standalone/32_architecture_to_product.pptx",
       "tier1_passed": true,
-      "continuity_matches": 5,
+      "continuity_matches": 10,
       "master_slides": [
         63,
         64
@@ -860,7 +863,7 @@
       "media_note": "Uses auto-advance Bridge Slide (`advTm=50`) so wiper sweeps completely across screen in one click.",
       "pptx": "examples/transition_gallery/standalone/33_foreground_wipe.pptx",
       "tier1_passed": true,
-      "continuity_matches": 0,
+      "continuity_matches": 2,
       "master_slides": [
         65,
         67

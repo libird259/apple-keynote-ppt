@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -185,6 +186,33 @@ def _estimate_slide_durations_sec(prs: Presentation, total_sec: float, default_d
     return [d * scale for d in raw]
 
 
+def _sustained_frames(mask, minimum):
+    """Keep only contiguous runs. Isolated dark frames do not add up to an outage."""
+    edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
+    spans = [np.arange(lo, hi) for lo, hi in zip(edges[::2], edges[1::2]) if hi-lo >= minimum]
+    return np.concatenate(spans) if spans else np.array([], dtype=int)
+
+
+def _split_bridge_windows(windows, bridge_flags, tr_infos, fps, mads):
+    """Separate adjacent Morph passes at a motion minimum near the bridge hold."""
+    for k in range(len(windows) - 1):
+        start, end = windows[k]
+        following, finish = windows[k + 1]
+        if not bridge_flags[k + 1] or following >= end:
+            continue
+        duration = (tr_infos[k + 1].duration_ms or 380) / 1000
+        expected = start + round(duration * fps)
+        radius = max(2, round(duration * fps * .3))
+        lo = max(following, start + 2, expected - radius)
+        hi = min(end, finish - 2, expected + radius)
+        if hi < lo:
+            continue
+        cut = min(range(lo, hi+1), key=lambda i: (mads[i], abs(i-expected)))
+        windows[k] = (start, cut)
+        windows[k+1] = (cut+1, finish)
+    return windows
+
+
 def audit_motion(
     pptx_path: str | Path,
     mp4_path: str | Path | None = None,
@@ -302,10 +330,20 @@ def audit_motion(
                 t_end = min(n_frames - 1, approx_center + half_def)
             boundary_windows.append((t_start, t_end))
 
+    _split_bridge_windows(boundary_windows, bridge_flags, tr_infos, fps, mads)
+
     # Global unexpected black-frame & blank-frame check
-    allows_black = any(tr.kind == "fade" for tr in tr_infos)
-    black_runs = np.where(lumas < 8.0)[0]
-    if black_runs.size >= max(2, int(fps * 0.15)) and not allows_black:
+    # A normal crossfade does not authorize black frames elsewhere in a video.
+    # Exempt only the local through-black window. The temporal window is estimated.
+    check = np.ones(n_frames, dtype=bool)
+    for slide, (start, end) in zip(list(prs.slides)[1:], boundary_windows):
+        fade = slide._element.find(".//{*}transition/{*}fade")
+        if fade is not None and fade.get("thruBlk") in ("1", "true"):
+            check[start:end+1] = False
+    # Preserve bright text or small products on black. Contrast is measured
+    # within each frame so a dark theme alone cannot hide a real dropout.
+    black_runs = _sustained_frames(check & (lumas < 8.0) & (stds < 8.0), max(2, math.ceil(fps * .15)))
+    if black_runs.size:
         findings.append(
             AuditFinding(
                 3,
@@ -313,13 +351,13 @@ def audit_motion(
                 "warning",
                 "deterministic",
                 None,
-                f"Detected {int(black_runs.size)} near-black frames (luma < 8.0) without declared fade_black transition.",
+                f"Detected {int(black_runs.size)} sustained low-contrast black frames outside a through-black fade.",
                 details={"first_frame": int(black_runs[0]), "count": int(black_runs.size)},
             )
         )
 
-    flat_frames = np.where(stds < 1.5)[0]
-    if flat_frames.size >= max(3, int(fps * 0.2)) and not allows_black:
+    flat_frames = _sustained_frames(check & (stds < 1.5), max(3, math.ceil(fps * .2)))
+    if flat_frames.size:
         # Exempt decks whose slides are intentionally blank
         non_empty_slides = sum(1 for fs in slide_shapes if len(fs) > 0)
         if non_empty_slides == n_slides:
@@ -351,6 +389,8 @@ def audit_motion(
         span = max(1, t1 - t0)
         kf_pairs: list[tuple[str, int]] = [(lbl, t0 + int(round(p * span))) for lbl, p in pct_points]
         t_text = min(n_frames - 1, t1 + max(2, int(round(fps * 0.6))))
+        if bridge_flags[k+1]:
+            t_text = t1  # No reading dwell on an auto-advanced intermediate pose.
         kf_pairs.append(("t_text", t_text))
         t25 = kf_pairs[2][1]
         t50 = kf_pairs[4][1]

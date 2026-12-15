@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v2.1.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.1.1)
 
 [简体中文](./README.md) | English
 
@@ -7,34 +7,24 @@
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-30D158)](./LICENSE)
 
-An AI agent skill for **OpenAI Codex**, **Claude Code**, and **Google Antigravity** focused on **Motion Continuity**—building **editable `.pptx` presentations** where visual subjects continuously move, split, assemble, zoom, and hand off focus across slides, verified by Blender 4.5 studio renders, Microsoft PowerPoint COM playback/video export, and 3-tier automated QA.
+Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
 
----
+## Watch the actual PowerPoint export
 
-## Motion Continuity Highlight Reel (PowerPoint Rendered)
+[![Assembly, impeller push-in, reassembly and native 3D rotation](./docs/previews/relay_211.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4)
 
-> 🎬 **Authentic Output Notice**: Both the preview below and `motion_continuity_highlight_reel.mp4` in [Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0) are edited strictly from **Microsoft PowerPoint Office 16 COM (`CreateVideo -UseTimings`, 720p, 30 fps)** exports (combining Blender 4.5 Cycles OptiX renders and native `.glb` 3D embeds) with **zero fabricated post-production effects**.
+[Chinese demo · 1080p](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4) · [Editable source](./examples/motion_showcase/aerocore_relay_zh.pptx) · [Side-by-side comparison](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/before_after.mp4) · [36 examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/transition_gallery_36.zip)
 
-![PowerPoint Rendered Motion Continuity Reel](./docs/previews/v21_highlight_reel.gif)
+The first four slides use six individually replaceable Blender renders from one camera. The final pair rotates a shared embedded GLB between native PowerPoint poses. Other viewers may display stills.
 
----
+| Use | Files | Playback |
+|---|---|---|
+| Presenting live | [20 slides](./examples/motion_showcase/aerocore_s1_live.pptx) | No automatic bridge. Tested forward and back, 3 → 4 → 3 |
+| Recording | [21 slides](./examples/motion_showcase/aerocore_s1_motion_showcase.pptx) · [Full video](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_s1_motion_showcase.mp4) | One click advances 3 → 4 → 5. A single Previous returned to slide 5 in our test |
 
-## Before / After: v2.0.0 vs v2.1.0 Subject Continuity
+The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-Independent XML auditing of v2.0.0 found only **4 of 25 transitions (16.0%)** paired non-decorative visual subjects across adjacent slides. v2.1.0 introduces cross-slide `ActorRegistry`, `ContinuityEngine`, `ChoreographyEngine`, and `TransitionPlanner`:
-
-![v2.0.0 vs v2.1.0 Subject Motion Continuity Comparison](./docs/previews/continuity_ab_v21.png)
-
-| Deck | v2.0.0 Continuity | v2.1.0 Continuity | Subject Matches | Longest Chain | Bridge Slides |
-|---|---|---|---|---|---|
-| **AeroCore S1 Showcase (New Flagship)** | — | **100.0% (20/20)** | **43** | **8 slides (`!!aerocore_hero`)** | 1 (auto-advance) |
-| **Demo 1: Hardware Launch (AetherOne)** | 22.2% (2/9) | **100.0% (9/9)** | **19** | **7 slides** | 0 |
-| **Demo 2: Software Launch (LumenFlow)** | 28.6% (2/7) | **100.0% (7/7)** | **13** | **5 slides** | 0 |
-| **Demo 3: Academic Defense (Education)** | 0.0% (0/9) | **88.9% (8/9)** | **8** | **4 slides (balanced pace)** | 0 |
-
----
-
-## Key Capabilities in v2.1.0
+## Key Capabilities in v2.1.1
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -52,9 +42,9 @@ Independent XML auditing of v2.0.0 found only **4 of 25 transitions (16.0%)** pa
 | Flagship: AeroCore S1 (Blender Cycles OptiX) | Demo 1: Hardware Launch (`pro_titanium`) | Demo 2: Software Launch (`liquid_glass`) | Demo 3: Academic Defense (`education`) |
 |---|---|---|---|
 | [![AeroCore Showcase](./docs/previews/showcase_preview.png)](./examples/motion_showcase/build_motion_showcase.py) | [![Demo 1](./docs/previews/demo1_preview.png)](./examples/demo1_hardware_launch/README.md) | [![Demo 2](./docs/previews/demo2_preview.png)](./examples/demo2_software_launch/README.md) | [![Demo 3](./docs/previews/demo3_preview.png)](./examples/demo3_academic_defense/README.md) |
-| 20 beats · 8-slide hero chain · M1 PCB & OLED macros · native `.glb` · Bridge auto-advance | 9/9 continuous pairs · native `.glb` 3D orbit · occluded explode · Bento | 7/7 continuous pairs · multi-layer optical Liquid Glass · desktop/phone handoff | 8/9 restrained pairs · hairline spec table · charts & ablation comparison |
+| 20 beats · 5-slide longest run · M1 PCB & OLED macros · native `.glb` · Bridge auto-advance | 9/9 continuous pairs · native `.glb` 3D orbit · occluded explode · Bento | 7/7 continuous pairs · multi-layer optical Liquid Glass · desktop/phone handoff | 8/9 restrained pairs · hairline spec table · charts & ablation comparison |
 
-Download full `.pptx` deliverables and rendered `.mp4` previews from [GitHub Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0).
+Download full `.pptx` deliverables and rendered `.mp4` previews from [GitHub Release v2.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.1).
 
 ---
 
@@ -83,11 +73,11 @@ Explore all 36 standalone `.pptx` files under [`examples/transition_gallery/`](.
 
 | Effect Class | Mechanism | Editable | Honest Limitation / Fallback |
 |---|---|---|---|
-| **1-to-1 Move / Scale / Crop** | Native `<p159:morph>` | ✅ 100% | Native support for translation, resize, and image crop interpolation |
-| **1-to-N Explode / N-to-1 Converge** | Native Morph + Occluded Seeds (`z_seed < z_core`) | ✅ 100% | PowerPoint Morph matches 1-to-1 IDs only; implemented cleanly via stacked occluded seeds & non-crossing vectors |
-| **Multi-Stage Wipes / Sequences** | Bridge Slides (`advClick="0" advTm="50"`) | ✅ 100% | Auto-plays on single presenter click; falls back cleanly to 1-step when `strict_slide_count=True` |
-| **3D Orbit / Portal Mask** | Windows COM `.glb` 3D / Blender PNG / Alpha Aperture PNG | ⚠️ 3D or PNG | Native `.glb` 3D rotation requires Windows PowerPoint; headless fallback uses Blender studio PNGs |
-| **Staggers & Subtle Overshoot** | OOXML `<p:timing>` (`accel`/`decel`, `<p:tavLst>`) | ✅ 100% | PowerPoint Morph has no per-object delay or cubic-Bezier handles; staggers compile into `<p:timing>` or Bridge Slides |
+| **1-to-1 Move / Scale / Crop** | Native `<p159:morph>` | Editable | Native support for translation, resize, and image crop interpolation |
+| **1-to-N Explode / N-to-1 Converge** | Native Morph + Occluded Seeds (`z_seed < z_core`) | Editable | PowerPoint Morph matches 1-to-1 IDs only; implemented cleanly via stacked occluded seeds & non-crossing vectors |
+| **Multi-Stage Wipes / Sequences** | Bridge Slides (`advClick="0" advTm="50"`) | Editable | Auto-plays on single presenter click; falls back cleanly to 1-step when `strict_slide_count=True` |
+| **3D Orbit / Portal Mask** | Windows COM `.glb` 3D / Blender PNG / Alpha Aperture PNG | ⚠️ 3D or PNG | Tested on Windows PowerPoint. Other viewers may show the embedded fallback pictures |
+| **Staggers & Subtle Overshoot** | OOXML `<p:timing>` (`accel`/`decel`, `<p:tavLst>`) | Editable | PowerPoint Morph has no per-object delay or cubic-Bezier handles; staggers compile into `<p:timing>` or Bridge Slides |
 
 ---
 
@@ -151,7 +141,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v2.1.0.zip` from [Release v2.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v2.1.1.zip` from [Release v2.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

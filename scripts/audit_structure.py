@@ -170,6 +170,13 @@ def flatten_slide_shapes(slide) -> list[FlattenedShape]:
             z_counter += 1
 
     walk(slide.shapes, 0.0, 0.0, 1.0, 1.0, 0.0)
+    # python-pptx skips AlternateContent. A native model has one raster
+    # fallback with the same shape id, name and transformed viewport.
+    from pptx.shapes.picture import Picture
+    for ac in slide.shapes._spTree.findall("{*}AlternateContent"):
+        fallback = ac.find("{*}Fallback/{*}pic")
+        if fallback is not None and ac.find(".//{*}model3d") is not None:
+            walk([Picture(fallback, slide.shapes)], 0.0, 0.0, 1.0, 1.0, 0.0)
     return result
 
 

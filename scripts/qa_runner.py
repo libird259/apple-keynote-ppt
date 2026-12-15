@@ -236,6 +236,12 @@ def run_qa(
         for f in tier.get("findings", [])
     )
 
+    continuity = None
+    if continuity_profile is not None:
+        from .transition_audit import audit_continuity
+
+        continuity = audit_continuity(current_pptx, profile=continuity_profile, out_json=odir / "continuity_audit.json")
+        has_error |= not continuity["passed"]
     if has_error:
         status = "FAIL"
     elif t2_skip or t3_skip:
@@ -264,10 +270,8 @@ def run_qa(
     }
     if com_report is not None:
         report["com_report"] = com_report
-    if continuity_profile is not None:
-        from .transition_audit import audit_continuity
-
-        report["continuity"] = audit_continuity(current_pptx, profile=continuity_profile, out_json=odir / "continuity_audit.json")
+    if continuity is not None:
+        report["continuity"] = continuity
 
     (odir / "qa_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     (odir / "qa_report.md").write_text(_format_markdown_report(report), encoding="utf-8")

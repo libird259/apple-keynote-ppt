@@ -155,7 +155,8 @@ class DeckBuilder:
                 else MotionIntensity(str(motion_intensity).lower())
             )
         )
-        self.allow_bridge_slides = bool(allow_bridge_slides)
+        self.reduced_motion = self.motion_intensity == MotionIntensity.MINIMAL
+        self.allow_bridge_slides = bool(allow_bridge_slides) and not self.reduced_motion
         self.strict_slide_count = bool(strict_slide_count)
         write_deck_meta(
             self.prs,
@@ -180,7 +181,7 @@ class DeckBuilder:
         self.scene = SceneGraph(slide_width=self.sw, slide_height=self.sh)
         self.actors = ActorRegistry(slide_width=self.sw, slide_height=self.sh)
         self.bridge_manager = BridgeSlideManager(
-            allow_bridge_slides=self.allow_bridge_slides,
+            allow_bridge_slides=self.allow_bridge_slides and not self.reduced_motion,
             strict_slide_count=self.strict_slide_count,
         )
         self.continuity = ContinuityEngine(self)
@@ -189,8 +190,7 @@ class DeckBuilder:
         self._slide_index_map: dict[int, int] = {
             sl.slide_id: idx + 1 for idx, sl in enumerate(self.prs.slides)
         }
-        for idx, _ in enumerate(self.prs.slides):
-            self.bridge_manager.page_map.register_content(idx + 1)
+        self.bridge_manager.rebuild(self)
 
     @classmethod
     def from_existing(

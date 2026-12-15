@@ -1,4 +1,4 @@
-"""Continuity Engine, Bridge Slide Manager & Logical Page Map for apple-keynote-ppt v2.1.0."""
+"""Continuity Engine, Bridge Slide Manager & Logical Page Map for apple-keynote-ppt v2.1.1."""
 from __future__ import annotations
 
 import json
@@ -9,10 +9,9 @@ from typing import Any
 from lxml import etree
 from pptx.oxml.ns import qn
 
-from .actor_registry import ActorRecord, ActorRelation, HandoffLink
 from .choreography_engine import ChoreographyEngine, get_transition_spec
 from .exceptions import InvalidParameterError
-from .morph_engine import set_morph
+from .morph_engine import inspect_transition, set_morph
 
 AKP_BRIDGE_EXT_URI = "{C2D7E8A1-3F54-4B90-9A12-8D4E5F6A7B01}"
 AKP_BRIDGE_NS = "https://github.com/libird259/apple-keynote-ppt/ns/bridge"
@@ -106,6 +105,22 @@ class LogicalPageMap:
         }
 
 
+def save_live_copy(source: Path, output: Path) -> Path:
+    """Save a separate speaker-controlled copy without AKP bridge slides."""
+    from pptx import Presentation
+
+    if Path(source).resolve() == Path(output).resolve():
+        raise InvalidParameterError("Choose a different file for the live copy")
+    prs = Presentation(str(source))
+    order = prs.slides._sldIdLst
+    for slide, item in zip(list(prs.slides), list(order)):
+        if is_bridge_slide(slide) is not None:
+            prs.part.drop_rel(item.rId)
+            order.remove(item)
+    prs.save(str(output))
+    return output
+
+
 class BridgeSlideManager:
     """Creates invisible auto-advancing intermediate state slides without extra presenter clicks."""
 
@@ -117,6 +132,37 @@ class BridgeSlideManager:
     def can_insert(self) -> bool:
         """Strictly refuse extra physical slides when disabled or strict_slide_count is enabled."""
         return self.allow_bridge_slides and not self.strict_slide_count
+
+    def rebuild(self, deck) -> None:
+        """Use the presentation order, including existing bridge markers after reload."""
+        self.page_map = LogicalPageMap()
+        old = deck._slide_index_map
+        deck._slide_index_map = {s.slide_id: i for i, s in enumerate(deck.prs.slides, 1)}
+        new = {i: deck._slide_index_map[key] for key, i in old.items()}
+        for i, slide in enumerate(deck.prs.slides, 1):
+            meta = is_bridge_slide(slide)
+            if meta is None:
+                self.page_map.register_content(i)
+            else:
+                logical = len(self.page_map.logical_to_physical)
+                self.page_map.register_bridge(i, logical, meta["transition_id"], meta["adv_tm_ms"],
+                                              inspect_transition(slide).duration_ms or 0)
+        if all(i == j for i, j in new.items()):
+            return
+        scenes = {}
+        for i, scene in deck.actors.scenes.items():
+            scene.slide_index = new[i]
+            scene.logical_index = self.page_map.physical_to_logical[new[i]]
+            for rec in scene.actors.values():
+                rec.source_slide = new[rec.source_slide]
+                if rec.target_slide in new:
+                    rec.target_slide = new[rec.target_slide]
+            scenes[new[i]] = scene
+        deck.actors.scenes = scenes
+        for link in deck.actors.handoffs:
+            link.source_slide, link.target_slide = new[link.source_slide], new[link.target_slide]
+        for obj in deck.scene.objects.values():
+            obj.states = {new.get(i, i): state for i, state in obj.states.items()}
 
     def create_bridge_slide(
         self,
@@ -133,9 +179,13 @@ class BridgeSlideManager:
             raise InvalidParameterError(
                 "Bridge slides are disabled (allow_bridge_slides=False or strict_slide_count=True)."
             )
+        if after_logical_slide not in self.page_map.logical_to_physical:
+            raise InvalidParameterError("Bridge needs an existing logical source slide")
+        position = self.page_map.logical_to_physical[after_logical_slide][-1]
         s = deck.prs.slides.add_slide(deck.blank)
-        phys_idx = len(deck.prs.slides)
-        deck._slide_index_map[s.slide_id] = phys_idx
+        order = deck.prs.slides._sldIdLst
+        if position < len(order) - 1:
+            order.insert(position, order[-1])
         s.background.fill.solid()
         s.background.fill.fore_color.rgb = deck.rgb(bg or deck.default_bg)
 
@@ -150,7 +200,7 @@ class BridgeSlideManager:
             set_morph(s, dur=morph_dur_ms, option="byObject", adv_click=False, adv_tm_ms=adv_tm_ms, mode="replace")
 
         mark_slide_as_bridge(s, after_logical=after_logical_slide, transition_id=transition_id, adv_tm_ms=adv_tm_ms)
-        self.page_map.register_bridge(phys_idx, after_logical_slide, transition_id, adv_tm_ms, morph_dur_ms)
+        self.rebuild(deck)
         return s
 
     def write_manifest(self, out_path: str | Path) -> Path:
@@ -238,57 +288,44 @@ class ContinuityEngine:
         if len(scenes) < 2:
             raise InvalidParameterError("sequence() requires at least 2 scenes")
 
-        created_slides: list[Any] = []
-        for idx, cfg in enumerate(scenes):
-            sl = cfg.get("slide")
-            if sl is None:
-                if idx > 0 and cfg.get("is_bridge") and advance == "single_click" and self.deck.bridge_manager.can_insert():
-                    prev_logical = self.deck.bridge_manager.page_map.physical_to_logical.get(
-                        self.deck._slide_num(created_slides[-1]), idx
-                    )
-                    sl = self.deck.bridge_manager.create_bridge_slide(
-                        self.deck,
-                        after_logical_slide=prev_logical,
-                        transition_id=cfg.get("effect", "sequence_bridge"),
-                        morph_dur_ms=int(cfg.get("duration_ms", 420)),
-                    )
-                else:
-                    sl = self.deck.new_slide(notes=cfg.get("notes", ""))
-            created_slides.append(sl)
-
-        for idx in range(len(scenes) - 1):
-            a_cfg, b_cfg = scenes[idx], scenes[idx + 1]
-            sa, sb = created_slides[idx], created_slides[idx + 1]
-            eff = b_cfg.get("effect") or ("hero_to_feature" if idx == 0 else "object_to_object")
-            spec = get_transition_spec(eff)
-            dur = int(b_cfg.get("duration_ms", spec.duration_ms))
-            act = b_cfg.get("actor") or a_cfg.get("actor") or "seq_actor"
-
-            # Ensure at least the shared hero carrier exists across sa -> sb when slides don't already define !!actors
-            if not any(sh.name.startswith("!!") and not sh.name.startswith(("!!glow", "!!foot")) for sh in sa.shapes):
-                self.deck.rect(sa, 1.2 + idx * 1.4, 2.4, 3.8, 2.8, fill=self.deck.theme.gradient("card_hi_grad"), line=self.deck.theme.color("border_highlight"), name=f"!!{act.lstrip('!')}")
-            if not any(sh.name.startswith("!!") and not sh.name.startswith(("!!glow", "!!foot")) for sh in sb.shapes):
-                self.deck.rect(sb, 1.2 + (idx + 1) * 1.8, 2.2, 4.2, 3.0, fill=self.deck.theme.gradient("card_hi_grad"), line=self.deck.theme.color("border_highlight"), name=f"!!{act.lstrip('!')}")
-            if b_cfg.get("title") and not any(sh.name.startswith(("title", "!!title")) for sh in sb.shapes):
-                self.deck.title(sb, b_cfg["title"], y=0.96, size=36, h=0.72)
-
-            if self.deck.reduced_motion:
-                self.deck.add_fade_black(sb, dur=min(700, dur))
-            elif not b_cfg.get("is_bridge"):
-                set_morph(sb, dur=dur, option="byObject", mode="replace")
-
-            ia, ib = self.deck._slide_num(sa), self.deck._slide_num(sb)
-            self.deck.actors.register_actor(ActorRecord(actor_id=act, source_slide=ia, position=(1.2 + idx * 1.4, 2.4), size=(3.8, 2.8), transition_role="handoff"))
-            self.deck.actors.register_actor(ActorRecord(actor_id=act, source_slide=ib, position=(1.2 + (idx + 1) * 1.8, 2.2), size=(4.2, 3.0), transition_role="persist"))
-            self.deck.actors.register_handoff(
-                HandoffLink(
-                    source_slide=ia,
-                    target_slide=ib,
-                    source_actors=[act],
-                    target_actors=[act],
-                    relation=ActorRelation.MULTI_SLIDE_CHAIN,
-                    technique=eff,
-                    narrative_meaning=f"Sequence step {idx + 1} ({mode})",
+        if mode not in {"continuous", "editorial"} or advance not in {"single_click", "per_slide"}:
+            raise InvalidParameterError("Unsupported sequence mode or advance setting")
+        manager = self.deck.bridge_manager
+        automatic = manager.can_insert() and advance == "single_click" and mode == "continuous"
+        # An explicit intermediate beat is optional, never an extra manual click
+        # when the user has locked the number of content slides.
+        if scenes[0].get("is_bridge") or scenes[-1].get("is_bridge"):
+            raise InvalidParameterError("A bridge must be between two content slides")
+        for cfg in scenes[1:]:
+            if cfg.get("effect"):
+                get_transition_spec(cfg["effect"])
+        if not automatic:
+            scenes = [s for s in scenes if not s.get("is_bridge")]
+        first = scenes[0]
+        current = first.get("slide") or self.deck.new_slide(notes=first.get("notes", ""))
+        result = [current]
+        for idx, nxt in enumerate(scenes[1:]):
+            prev = scenes[idx]
+            effect = nxt.get("effect") or ("hero_to_feature" if idx == 0 else "object_to_object")
+            duration = int(nxt.get("duration_ms", get_transition_spec(effect).duration_ms))
+            target = nxt.get("slide")
+            if nxt.get("is_bridge") and target is None:
+                target = manager.create_bridge_slide(
+                    self.deck, after_logical_slide=manager.page_map.physical_to_logical[self.deck._slide_num(current)],
+                    transition_id=effect, morph_dur_ms=duration, adv_tm_ms=int(nxt.get("adv_tm_ms", 50)),
                 )
+            _, dest, _ = self.choreography.apply(
+                effect, source_slide=current, target_slide=target,
+                actor=nxt.get("actor") or prev.get("actor") or "seq_actor",
+                target_actors=nxt.get("target_actors"), duration_ms=duration,
+                stagger_ms=int(nxt.get("stagger_ms", 75)),
+                title_a=prev.get("title"), title_b=nxt.get("title"),
+                bridge_manager=manager if automatic and not (prev.get("is_bridge") or nxt.get("is_bridge")) else None,
             )
-        return created_slides
+            if nxt.get("notes"):
+                dest.notes_slide.notes_text_frame.text = nxt["notes"]
+            if mode == "editorial" and not self.deck.reduced_motion:
+                self.deck.set_transition(dest, kind="fade", dur=min(duration, 500))
+            result.append(dest)
+            current = dest
+        return result

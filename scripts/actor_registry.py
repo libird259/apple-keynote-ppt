@@ -1,4 +1,4 @@
-"""Cross-slide Actor, Scene, ContinuityChain, and Handoff registry for apple-keynote-ppt v2.1.0."""
+"""Cross-slide Actor, Scene, ContinuityChain, and Handoff registry for apple-keynote-ppt v2.1.1."""
 from __future__ import annotations
 
 import math
@@ -184,25 +184,29 @@ class ActorRegistry:
     def compute_chains(self) -> list[ContinuityChain]:
         """Trace multi-slide continuous chains across non-decorative actors."""
         chains: dict[str, ContinuityChain] = {}
+        runs = []
         ordered_slides = sorted(self.scenes.keys())
         for idx in range(len(ordered_slides) - 1):
             sa = self.scenes[ordered_slides[idx]]
             sb = self.scenes[ordered_slides[idx + 1]]
+            if sb.slide_index != sa.slide_index + 1:
+                continue
             shared = set(sa.actors.keys()) & set(sb.actors.keys())
             for aid in sorted(shared):
                 ra, rb = sa.actors[aid], sb.actors[aid]
                 if ra.is_decorative or rb.is_decorative:
                     continue
-                if aid not in chains:
+                if aid not in chains or chains[aid].slides[-1] != sa.slide_index:
                     chains[aid] = ContinuityChain(
                         chain_id=aid,
                         semantic_role=ra.semantic_role,
                         actor_ids=[aid],
                         slides=[sa.slide_index],
                     )
+                    runs.append(chains[aid])
                 ch = chains[aid]
                 if sb.slide_index not in ch.slides:
                     ch.slides.append(sb.slide_index)
                 ca, cb = ra.center(), rb.center()
                 ch.total_distance_in += math.hypot(cb[0] - ca[0], cb[1] - ca[1])
-        return sorted(chains.values(), key=lambda c: (-c.length, -c.total_distance_in))
+        return sorted(runs, key=lambda c: (-c.length, -c.total_distance_in))

@@ -61,7 +61,8 @@ if ($existingProcs.Count -gt 0) {
     $ppt = [Runtime.InteropServices.Marshal]::GetActiveObject("PowerPoint.Application")
   } catch {
     $ppt = New-Object -ComObject PowerPoint.Application
-    $startedByScript = $true
+    # COM may return an existing application. Do not quit a user session.
+    $startedByScript = $false
   }
 } else {
   $ppt = New-Object -ComObject PowerPoint.Application
@@ -267,6 +268,7 @@ try {
       forward_visited = @()
       bridge_auto_advanced = @()
       reverse_ok = $false
+      bridge_checks = @()
       goto_ok = $false
       rapid_click_ok = $false
       notes_accessible = $true
@@ -274,7 +276,7 @@ try {
     }
     $ssView = $null
     try {
-      $pres.SlideShowSettings.ShowType = 1
+      $pres.SlideShowSettings.ShowType = 2
       $ssWin = $pres.SlideShowSettings.Run()
       $ssView = $ssWin.View
       Start-Sleep -Milliseconds 350
@@ -318,14 +320,46 @@ try {
 
       if ($slideTotal -ge 2) {
         try {
-          $ssView.GotoSlide(2)
-          Start-Sleep -Milliseconds 220
-          $beforeRev = $ssView.Slide.SlideIndex
-          $ssView.Previous()
-          Start-Sleep -Milliseconds 220
-          $afterRev = $ssView.Slide.SlideIndex
-          $ssInfo.reverse_ok = ($afterRev -lt $beforeRev)
+          $ssInfo.reverse_ok = $true
+          $checkStarts = @(1)
+          foreach ($page in $pres.Slides) {
+            $transition = $page.SlideShowTransition
+            if ($page.SlideIndex -gt 1 -and $page.SlideIndex -lt $slideTotal -and
+                $transition.AdvanceOnTime -and $transition.AdvanceTime -lt 0.35) {
+              $checkStarts += ($page.SlideIndex - 1)
+            }
+          }
+          if ($checkStarts.Count -gt 1) { $checkStarts = $checkStarts[1..($checkStarts.Count - 1)] }
+          foreach ($start in $checkStarts) {
+            $dest = $start + 1
+            $tr = $pres.Slides.Item($dest).SlideShowTransition
+            $isAuto = $tr.AdvanceOnTime -and $tr.AdvanceTime -lt 0.35
+            if ($isAuto) {
+              $dest++
+              $ssView.GotoSlide($start)
+              Start-Sleep -Milliseconds 2000
+              $ssView.Next()
+              Start-Sleep -Milliseconds 3200
+              $forward = $ssView.Slide.SlideIndex
+              if ($forward -eq $dest -and -not $autoAdv.Contains($start + 1)) { $autoAdv.Add($start + 1) }
+            }
+            $ssView.GotoSlide($dest)
+            Start-Sleep -Milliseconds 2000
+            $beforeRev = $ssView.Slide.SlideIndex
+            $ssView.Previous()
+            Start-Sleep -Milliseconds 2600
+            $afterRev = $ssView.Slide.SlideIndex
+            $ssInfo.reverse_ok = $ssInfo.reverse_ok -and ($beforeRev -eq $dest) -and ($afterRev -eq $start)
+            if ($isAuto) {
+              $ssInfo.bridge_checks += [pscustomobject]@{
+                source = $start; bridge = $start + 1; target = $dest
+                after_one_next = $forward; before_previous = $beforeRev; after_previous = $afterRev
+              }
+            }
+          }
+          $ssInfo.bridge_auto_advanced = @($autoAdv)
         } catch {
+          $ssInfo.reverse_ok = $false
           $ssInfo.errors += "reverse: $($_.Exception.Message)"
         }
         try {

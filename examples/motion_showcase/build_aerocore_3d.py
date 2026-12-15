@@ -102,8 +102,7 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
     col = scene.collection
 
     # Configure Cycles + RTX OptiX if available
-    engines = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
-    scene.render.engine = "CYCLES" if "CYCLES" in engines else next(iter(engines))
+    scene.render.engine = "CYCLES"
     if scene.render.engine == "CYCLES":
         scene.cycles.samples = samples
         scene.cycles.use_denoising = True
@@ -178,14 +177,14 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
 
     mat_ti = make_mat("Titanium_Dark", (0.14, 0.15, 0.17, 1.0), metallic=0.92, roughness=0.26, coat=0.15)
     mat_ti_light = make_mat("Titanium_Machined", (0.56, 0.58, 0.62, 1.0), metallic=0.96, roughness=0.19)
-    mat_vane = make_mat("Anodized_Vane", (0.08, 0.09, 0.11, 1.0), metallic=0.82, roughness=0.28)
+    mat_vane = make_mat("Anodized_Vane", (0.17, 0.20, 0.23, 1.0), metallic=0.82, roughness=0.28)
     mat_led = make_mat("Cyan_Halo", (0.12, 0.72, 1.0, 1.0), emission=(0.15, 0.78, 1.0, 1.0), emission_strength=9.0, roughness=0.1)
     mat_oled = make_mat("OLED_Screen", (0.02, 0.02, 0.03, 1.0), roughness=0.20, coat=0.18, tex_path=oled_tex, emission_strength=2.2)
     mat_pcb = make_mat("PCB_Matte", (0.02, 0.07, 0.055, 1.0), metallic=0.15, roughness=0.45)
     mat_copper = make_mat("Copper_Fin", (0.78, 0.42, 0.25, 1.0), metallic=0.95, roughness=0.22)
     mat_gold = make_mat("Gold_Pad", (0.88, 0.68, 0.24, 1.0), metallic=0.98, roughness=0.18)
     mat_chip = make_mat("M1_Silicon", (0.06, 0.07, 0.09, 1.0), metallic=0.4, roughness=0.14, coat=0.6, tex_path=chip_tex, emission_strength=0.9)
-    mat_blade = make_mat("Carbon_Impeller", (0.11, 0.12, 0.14, 1.0), metallic=0.35, roughness=0.22, coat=0.35)
+    mat_blade = make_mat("Carbon_Impeller", (0.24, 0.28, 0.32, 1.0), metallic=0.35, roughness=0.22, coat=0.35)
     mat_rubber = make_mat("Foot_Elastomer", (0.03, 0.03, 0.035, 1.0), roughness=0.78)
 
     def assign_planar_uv(obj, radius_hint: float):
@@ -278,26 +277,43 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
     add_bevel_cylinder("Impeller_Hub", 0.34, 0.24, 0.22, mat_ti_light, bevel_w=0.02, grp_list=grp_impeller)
     for i in range(9):
         ang = i * (2 * math.pi / 9)
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.64 * math.cos(ang), 0.64 * math.sin(ang), 0.22))
-        bl = bpy.context.active_object
-        bl.name = f"AeroBlade_{i}"
-        bl.scale = (0.58, 0.18, 0.028)
-        bl.rotation_euler = (0.38, 0.0, ang + 0.18)
-        bev = bl.modifiers.new("Bevel", "BEVEL")
-        bev.width = 0.01
-        bev.segments = 2
-        bpy.ops.object.shade_smooth()
+        # Twisted, swept blades. Pitch decreases radially from the root to the tip.
+        vertices, faces = [], []
+        for k in range(19):
+            u = k / 18
+            r = 0.285 + 0.76 * u
+            for j in range(9):
+                v = j / 8
+                phi = ang + 0.42 * u**1.7 + (v - 0.5) * (0.70 - 0.14 * u)
+                z = 0.22 + 0.15 * (0.5 - v) * (1.2 - u * .4) + .026 * math.sin(math.pi * v)
+                vertices.append((r * math.cos(phi), r * math.sin(phi), z))
+                if k and j:
+                    a = k * 9 + j
+                    faces.append((a - 10, a - 1, a, a - 9))
+        mesh = bpy.data.meshes.new(f"Blade_{i}")
+        mesh.from_pydata(vertices, [], faces)
+        bl = bpy.data.objects.new(f"AeroBlade_{i}", mesh)
+        col.objects.link(bl)
         bl.data.materials.append(mat_blade)
+        for face in mesh.polygons:
+            face.use_smooth = True
+        bl.modifiers.new("Thickness", "SOLIDIFY").thickness = .023
+        bev = bl.modifiers.new("Edge", "BEVEL")
+        bev.width = .008
+        bev.segments = 3
         grp_impeller.append(bl)
 
+    add_bevel_cylinder("Hub_Inlay", 0.25, 0.016, 0.345, mat_ti, bevel_w=0.006, grp_list=grp_impeller)
+    add_bevel_cylinder("Rotor_Axle", 0.078, 0.02, 0.359, mat_copper, bevel_w=0.006, grp_list=grp_impeller)
+
     # 5. Precision Outer Louver Shroud (28 radial vanes) + LED Ring
-    for i in range(28):
-        ang = i * (2 * math.pi / 28)
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.18 * math.cos(ang), 1.18 * math.sin(ang), 0.18))
+    for i in range(56):
+        ang = i * (2 * math.pi / 56)
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.18 * math.cos(ang), 1.18 * math.sin(ang), 0.08))
         vn = bpy.context.active_object
         vn.name = f"Louver_Vane_{i}"
-        vn.scale = (0.14, 0.032, 0.56)
-        vn.rotation_euler = (0.0, 0.0, ang + 0.22)
+        vn.scale = (0.15, 0.052, 0.77)
+        vn.rotation_euler = (0.0, 0.0, ang + 0.52)
         bev = vn.modifiers.new("Bevel", "BEVEL")
         bev.width = 0.006
         bev.segments = 2
@@ -342,8 +358,8 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
     glb_path = out_dir / "aerocore_s1.glb"
     try:
         bpy.ops.export_scene.gltf(filepath=str(glb_path), export_format="GLB", export_apply=True)
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError("GLB export failed") from exc
 
     # Lighting rig: Studio 3-point softbox setup
     world = bpy.data.worlds.new("StudioWorld")
@@ -384,8 +400,23 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
         scene.render.filepath = str(out_dir / fname)
         bpy.ops.render.render(write_still=True)
 
+    # Registered orthographic plates share a projection, so their editable
+    # slide transforms can separate the assembly without a baked movie.
+    groups = {"foot": grp_bottom, "board": grp_pcb, "copper": grp_heatsink,
+              "rotor": grp_impeller, "grille": grp_shroud, "dial": grp_top}
+    cam_data.type = "ORTHO"
+    cam_data.ortho_scale = 3.0
+    add_area("Vertical strip", (-3.5, -3.0, 0.3), (0, 0, 0), 110, 2.1, (.64, .82, 1))
+    for name in [*groups, "whole"]:
+        for part, meshes in groups.items():
+            for mesh in meshes:
+                mesh.hide_render = name not in (part, "whole")
+        aim_render(f"plate_{name}.png", (3.1, -6, 2.6), (0, 0, 0))
+    cam_data.type = "PERSP"
+    aim_render("angle_b.png", (-3.25, -3.85, 3.9), (0, 0, .12), lens=50.0)
+
     # Render assembled views
-    aim_render("hero_three_quarter.png", (3.75, -3.85, 2.55), (0.0, 0.0, 0.12), lens=50.0)
+    aim_render("hero_three_quarter.png", (3.75, -3.85, 2.85), (0.0, 0.0, 0.12), lens=50.0)
     aim_render("top_control_closeup.png", (0.0, -1.55, 3.45), (0.0, 0.0, 0.58), lens=52.0)
     aim_render("side_profile_port.png", (5.2, -0.85, 0.55), (0.0, 0.0, 0.06), lens=56.0)
     aim_render("macro_impeller_louver.png", (2.35, -2.15, 0.85), (0.2, 0.0, 0.25), lens=72.0)
