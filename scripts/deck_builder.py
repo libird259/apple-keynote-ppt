@@ -616,8 +616,12 @@ class DeckBuilder:
         stagger_ms: int = 75,
         title_a: str | None = None,
         title_b: str | None = None,
+        artwork: str | Path | None = None,
     ):
-        """Execute one of the 36 spatial relay transitions across `source` -> `target` slides."""
+        """Apply a spatial relay. Picture moves accept a PNG/JPEG via artwork.
+
+        Omit both titles to suppress gallery labels on custom pictures.
+        """
         return self.continuity.transition(
             source=source,
             target=target,
@@ -627,6 +631,7 @@ class DeckBuilder:
             stagger_ms=stagger_ms,
             title_a=title_a,
             title_b=title_b,
+            artwork=artwork,
         )
 
     def handoff(

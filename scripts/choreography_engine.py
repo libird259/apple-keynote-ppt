@@ -1,4 +1,4 @@
-"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v2.1.1)."""
+"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v2.2.0)."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.util import Inches
 
@@ -15,6 +14,8 @@ from .actor_registry import ActorRecord, ActorRelation, HandoffLink
 from .exceptions import InvalidParameterError
 from .morph_engine import set_morph
 from .motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
+from .picture_moves import PICTURE_MOVES, picture_cover, picture_move, validate_artwork
+from .product_stage import GRAPHITE, POSES
 
 
 @dataclass(frozen=True)
@@ -155,39 +156,39 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
 
         # C. Camera Continuity (13-20)
         _spec(13, "infinite_push_in", "C_camera_continuity", "Infinite Push In", 1150,
-              "Full product + framing context on Slide A.",
-              "Product scales 2.2x+ so internal core/screen fills stage while context drifts off-canvas.",
-              "!!{actor}, !!{actor}_ctx_l, !!{actor}_ctx_r", "Core detail layer sits atop hero center.",
+              "Framed image at centre.",
+              "Move into a full-stage detail using a tighter crop.",
+              "!!{actor}", "One picture is reused with native crop values.",
               ("Zoom into chip/OLED/UI",),
               "Standard scale-up Morph."),
         _spec(14, "infinite_pull_out", "C_camera_continuity", "Infinite Pull Out", 1150,
-              "Macro close-up filling center of Slide A.",
-              "Macro shrinks into system hub while peripheral cards enter from off-canvas.",
-              "!!{actor}, !!{actor}_ctx_l, !!{actor}_ctx_r", "Peripheral cards staged strictly outside [0,SW]x[0,SH] on Slide A.",
+              "Full-stage detail crop.",
+              "Pull the same image back to a centred portrait.",
+              "!!{actor}", "Restore the wider field of view.",
               ("Macro detail -> full ecosystem",),
               "Shrink hero with fade."),
         _spec(15, "continuous_horizontal_pan", "C_camera_continuity", "Continuous Horizontal Pan", 1050,
-              "Panel A centered, Panel B peeking/off-canvas right.",
-              "Entire virtual canvas shifts left by dx so Panel B centers cleanly.",
-              "!!{actor}_pan_1..N", "Uniform delta-x vector across all virtual canvas actors.",
+              "Two views on a horizontal rail.",
+              "Move to the next pair of cropped views.",
+              "!!{actor}::rail0..2", "The shared panel crosses the stage.",
               ("Wide storyboard", "Multi-chapter horizontal tour"),
               "Push left transition."),
         _spec(16, "continuous_vertical_scroll", "C_camera_continuity", "Continuous Vertical Scroll", 1050,
-              "Upper section centered; lower section staged off-canvas bottom.",
-              "Upper section scrolls off-canvas top while lower section glides into center.",
-              "!!{actor}_sec_1..N", "Strict negative delta-y scroll matching Apple web feel.",
+              "Two bands of one source image.",
+              "Scroll upwards to reveal the third band.",
+              "!!{actor}::band0..2", "Keep the middle band visible.",
               ("Web-style product narrative scroll",),
               "Push up transition."),
         _spec(17, "diagonal_camera_travel", "C_camera_continuity", "Diagonal Camera Travel", 1050,
-              "Actors positioned upper-right / center.",
-              "Synchronized diagonal vector (-dx, -dy) shifts viewport smoothly across canvas.",
-              "!!{actor}_diag_1..N", "Consistent diagonal vector prevents path crossings.",
+              "Lower-right picture framing.",
+              "Pan to the upper left and reframe the subject.",
+              "!!{actor}", "A single moving picture changes its central crop.",
               ("Spatial map navigation",),
               "Linear Morph shift."),
         _spec(18, "multi_layer_parallax", "C_camera_continuity", "Multi-layer Parallax", 1050,
-              "Background glow, midground hero, foreground HUD aligned left.",
-              "Layers translate at 0.35x / 1.0x / 1.55x horizontal speeds creating depth.",
-              "!!glow1, !!{actor}_mid, !!{actor}_fg", "Strict Background < Midground < Foreground Z-order.",
+              "Overview with a foreground macro crop.",
+              "The foreground moves faster across the same source.",
+              "!!{actor}::background, !!{actor}::detail", "The detail stays in front.",
               ("Depth separation across editorial splits",),
               "Uniform translation."),
         _spec(19, "orbit_camera", "C_camera_continuity", "Orbit Camera", 1150,
@@ -199,9 +200,9 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
               native_mode="native_3d_glb",
               media_note="Paired native PowerPoint 3D transforms. Other viewers may display static images."),
         _spec(20, "portal_zoom", "C_camera_continuity", "Portal Zoom", 1200,
-              "Cutout frame/ring centered around next-scene preview.",
-              "Cutout portal scales 12x off-canvas while inner scene expands to full frame.",
-              "!!{actor}_portal, !!{actor}_inner", "Portal PNG/ring sits above inner scene.",
+              "Circular crop of a single source photo.",
+              "Expand the portal into a rectangular view.",
+              "!!{actor}::iris", "The picture uses native slide geometry.",
               ("Opening title fly-through", "Entering device/lens"),
               "Fade through black."),
 
@@ -292,23 +293,22 @@ TRANSITION_SPECS: dict[str, TransitionSpec] = {
               requires_bridge=True,
               media_note="Uses auto-advance Bridge Slide (`advTm=50`) so wiper sweeps completely across screen in one click."),
         _spec(34, "split_gate", "F_advanced_reveal", "Split Gate", 1100,
-              "Two opaque gate panels meeting at x=6.666\" concealing hero underneath.",
-              "Left & right gates slide outward off-canvas revealing hero subject.",
-              "!!{actor}_gate_l, !!{actor}_gate_r, !!{actor}_hero", "Gates sit strictly above concealed hero on Slide A.",
+              "Two cropped picture halves meet over the wider view.",
+              "Gates part to reveal the same photograph at a different scale.",
+              "!!{actor}::gate0..1, !!{actor}::inside", "Two detail crops sit over the main photo.",
               ("Dramatic keynote act reveal",),
               "Split transition."),
         _spec(35, "accordion_reveal", "F_advanced_reveal", "Accordion Reveal", 1100,
-              "10 vertical image strips (`!!slice_0..9`, +0.012\" overlap) staggered/compressed.",
-              "Strips align seamlessly into a continuous full-width visual canvas.",
-              "!!slice_0..9", "Requires 10 pre-sliced PNG strips with +0.012in seam overlap.",
+              "Ten staggered vertical strips from a single picture.",
+              "Join the strips into one continuous image.",
+              "!!{actor}::slat0..9", "Native crops with fractional overlap soften seams.",
               ("Editorial poster reveal", "Hardware silhouette shatter/assemble"),
               "Single full image fade-in.",
-              native_mode="media_assisted",
-              media_note="Uses Pillow-sliced PNG strips with +0.012in anti-aliasing overlap."),
+              media_note="Ten editable native crops share a single picture with fractional overlap."),
         _spec(36, "shape_mask_expansion", "F_advanced_reveal", "Shape Mask Expansion", 1050,
-              "Compact rounded-pill or circular aperture framing a preview.",
-              "Aperture expands to full-stage framing card as interior copy builds in.",
-              "!!{actor}_mask", "Aperture sits cleanly behind Stage-4 typography.",
+              "Small rounded image aperture.",
+              "Expand to a wide rounded picture.",
+              "!!{actor}::window", "Adjust geometry and crop together.",
               ("Focus reveal", "Window opening"),
               "Zoom transition."),
     ]
@@ -332,50 +332,12 @@ def save_transitions_catalog_json(out_path: str | Path | None = None) -> Path:
     dest = Path(out_path) if out_path else (Path(__file__).resolve().parent.parent / "assets" / "presets" / "transitions_36.json")
     dest.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": "2.1.1",
+        "version": "2.2.0",
         "count": len(TRANSITION_SPECS),
         "transitions": [s.to_dict() for s in sorted(TRANSITION_SPECS.values(), key=lambda x: x.number)],
     }
     dest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     return dest
-
-
-def _ensure_demo_slice_images(cache_dir: Path, n_slices: int = 10) -> list[Path]:
-    slice_dir = cache_dir / "accordion_slices"
-    slice_dir.mkdir(parents=True, exist_ok=True)
-    existing = [slice_dir / f"slice_{i}.png" for i in range(n_slices)]
-    if all(p.is_file() for p in existing):
-        return existing
-
-    # Synthesize a crisp abstract studio gradient banner and slice it into N strips
-    W, H = 1200, 600
-    im = Image.new("RGB", (W, H), (14, 18, 28))
-    d = ImageDraw.Draw(im)
-    for x in range(W):
-        r = int(18 + 38 * (x / W))
-        g = int(42 + 115 * math.sin(math.pi * x / W))
-        b = int(95 + 150 * (1.0 - 0.35 * x / W))
-        d.line([(x, 0), (x, H)], fill=(r, g, b))
-    d.ellipse([360, 110, 840, 490], outline=(245, 245, 247), width=6)
-    sw = W // n_slices
-    for i in range(n_slices):
-        crop = im.crop((i * sw, 0, min(W, (i + 1) * sw + 2), H))
-        crop.save(existing[i], "PNG")
-    return existing
-
-
-def _ensure_portal_png(cache_dir: Path) -> Path:
-    p = cache_dir / "portal_cutout.png"
-    if p.is_file():
-        return p
-    W, H = 1280, 720
-    im = Image.new("RGBA", (W, H), (10, 12, 18, 255))
-    d = ImageDraw.Draw(im)
-    # Transparent circular aperture in center
-    cx, cy, r = W // 2, H // 2, 150
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(0, 0, 0, 0), outline=(90, 200, 250, 235), width=6)
-    im.save(p, "PNG")
-    return p
 
 
 class ChoreographyEngine:
@@ -458,11 +420,14 @@ class ChoreographyEngine:
         title_a: str | None = None,
         title_b: str | None = None,
         bridge_manager=None,
+        artwork: str | Path | None = None,
     ) -> tuple[Any, Any, list[Any]]:
         """Populate/choreograph Slide A -> (optional Bridge) -> Slide B for any of the 36 transitions."""
         spec = get_transition_spec(transition_id)
         dur = duration_ms if duration_ms is not None else spec.duration_ms
         tid = spec.transition_id
+        validate_artwork(tid, artwork)
+        captioned = artwork is None or bool(title_a or title_b)
         t = self.deck.theme
         ag = t.gradient("accent_grad")
         fg = t.color("fg")
@@ -509,10 +474,10 @@ class ChoreographyEngine:
         source_bridge = is_bridge_slide(sa)
         dest_bridge = is_bridge_slide(sb)
         dest_ids = {sh.shape_id for sh in sb.shapes}
-        if not source_bridge and not original and tid != "fullscreen_to_device":
+        if captioned and not source_bridge and not original and tid != "fullscreen_to_device":
             self.deck.eyebrow(sa, f"{spec.number:02d} · {spec.category.upper()}", y=0.62)
             self.deck.title(sa, title_a or f"{spec.display_name} — Setup", y=0.96, size=36, h=0.72)
-        if not dest_bridge and not len(sb.shapes) and tid != "device_to_fullscreen":
+        if captioned and not dest_bridge and not len(sb.shapes) and tid != "device_to_fullscreen":
             self.deck.eyebrow(sb, f"{spec.number:02d} · {spec.display_name.upper()}", y=0.62)
             self.deck.title(sb, title_b or f"{spec.display_name} — Active", y=0.96, size=36, h=0.72)
 
@@ -636,7 +601,7 @@ class ChoreographyEngine:
                 self._rec(ia, name, *start, role="chip", trole="merge_source")
                 self._rec(ib, name, *end, role="chip", trole="recede_behind")
             for page, number, cx, w in [(sa, ia, 9.22, 4.3), (sb, ib, 6.66, 6.68)]:
-                boxes = add_assembly(page, clean_actor, center=(cx, 4.2), width=w)
+                boxes = add_assembly(page, clean_actor, center=(cx, 4.2), width=w, plates=GRAPHITE)
                 for z, (name, box) in enumerate(boxes.items()):
                     self._rec(number, name, *box, role="hero", z=10+z)
 
@@ -670,9 +635,10 @@ class ChoreographyEngine:
             build_targets_b.extend([x for x in (tc, bc) if x is not None])
 
         elif tid == "layer_separation":
-            from .assembly import add_assembly
-            for page, number, pose in [(sa, ia, "closed"), (sb, ib, "exploded")]:
-                boxes = add_assembly(page, clean_actor, pose, center=(6.67, 4.36), width=6.35)
+            from .assembly import PARTS, add_assembly
+            spread = dict(zip(PARTS, POSES["spread"]))
+            for page, number, pose in [(sa, ia, "closed"), (sb, ib, spread)]:
+                boxes = add_assembly(page, clean_actor, pose, center=(6.67, 4.34), width=6.35, plates=GRAPHITE)
                 for z, (name, box) in enumerate(boxes.items()):
                     self._rec(number, name, *box, role="chip", trole="persist", z=z)
 
@@ -721,70 +687,14 @@ class ChoreographyEngine:
                 build_targets_b.extend([x for x in (tb, bb) if x is not None])
 
         # ---- Category C: Camera Continuity (13-20) ----
-        elif tid == "infinite_push_in":
-            self._add_card(sa, 0.90, 2.3, 2.8, 3.4, "Context L", "", name=f"{a_id}_cl")
-            self._add_card(sa, 4.4, 2.1, 4.5, 3.8, "Product Core", "Camera pushes inward", name=a_id, highlight=True)
-            self._add_card(sa, 9.6, 2.3, 2.8, 3.4, "Context R", "", name=f"{a_id}_cr")
-            self._rec(ia, a_id, 4.4, 2.1, 4.5, 3.8, trole="persist")
-
-            self.deck.rect(sb, -3.4, 2.3, 2.8, 3.4, fill=t.gradient("card_grad"), name=f"{a_id}_cl")
-            _, tb, bb = self._add_card(sb, 1.9, 1.85, 9.5, 4.9, "Internal Core Revealed", "Full-scale internal chip & telemetry view", name=a_id, highlight=True)
-            self.deck.rect(sb, 13.9, 2.3, 2.8, 3.4, fill=t.gradient("card_grad"), name=f"{a_id}_cr")
-            build_targets_b.extend([x for x in (tb, bb) if x is not None])
-            self._rec(ib, a_id, 1.9, 1.85, 9.5, 4.9, trole="persist")
-
-        elif tid == "infinite_pull_out":
-            self._add_card(sa, 1.9, 1.85, 9.5, 4.9, "Macro Core", "Zoomed detail", name=a_id, highlight=True)
-            self.deck.rect(sa, -3.4, 2.3, 2.8, 3.4, fill=t.gradient("card_grad"), name=f"{a_id}_cl")
-            self.deck.rect(sa, 13.9, 2.3, 2.8, 3.4, fill=t.gradient("card_grad"), name=f"{a_id}_cr")
-            self._rec(ia, a_id, 1.9, 1.85, 9.5, 4.9, trole="persist")
-
-            _, t1, _ = self._add_card(sb, 0.90, 2.3, 3.1, 3.5, "Input Stage", "Revealed by pullback", name=f"{a_id}_cl")
-            _, tc, _ = self._add_card(sb, 4.4, 2.1, 4.5, 3.8, "System Hub", "Macro pulled back", name=a_id, highlight=True)
-            _, t2, _ = self._add_card(sb, 9.3, 2.3, 3.1, 3.5, "Output Stage", "Revealed by pullback", name=f"{a_id}_cr")
-            build_targets_b.extend([t1, tc, t2])
-            self._rec(ib, a_id, 4.4, 2.1, 4.5, 3.8, trole="persist")
-
-        elif tid == "continuous_horizontal_pan":
-            for i, (ax, bx) in enumerate([(0.90, -5.2), (6.8, 0.90), (13.9, 6.8)]):
-                nm = f"{a_id}_pan_{i + 1}"
-                self._add_card(sa, ax, 2.2, 5.6, 3.9, f"Canvas Panel 0{i + 1}", "Shared ultra-wide track", name=nm, highlight=(i == 1))
-                self._rec(ia, nm, ax, 2.2, 5.6, 3.9, trole="persist")
-                _, tp, bp = self._add_card(sb, bx, 2.2, 5.6, 3.9, f"Canvas Panel 0{i + 1}", "Camera panned right", name=nm, highlight=(i == 1))
-                self._rec(ib, nm, bx, 2.2, 5.6, 3.9, trole="persist")
-                build_targets_b.extend([x for x in (tp, bp) if x is not None])
-
-        elif tid == "continuous_vertical_scroll":
-            for i, (ay, by) in enumerate([(2.1, -5.2), (8.0, 2.1)]):
-                nm = f"{a_id}_sec_{i + 1}"
-                self._add_card(sa, 1.5, ay, 10.3, 4.2, f"Scroll Section 0{i + 1}", "Vertical Apple web-style flow", name=nm, highlight=(i == 1))
-                self._rec(ia, nm, 1.5, ay, 10.3, 4.2, trole="persist")
-                _, ts, bs = self._add_card(sb, 1.5, by, 10.3, 4.2, f"Scroll Section 0{i + 1}", "Scrolled smoothly up", name=nm, highlight=(i == 1))
-                self._rec(ib, nm, 1.5, by, 10.3, 4.2, trole="persist")
-                build_targets_b.extend([x for x in (ts, bs) if x is not None])
-
-        elif tid == "diagonal_camera_travel":
-            for i, ((ax, ay), (bx, by)) in enumerate([((4.5, 2.5), (1.1, 1.9)), ((9.8, 4.6), (6.4, 4.0))]):
-                nm = f"{a_id}_diag_{i + 1}"
-                self._add_card(sa, ax, ay, 4.6, 2.4, f"Node 0{i + 1}", "Diagonal vector (-3.4, -0.6)", name=nm)
-                self._rec(ia, nm, ax, ay, 4.6, 2.4, trole="persist")
-                _, td, bd = self._add_card(sb, bx, by, 4.6, 2.4, f"Node 0{i + 1}", "Spatial relation preserved", name=nm, highlight=(i == 1))
-                self._rec(ib, nm, bx, by, 4.6, 2.4, trole="persist")
-                build_targets_b.extend([x for x in (td, bd) if x is not None])
-
-        elif tid == "multi_layer_parallax":
-            self.deck.glow(sa, 3.0, 3.8, 3.2, t.glow.primary_color, alpha=26, slot=1)
-            self._add_card(sa, 1.2, 2.3, 4.6, 3.4, "Midground Subject", "1.0x speed", name=f"{a_id}_mid")
-            self._add_card(sa, 2.2, 4.6, 3.6, 1.5, "Foreground HUD", "1.55x speed", name=f"{a_id}_fg", highlight=True)
-            self._rec(ia, f"{a_id}_mid", 1.2, 2.3, 4.6, 3.4, role="hero", trole="persist", z=2)
-            self._rec(ia, f"{a_id}_fg", 2.2, 4.6, 3.6, 1.5, role="ui_widget", trole="persist", z=5)
-
-            self.deck.glow(sb, 4.2, 3.8, 3.2, t.glow.primary_color, alpha=26, slot=1)  # +1.2" (0.35x)
-            _, tm, _ = self._add_card(sb, 4.6, 2.3, 4.6, 3.4, "Midground Subject", "1.0x (+3.4\")", name=f"{a_id}_mid")
-            _, tf, _ = self._add_card(sb, 7.5, 4.6, 3.6, 1.5, "Foreground HUD", "1.55x (+5.3\")", name=f"{a_id}_fg", highlight=True)
-            self._rec(ib, f"{a_id}_mid", 4.6, 2.3, 4.6, 3.4, role="hero", trole="persist", z=2)
-            self._rec(ib, f"{a_id}_fg", 7.5, 4.6, 3.6, 1.5, role="ui_widget", trole="persist", z=5)
-            build_targets_b.extend([tm, tf])
+        elif tid in PICTURE_MOVES:
+            for step, (page, number) in enumerate(((sa, ia), (sb, ib))):
+                # A preceding pose takes priority over demonstration source crops.
+                if step == 0 and any(sh.name == a_id or sh.name.startswith(a_id+"::") for sh in carriers):
+                    continue
+                boxes = picture_move(tid, a_id, page, step, sw, sh_h, artwork=artwork, captioned=captioned)
+                for z, (name, box) in enumerate(boxes.items()):
+                    self._rec(number, name, *box, role="hero", z=z)
 
         elif tid == "orbit_camera":
             nm = f"{a_id}_orbit"
@@ -797,21 +707,6 @@ class ChoreographyEngine:
                 self.deck.text(page, 1.12 if pose == 1 else 7.47, 4.32, 4.6, .45,
                                "Intake grille" if pose == 1 else "Machined base",
                                size=18, color=fg_sec)
-
-        elif tid == "portal_zoom":
-            portal_png = _ensure_portal_png(self.deck.materials.cache_dir)
-            self._add_card(sa, 3.8, 2.2, 5.7, 3.2, "Interior Scene", "Seen through portal aperture", name=f"{a_id}_inner", highlight=True)
-            p1 = sa.shapes.add_picture(str(portal_png), Inches(0.0), Inches(0.0), Inches(sw), Inches(sh_h))
-            p1.name = f"{a_id}_portal"
-            self._rec(ia, f"{a_id}_portal", 0.0, 0.0, sw, sh_h, role="mask", trole="occluder", z=10)
-            self._rec(ia, f"{a_id}_inner", 3.8, 2.2, 5.7, 3.2, role="hero", trole="emerge_behind", z=1)
-
-            _, ti, bi = self._add_card(sb, 0.90, 1.95, 11.53, 4.65, "Full Interior Scene", "Camera passed cleanly through portal", name=f"{a_id}_inner", highlight=True)
-            p2 = sb.shapes.add_picture(str(portal_png), Inches(-5.5 * sw), Inches(-5.5 * sh_h), Inches(12.0 * sw), Inches(12.0 * sh_h))
-            p2.name = f"{a_id}_portal"
-            self._rec(ib, f"{a_id}_portal", -5.5 * sw, -5.5 * sh_h, 12.0 * sw, 12.0 * sh_h, role="mask", trole="exit", z=10)
-            self._rec(ib, f"{a_id}_inner", 0.90, 1.95, 11.53, 4.65, role="hero", trole="persist", z=1)
-            build_targets_b.extend([x for x in (ti, bi) if x is not None])
 
         # ---- Category D: UI & Device Handoff (21-26) ----
         elif tid in ("device_to_fullscreen", "fullscreen_to_device"):
@@ -975,8 +870,9 @@ class ChoreographyEngine:
         # ---- Category F: Advanced Reveals (33-36) ----
         elif tid == "foreground_wipe":
             wid = f"{a_id}_wiper"
+            stage = (sw*.075, sh_h*.253, sw*.85, sh_h*.626)
             if not original:
-                self._add_card(sa, 1.2, 2.2, 10.9, 4.2, "Scene A", "Before foreground wipe", name=f"{a_id}_scene_a")
+                picture_cover(sa, GRAPHITE/"lead.png", f"{a_id}_scene_a", stage)
             self.deck.rect(sa, -sw - 0.5, 0.0, sw + 0.4, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
             self._rec(ia, wid, -sw - 0.5, 0.0, sw + 0.4, sh_h, role="mask", trole="handoff", z=20)
 
@@ -986,50 +882,10 @@ class ChoreographyEngine:
                 set_morph(br, dur=320, adv_click=False, adv_tm_ms=50)
                 self._rec(self.deck._slide_num(br), wid, 0.0, 0.0, sw, sh_h, role="mask", trole="bridge", z=20)
 
-            ts = bs = None
             if not dest_ids:
-                _, ts, bs = self._add_card(sb, 1.2, 2.2, 10.9, 4.2, "Scene B Revealed", "Revealed cleanly behind wipe", name=f"{a_id}_scene_b", highlight=True)
+                picture_cover(sb, GRAPHITE/"land.png", f"{a_id}_scene_b", stage)
             self.deck.rect(sb, sw + 0.5, 0.0, sw + 0.4, sh_h, fill=ag, radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=wid)
             self._rec(ib, wid, sw + 0.5, 0.0, sw + 0.4, sh_h, role="mask", trole="exit", z=20)
-            build_targets_b.extend([x for x in (ts, bs) if x is not None])
-
-        elif tid == "split_gate":
-            gl, gr, h_id = f"{a_id}_gate_l", f"{a_id}_gate_r", f"{a_id}_hero"
-            self._add_card(sa, 3.6, 2.1, 6.1, 4.2, "Revealed Core", "Hidden behind gates", name=h_id, highlight=True)
-            self.deck.rect(sa, 0.0, 1.75, sw * 0.5, sh_h - 1.75, fill=t.gradient("card_grad"), line=t.color("border"), radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=gl)
-            self.deck.rect(sa, sw * 0.5, 1.75, sw * 0.5, sh_h - 1.75, fill=t.gradient("card_grad"), line=t.color("border"), radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=gr)
-            self._rec(ia, gl, 0.0, 1.75, sw * 0.5, sh_h - 1.75, role="mask", trole="occluder", z=10)
-            self._rec(ia, gr, sw * 0.5, 1.75, sw * 0.5, sh_h - 1.75, role="mask", trole="occluder", z=10)
-            self._rec(ia, h_id, 3.6, 2.1, 6.1, 4.2, role="hero", trole="emerge_behind", z=1)
-
-            self.deck.rect(sb, -sw * 0.5 - 0.5, 1.75, sw * 0.5, sh_h - 1.75, fill=t.gradient("card_grad"), radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=gl)
-            self.deck.rect(sb, sw + 0.5, 1.75, sw * 0.5, sh_h - 1.75, fill=t.gradient("card_grad"), radius=0.0, shape=MSO_SHAPE.RECTANGLE, name=gr)
-            _, th, bh = self._add_card(sb, 2.2, 2.0, 8.93, 4.5, "Stage Unveiled", "Gates parted symmetrically", name=h_id, highlight=True)
-            self._rec(ib, h_id, 2.2, 2.0, 8.93, 4.5, role="hero", trole="persist", z=1)
-            build_targets_b.extend([x for x in (th, bh) if x is not None])
-
-        elif tid == "accordion_reveal":
-            slices = _ensure_demo_slice_images(self.deck.materials.cache_dir, 10)
-            total_w, y_top, sl_h = 11.53, 2.05, 4.45
-            sw_slice = total_w / 10.0
-            for i, sp in enumerate(slices):
-                nm = f"!!slice_{i}"
-                ax = 0.90 + i * sw_slice
-                ay = y_top + (0.6 if i % 2 == 0 else -0.45)
-                p_a = sa.shapes.add_picture(str(sp), Inches(ax), Inches(ay), Inches(sw_slice * 0.65), Inches(sl_h * 0.72))
-                p_a.name = nm
-                self._rec(ia, nm, ax, ay, sw_slice * 0.65, sl_h * 0.72, role="chip", trole="persist")
-                p_b = sb.shapes.add_picture(str(sp), Inches(ax), Inches(y_top), Inches(sw_slice + (0.012 if i < 9 else 0.0)), Inches(sl_h))
-                p_b.name = nm
-                self._rec(ib, nm, ax, y_top, sw_slice, sl_h, role="chip", trole="persist")
-
-        elif tid == "shape_mask_expansion":
-            mid = f"{a_id}_mask"
-            self.deck.rect(sa, 5.16, 2.85, 3.0, 2.1, fill=ag, radius=1.05, name=mid)
-            self._rec(ia, mid, 5.16, 2.85, 3.0, 2.1, role="mask", trole="handoff")
-            _, tm, bm = self._add_card(sb, 0.90, 1.95, 11.53, 4.65, "Full Canvas Unmasked", "Expanded smoothly from rounded aperture", name=mid, highlight=True)
-            self._rec(ib, mid, 0.90, 1.95, 11.53, 4.65, role="mask", trole="persist")
-            build_targets_b.extend([x for x in (tm, bm) if x is not None])
 
         else:
             raise InvalidParameterError(f"Transition {tid!r} missing implementation")
@@ -1084,7 +940,7 @@ class ChoreographyEngine:
         for page, is_bridge in ((sa, source_bridge), (sb, dest_bridge)):
             if (tid == "device_to_fullscreen" and page is sb) or (tid == "fullscreen_to_device" and page is sa):
                 continue
-            if not is_bridge and not (old_ids if page is sa else dest_ids) and not any(sh.name.startswith(("num_s", "!!num")) for sh in page.shapes):
+            if captioned and not is_bridge and not (old_ids if page is sa else dest_ids) and not any(sh.name.startswith(("num_s", "!!num")) for sh in page.shapes):
                 self.deck.footer(page)
 
         self.deck.actors.register_handoff(

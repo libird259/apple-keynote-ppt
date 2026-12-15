@@ -1,4 +1,4 @@
-"""5-Stage Motion Timeline & real OOXML easing generator for apple-keynote-ppt v2.1.1."""
+"""5-Stage Motion Timeline & real OOXML easing generator for apple-keynote-ppt v2.2.0."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

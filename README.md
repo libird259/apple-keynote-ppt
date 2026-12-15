@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v2.1.1)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.2.0)
 
 简体中文 | [English](./README.en.md)
 
@@ -9,11 +9,19 @@
 
 用可编辑的 PowerPoint 对象制作产品发布会、演示和答辩。可在 Codex、Claude Code 和 Antigravity 中使用。
 
-## 先看一段实播
+## 石墨版 · 17 秒实播
 
-[![六层拆解、叶轮推进、回装与原生 3D 旋转](./docs/previews/relay_211.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4)
+[![AeroCore 石墨版](./docs/previews/graphite.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.mp4)
 
-[中文短片 · 1080p](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4) · [可编辑源文件](./examples/motion_showcase/aerocore_relay_zh.pptx) · [新旧版并排对比](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/before_after.mp4) · [36 组转场](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/transition_gallery_36.zip)
+[1080p 实播](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.mp4) · [7 页完整版](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.pptx) · [6 页现场版](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite_native.pptx) · [减少动态版](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite_reduced.pptx) · [新旧对比](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/before_after.mp4) · [36 组转场](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/transition_gallery_36.zip)
+
+前五页使用六张可独立编辑的零件图。第六页内嵌 3 秒 Blender 镜头，从格栅特写拉到整机，随后自动切到末页。现场版保留原生 Morph，去掉视频和自动翻页。减少动态版使用短淡化。
+
+[用自己的产品图制作转场](./references/graphite.md)支持推近、拉远、平移、视差、开门和分条揭示等 10 种效果。图片完整嵌入，PowerPoint 仍可调整裁切。演示中的产品与数据均为示例。
+
+## v2.1.1 原生 3D 与长版演示
+
+[六页短片](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4) · [PPTX](./examples/motion_showcase/aerocore_relay_zh.pptx)
 
 短片由 Windows 桌面 PowerPoint 直接导出。前四页使用六张同机位的 Blender 透明渲染图，可分别选中、替换和移动。最后两页共享一个内嵌 GLB，由 PowerPoint 在两个姿态之间旋转。其他播放器可能只显示静态预览。
 
@@ -26,7 +34,7 @@
 
 演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-## v2.1.1 核心能力
+## v2.2.0 核心能力
 
 - **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
 - **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
@@ -148,7 +156,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v2.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.1) 下载 `apple-keynote-ppt-v2.1.1.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v2.2.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.2.0) 下载 `apple-keynote-ppt-v2.2.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 
@@ -166,7 +174,7 @@ apple-keynote-ppt/
 ├── references/                       # 12 份按需加载设计/技术参考文档
 ├── scripts/                          # 连续性/编舞/时间线/材质/Blender/COM 与 3 层 QA 引擎
 ├── examples/                         # AeroCore 旗舰展示、36 转场库、链式 API、3 套官方 Demo
-├── tests/                            # 86 项单元、负向、36 转场、COM/Blender 与回归测试
+├── tests/                            # 101 项单元、负向、36 转场、COM/Blender 与回归测试
 └── docs/                             # 架构说明与 PowerPoint 实渲视觉预览
 ```
 

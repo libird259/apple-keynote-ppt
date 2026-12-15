@@ -2,6 +2,13 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [2.2.0] - 2026-12-15
+
+- Add the Graphite product study with six registered plates, a 90-frame Blender camera move and separate live and reduced-motion editions.
+- Accept a user PNG or JPEG across ten native picture transitions. Keep one embedded source for all ten accordion strips. Refresh the 36-preset gallery.
+- Infer only the missing slide dwell when auditing a movie. Split neighboring transition windows to keep the previous shot out of the next motion check.
+- See [Graphite production and playback notes](./references/graphite.md).
+
 ## [2.1.1] - 2026-12-15
 
 - Dispatch each sequence destination to the selected effect. Reindex slides and actor state after inserting a bridge. Preserve existing content during a foreground wipe.

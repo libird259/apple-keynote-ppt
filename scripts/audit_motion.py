@@ -164,6 +164,7 @@ def _export_clip_ffmpeg(mp4_path: Path, start_sec: float, end_sec: float, out_cl
 def _estimate_slide_durations_sec(prs: Presentation, total_sec: float, default_dwell: float = 2.4) -> list[float]:
     """Estimate actual slide playback durations using PPTX advTm & transition durations normalized to total_sec."""
     raw: list[float] = []
+    unknown = []
     for idx, sl in enumerate(prs.slides):
         tr = inspect_transition(sl)
         tr_el = sl._element.find(f".//{{{P_NS}}}transition")
@@ -178,9 +179,18 @@ def _estimate_slide_durations_sec(prs: Presentation, total_sec: float, default_d
         elif is_bridge_slide(sl):
             dwell = 0.08
         else:
-            dwell = default_dwell
-        tr_sec = (tr.duration_ms or (900 if idx > 0 and tr.present else 0)) / 1000.0
-        raw.append(max(0.25, dwell + tr_sec))
+            unknown.append(idx)
+            dwell = 0.
+        tr_sec = (tr.duration_ms or (900 if idx > 0 and tr.kind not in ("unknown", "none") and tr.present else 0)) / 1000.0
+        raw.append(dwell + tr_sec)
+    # Preserve declared timings, including autoplay clips and short bridges.
+    # Infer only the dwell that PowerPoint supplied at export time.
+    if unknown:
+        dwell = (total_sec - sum(raw)) / len(unknown)
+        if dwell > 0:
+            return [d+dwell if i in unknown else d for i, d in enumerate(raw)]
+        for i in unknown:
+            raw[i] += default_dwell
     raw_sum = sum(raw) or 1.0
     scale = max(0.2, total_sec / raw_sum)
     return [d * scale for d in raw]
@@ -299,6 +309,7 @@ def audit_motion(
     clips_dir = (out_path_dir / "motion_clips") if (out_path_dir is not None and export_clips) else None
     n_transitions = max(0, n_slides - 1)
     bridge_flags = [is_bridge_slide(sl) is not None for sl in prs.slides]
+    movie_flags = [sl._element.find(f".//{{{P_NS}}}video") is not None for sl in prs.slides]
 
     total_sec = n_frames / max(1.0, fps)
     slide_durs = _estimate_slide_durations_sec(prs, total_sec)
@@ -319,6 +330,16 @@ def audit_motion(
             half_search = max(4, int(round(max(tr_sec * 1.4, 0.9) * fps)))
             search_lo = max(1, approx_center - half_search)
             search_hi = min(n_frames - 2, approx_center + half_search)
+            # Bound each search by the quiet midpoint between adjacent
+            # transitions. Exclude motion inside an automatic movie slide.
+            if k > 0 and not bridge_flags[k]:
+                prev_end = cum_ends[k-1] + (tr_infos[k].duration_ms or 0)/1000
+                search_lo = max(search_lo, round(fps*(prev_end + approx_center_sec)/2))
+            if k+1 < n_transitions and not bridge_flags[k+1]:
+                search_hi = min(search_hi, round(fps*(min(approx_center_sec+tr_sec, cum_ends[k+1]) + cum_ends[k+1])/2))
+            if movie_flags[k] or movie_flags[k+1]:
+                search_lo = max(search_lo, approx_center - round(fps*.15))
+                search_hi = min(search_hi, approx_center + round(fps*(.18+(tr_next.duration_ms or 0)/1000)))
             win_mads = mads[search_lo : search_hi + 1]
             if win_mads.size > 0 and float(win_mads.max()) > 0.35:
                 active = np.where(win_mads > max(0.25, float(win_mads.max()) * 0.14))[0]
@@ -454,7 +475,7 @@ def audit_motion(
             )
 
         micro_shift = float(np.mean(np.abs(frames[t1].astype(np.float32) - frames[t90].astype(np.float32))))
-        if span >= 6 and micro_shift > 12.0:
+        if span >= 6 and micro_shift > 12.0 and not (movie_flags[k+1] and not tr_b.duration_ms):
             review_timestamps.append(round(t1 / fps, 3))
             findings.append(
                 AuditFinding(
@@ -473,6 +494,7 @@ def audit_motion(
                 "from_slide": s_from,
                 "to_slide": s_to,
                 "is_bridge_target": bridge_flags[k + 1],
+                "is_movie_target": movie_flags[k + 1],
                 "transition_kind": tr_b.kind,
                 "declared_duration_ms": tr_b.duration_ms,
                 "start_frame": t0,

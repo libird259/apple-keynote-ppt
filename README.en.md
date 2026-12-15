@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v2.1.1)
+# Apple Keynote PPT (`apple-keynote-ppt` v2.2.0)
 
 [简体中文](./README.md) | English
 
@@ -9,11 +9,19 @@
 
 Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
 
-## Watch the actual PowerPoint export
+## Graphite · 17-second PowerPoint export
 
-[![Assembly, impeller push-in, reassembly and native 3D rotation](./docs/previews/relay_211.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4)
+[![AeroCore graphite edition](./docs/previews/graphite.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.mp4)
 
-[Chinese demo · 1080p](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4) · [Editable source](./examples/motion_showcase/aerocore_relay_zh.pptx) · [Side-by-side comparison](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/before_after.mp4) · [36 examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/transition_gallery_36.zip)
+[1080p video](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.mp4) · [7-slide film edition](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite.pptx) · [6-slide live edition](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite_native.pptx) · [Reduced motion](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/graphite_reduced.pptx) · [Comparison](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/before_after.mp4) · [36 examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.2.0/transition_gallery_36.zip)
+
+Six editable parts move across the first five slides. Slide 6 embeds a three-second Blender macro shot and advances automatically to a matching end frame. The live edition uses native Morph without a movie. A separate reduced-motion deck uses short dissolves.
+
+[Use your own pictures](./references/graphite.md) with ten native picture transitions. Each crop can be readjusted in PowerPoint.
+
+## v2.1.1 native 3D and extended showcase
+
+[Six-slide demo](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.1.1/aerocore_relay_zh.mp4) · [PPTX](./examples/motion_showcase/aerocore_relay_zh.pptx)
 
 The first four slides use six individually replaceable Blender renders from one camera. The final pair rotates a shared embedded GLB between native PowerPoint poses. Other viewers may display stills.
 
@@ -24,7 +32,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v2.1.1
+## Key Capabilities in v2.2.0
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -141,7 +149,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v2.1.1.zip` from [Release v2.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.1.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v2.2.0.zip` from [Release v2.2.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.2.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

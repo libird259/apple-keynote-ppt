@@ -1,4 +1,4 @@
-"""Continuity Engine, Bridge Slide Manager & Logical Page Map for apple-keynote-ppt v2.1.1."""
+"""Continuity Engine, Bridge Slide Manager & Logical Page Map for apple-keynote-ppt v2.2.0."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ from pptx.oxml.ns import qn
 from .choreography_engine import ChoreographyEngine, get_transition_spec
 from .exceptions import InvalidParameterError
 from .morph_engine import inspect_transition, set_morph
+from .picture_moves import PICTURE_MOVES, validate_artwork
 
 AKP_BRIDGE_EXT_URI = "{C2D7E8A1-3F54-4B90-9A12-8D4E5F6A7B01}"
 AKP_BRIDGE_NS = "https://github.com/libird259/apple-keynote-ppt/ns/bridge"
@@ -228,6 +229,7 @@ class ContinuityEngine:
         stagger_ms: int = 75,
         title_a: str | None = None,
         title_b: str | None = None,
+        artwork: str | Path | None = None,
     ) -> tuple[Any, Any, list[Any]]:
         """Apply one of the 36 spatial relay transitions between `source` and `target` slides."""
         return self.choreography.apply(
@@ -239,6 +241,7 @@ class ContinuityEngine:
             stagger_ms=stagger_ms,
             title_a=title_a,
             title_b=title_b,
+            artwork=artwork,
             bridge_manager=self.deck.bridge_manager,
         )
 
@@ -281,7 +284,7 @@ class ContinuityEngine:
         """Link 2+ scenes into a continuous multi-step chain with optional auto-playing bridge beats.
 
         Args:
-            scenes: List of dicts with optional keys `slide`, `title`, `effect`, `actor`, `target_actors`, `duration_ms`, `is_bridge`.
+            scenes: List of dicts with optional keys `slide`, `title`, `effect`, `artwork`, `actor`, `target_actors`, `duration_ms`, `is_bridge`.
             mode: `"continuous"` (propagates Morph continuity) or `"editorial"` (gentle transitions).
             advance: `"single_click"` (intermediate bridge beats auto-advance via `advTm=50`) or `"per_slide"`.
         """
@@ -296,18 +299,22 @@ class ContinuityEngine:
         # when the user has locked the number of content slides.
         if scenes[0].get("is_bridge") or scenes[-1].get("is_bridge"):
             raise InvalidParameterError("A bridge must be between two content slides")
+        # Validate image inputs before any slides are inserted.
         for cfg in scenes[1:]:
             if cfg.get("effect"):
                 get_transition_spec(cfg["effect"])
+            validate_artwork(cfg.get("effect"), cfg.get("artwork"))
         if not automatic:
             scenes = [s for s in scenes if not s.get("is_bridge")]
         first = scenes[0]
         current = first.get("slide") or self.deck.new_slide(notes=first.get("notes", ""))
         result = [current]
+        artwork = first.get("artwork")
         for idx, nxt in enumerate(scenes[1:]):
             prev = scenes[idx]
             effect = nxt.get("effect") or ("hero_to_feature" if idx == 0 else "object_to_object")
             duration = int(nxt.get("duration_ms", get_transition_spec(effect).duration_ms))
+            artwork = nxt.get("artwork", artwork) if effect in PICTURE_MOVES else None
             target = nxt.get("slide")
             if nxt.get("is_bridge") and target is None:
                 target = manager.create_bridge_slide(
@@ -319,7 +326,7 @@ class ContinuityEngine:
                 actor=nxt.get("actor") or prev.get("actor") or "seq_actor",
                 target_actors=nxt.get("target_actors"), duration_ms=duration,
                 stagger_ms=int(nxt.get("stagger_ms", 75)),
-                title_a=prev.get("title"), title_b=nxt.get("title"),
+                title_a=prev.get("title"), title_b=nxt.get("title"), artwork=artwork,
                 bridge_manager=manager if automatic and not (prev.get("is_bridge") or nxt.get("is_bridge")) else None,
             )
             if nxt.get("notes"):

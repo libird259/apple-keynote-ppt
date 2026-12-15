@@ -1,5 +1,5 @@
 {
-  "version": "2.1.1",
+  "version": "2.2.0",
   "count": 36,
   "transitions": [
     {
@@ -233,10 +233,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1150,
-      "start_state": "Full product + framing context on Slide A.",
-      "end_state": "Product scales 2.2x+ so internal core/screen fills stage while context drifts off-canvas.",
-      "naming_strategy": "!!{actor}, !!{actor}_ctx_l, !!{actor}_ctx_r",
-      "z_order_rule": "Core detail layer sits atop hero center.",
+      "start_state": "Framed image at centre.",
+      "end_state": "Move into a full-stage detail using a tighter crop.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "One picture is reused with native crop values.",
       "use_cases": [
         "Zoom into chip/OLED/UI"
       ],
@@ -251,10 +251,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1150,
-      "start_state": "Macro close-up filling center of Slide A.",
-      "end_state": "Macro shrinks into system hub while peripheral cards enter from off-canvas.",
-      "naming_strategy": "!!{actor}, !!{actor}_ctx_l, !!{actor}_ctx_r",
-      "z_order_rule": "Peripheral cards staged strictly outside [0,SW]x[0,SH] on Slide A.",
+      "start_state": "Full-stage detail crop.",
+      "end_state": "Pull the same image back to a centred portrait.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "Restore the wider field of view.",
       "use_cases": [
         "Macro detail -> full ecosystem"
       ],
@@ -269,10 +269,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Panel A centered, Panel B peeking/off-canvas right.",
-      "end_state": "Entire virtual canvas shifts left by dx so Panel B centers cleanly.",
-      "naming_strategy": "!!{actor}_pan_1..N",
-      "z_order_rule": "Uniform delta-x vector across all virtual canvas actors.",
+      "start_state": "Two views on a horizontal rail.",
+      "end_state": "Move to the next pair of cropped views.",
+      "naming_strategy": "!!{actor}::rail0..2",
+      "z_order_rule": "The shared panel crosses the stage.",
       "use_cases": [
         "Wide storyboard",
         "Multi-chapter horizontal tour"
@@ -288,10 +288,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Upper section centered; lower section staged off-canvas bottom.",
-      "end_state": "Upper section scrolls off-canvas top while lower section glides into center.",
-      "naming_strategy": "!!{actor}_sec_1..N",
-      "z_order_rule": "Strict negative delta-y scroll matching Apple web feel.",
+      "start_state": "Two bands of one source image.",
+      "end_state": "Scroll upwards to reveal the third band.",
+      "naming_strategy": "!!{actor}::band0..2",
+      "z_order_rule": "Keep the middle band visible.",
       "use_cases": [
         "Web-style product narrative scroll"
       ],
@@ -306,10 +306,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Actors positioned upper-right / center.",
-      "end_state": "Synchronized diagonal vector (-dx, -dy) shifts viewport smoothly across canvas.",
-      "naming_strategy": "!!{actor}_diag_1..N",
-      "z_order_rule": "Consistent diagonal vector prevents path crossings.",
+      "start_state": "Lower-right picture framing.",
+      "end_state": "Pan to the upper left and reframe the subject.",
+      "naming_strategy": "!!{actor}",
+      "z_order_rule": "A single moving picture changes its central crop.",
       "use_cases": [
         "Spatial map navigation"
       ],
@@ -324,10 +324,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Background glow, midground hero, foreground HUD aligned left.",
-      "end_state": "Layers translate at 0.35x / 1.0x / 1.55x horizontal speeds creating depth.",
-      "naming_strategy": "!!glow1, !!{actor}_mid, !!{actor}_fg",
-      "z_order_rule": "Strict Background < Midground < Foreground Z-order.",
+      "start_state": "Overview with a foreground macro crop.",
+      "end_state": "The foreground moves faster across the same source.",
+      "naming_strategy": "!!{actor}::background, !!{actor}::detail",
+      "z_order_rule": "The detail stays in front.",
       "use_cases": [
         "Depth separation across editorial splits"
       ],
@@ -360,10 +360,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1200,
-      "start_state": "Cutout frame/ring centered around next-scene preview.",
-      "end_state": "Cutout portal scales 12x off-canvas while inner scene expands to full frame.",
-      "naming_strategy": "!!{actor}_portal, !!{actor}_inner",
-      "z_order_rule": "Portal PNG/ring sits above inner scene.",
+      "start_state": "Circular crop of a single source photo.",
+      "end_state": "Expand the portal into a rectangular view.",
+      "naming_strategy": "!!{actor}::iris",
+      "z_order_rule": "The picture uses native slide geometry.",
       "use_cases": [
         "Opening title fly-through",
         "Entering device/lens"
@@ -613,10 +613,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "Two opaque gate panels meeting at x=6.666\" concealing hero underneath.",
-      "end_state": "Left & right gates slide outward off-canvas revealing hero subject.",
-      "naming_strategy": "!!{actor}_gate_l, !!{actor}_gate_r, !!{actor}_hero",
-      "z_order_rule": "Gates sit strictly above concealed hero on Slide A.",
+      "start_state": "Two cropped picture halves meet over the wider view.",
+      "end_state": "Gates part to reveal the same photograph at a different scale.",
+      "naming_strategy": "!!{actor}::gate0..1, !!{actor}::inside",
+      "z_order_rule": "Two detail crops sit over the main photo.",
       "use_cases": [
         "Dramatic keynote act reveal"
       ],
@@ -628,19 +628,19 @@
       "transition_id": "accordion_reveal",
       "category": "F_advanced_reveal",
       "display_name": "Accordion Reveal",
-      "native_mode": "media_assisted",
+      "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1100,
-      "start_state": "10 vertical image strips (`!!slice_0..9`, +0.012\" overlap) staggered/compressed.",
-      "end_state": "Strips align seamlessly into a continuous full-width visual canvas.",
-      "naming_strategy": "!!slice_0..9",
-      "z_order_rule": "Requires 10 pre-sliced PNG strips with +0.012in seam overlap.",
+      "start_state": "Ten staggered vertical strips from a single picture.",
+      "end_state": "Join the strips into one continuous image.",
+      "naming_strategy": "!!{actor}::slat0..9",
+      "z_order_rule": "Native crops with fractional overlap soften seams.",
       "use_cases": [
         "Editorial poster reveal",
         "Hardware silhouette shatter/assemble"
       ],
       "fallback": "Single full image fade-in.",
-      "media_note": "Uses Pillow-sliced PNG strips with +0.012in anti-aliasing overlap."
+      "media_note": "Ten editable native crops share a single picture with fractional overlap."
     },
     {
       "number": 36,
@@ -650,10 +650,10 @@
       "native_mode": "native_morph",
       "requires_bridge": false,
       "duration_ms": 1050,
-      "start_state": "Compact rounded-pill or circular aperture framing a preview.",
-      "end_state": "Aperture expands to full-stage framing card as interior copy builds in.",
-      "naming_strategy": "!!{actor}_mask",
-      "z_order_rule": "Aperture sits cleanly behind Stage-4 typography.",
+      "start_state": "Small rounded image aperture.",
+      "end_state": "Expand to a wide rounded picture.",
+      "naming_strategy": "!!{actor}::window",
+      "z_order_rule": "Adjust geometry and crop together.",
       "use_cases": [
         "Focus reveal",
         "Window opening"

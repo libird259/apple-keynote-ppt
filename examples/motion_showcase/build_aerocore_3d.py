@@ -88,7 +88,7 @@ def _make_chip_texture(tex_path: Path) -> Path:
     return tex_path
 
 
-def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height: int = 960) -> None:
+def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height: int = 960, *, studio=None) -> None:
     import bmesh
     import bpy
     from mathutils import Vector
@@ -306,7 +306,7 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
     add_bevel_cylinder("Hub_Inlay", 0.25, 0.016, 0.345, mat_ti, bevel_w=0.006, grp_list=grp_impeller)
     add_bevel_cylinder("Rotor_Axle", 0.078, 0.02, 0.359, mat_copper, bevel_w=0.006, grp_list=grp_impeller)
 
-    # 5. Precision Outer Louver Shroud (28 radial vanes) + LED Ring
+    # 5. Precision Outer Louver Shroud (56 radial vanes) + LED Ring
     for i in range(56):
         ang = i * (2 * math.pi / 56)
         bpy.ops.mesh.primitive_cube_add(size=1.0, location=(1.18 * math.cos(ang), 1.18 * math.sin(ang), 0.08))
@@ -353,6 +353,13 @@ def _run_in_blender(out_dir: Path, samples: int = 64, width: int = 1280, height:
     bpy.ops.object.shade_smooth()
     sap_rim.data.materials.append(mat_ti_light)
     grp_top.append(sap_rim)
+
+    if studio:
+        studio(scene, out_dir, {
+            "foot": grp_bottom, "board": grp_pcb, "copper": grp_heatsink,
+            "rotor": grp_impeller, "grille": grp_shroud, "dial": grp_top,
+        })
+        return
 
     # Export clean GLB of assembled AeroCore S1 for native PowerPoint 3D slide
     glb_path = out_dir / "aerocore_s1.glb"
