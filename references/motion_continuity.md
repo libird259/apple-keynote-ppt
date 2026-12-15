@@ -4,6 +4,25 @@ Build presentations where **primary visual subjects continuously move, split, me
 
 ---
 
+## Content-only sequences
+
+```python
+from scripts import DeckBuilder
+
+deck = DeckBuilder()
+deck.sequence(allow_demo_assets=False, scenes=[
+    {"title": "智能宠物饮水机", "artwork": "product.png"},
+    {"title": "滤芯结构", "effect": "infinite_push_in"},
+    {"title": "噪声测试", "artwork": None},
+    {"title": "结论", "notes": "总结测试结果"},
+])
+deck.save("product.pptx")
+```
+
+Supply your own image or omit the image and the named effect. An unnamed step uses a 400 ms fade, retains existing slide content and transitions, and fits the full supplied picture. Images carry forward until explicitly cleared. Set a transition on the destination scene.
+
+For sequences containing artwork or existing slides, the default rejects effects that require gallery assets before inserting any slides. Set `allow_demo_assets=False` for the same protection on text-only projects. Named presets without pictures or existing slides still work for gallery demonstrations. This option applies to `sequence()` only.
+
 ## Core Abstractions (`actor_registry.py`, `continuity_engine.py`)
 
 | Concept | Module | Role |

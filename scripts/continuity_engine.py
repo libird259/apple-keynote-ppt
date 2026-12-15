@@ -8,11 +8,12 @@ from typing import Any
 
 from lxml import etree
 from pptx.oxml.ns import qn
+from pptx.util import Inches
 
 from .choreography_engine import ChoreographyEngine, get_transition_spec
 from .exceptions import InvalidParameterError
 from .morph_engine import inspect_transition, set_morph
-from .picture_moves import PICTURE_MOVES, validate_artwork
+from .picture_moves import PICTURE_MOVES, validate_artwork, validate_picture
 
 AKP_BRIDGE_EXT_URI = "{C2D7E8A1-3F54-4B90-9A12-8D4E5F6A7B01}"
 AKP_BRIDGE_NS = "https://github.com/libird259/apple-keynote-ppt/ns/bridge"
@@ -274,12 +275,51 @@ class ContinuityEngine:
             bridge_manager=self.deck.bridge_manager,
         )
 
+    def _content_pose(self, page, scene, artwork, *, reserve_photo=False):
+        """Keep existing content intact. Fit the entire supplied image into its own space."""
+        if len(page.shapes):
+            return
+        w, h = self.deck.sw, self.deck.sh
+        title = scene.get("title")
+        if artwork is not None:
+            pic = page.shapes.add_picture(str(artwork), 0, 0)
+            iw, ih = pic.image.size
+            top = .22*h if title else 0
+            scale = min(w/iw, (h-top)/ih)
+            pic.width, pic.height = Inches(iw*scale), Inches(ih*scale)
+            pic.left = (Inches(w)-pic.width)//2
+            pic.top = Inches(top)+(Inches(h-top)-pic.height)//2
+            pic.name = "!!" + (scene.get("actor") or "seq_actor").lstrip("!")
+        if title:
+            photo = artwork is not None or reserve_photo
+            self.deck.text(page, .06*w, 0, .88*w, .22*h if photo else h, title,
+                           size=(30 if photo else 48)*min(w/(40/3), h/7.5),
+                           bold=True, align="c", anchor="m", name="content_title")
+
+    def _content_step(self, current, target, scene, artwork, duration, reserve_photo):
+        """A missing effect never implicitly selects a product demonstration."""
+        order = list(self.deck.prs.slides)
+        pos = order.index(current) + 1
+        if target is None:
+            target = self.deck.new_slide()
+            if pos < len(order):
+                ids = self.deck.prs.slides._sldIdLst
+                ids.insert(pos, ids[-1])
+                self.deck.bridge_manager.rebuild(self.deck)
+        elif order.index(target) != pos:
+            raise InvalidParameterError("A sequence requires adjacent slides")
+        self._content_pose(target, scene, artwork, reserve_photo=reserve_photo)
+        if not is_bridge_slide(target):
+            self.deck.set_transition(target, kind="fade", dur=duration, mode="preserve")
+        return target
+
     def sequence(
         self,
         *,
         scenes: list[dict[str, Any]],
         mode: str = "continuous",
         advance: str = "single_click",
+        allow_demo_assets: bool | None = None,
     ) -> list[Any]:
         """Link 2+ scenes into a continuous multi-step chain with optional auto-playing bridge beats.
 
@@ -287,6 +327,8 @@ class ContinuityEngine:
             scenes: List of dicts with optional keys `slide`, `title`, `effect`, `artwork`, `actor`, `target_actors`, `duration_ms`, `is_bridge`.
             mode: `"continuous"` (propagates Morph continuity) or `"editorial"` (gentle transitions).
             advance: `"single_click"` (intermediate bridge beats auto-advance via `advTm=50`) or `"per_slide"`.
+            allow_demo_assets: False rejects named effects that would inject example media
+                or labels. Default to False for supplied pictures or prebuilt slides.
         """
         if len(scenes) < 2:
             raise InvalidParameterError("sequence() requires at least 2 scenes")
@@ -299,36 +341,61 @@ class ContinuityEngine:
         # when the user has locked the number of content slides.
         if scenes[0].get("is_bridge") or scenes[-1].get("is_bridge"):
             raise InvalidParameterError("A bridge must be between two content slides")
-        # Validate image inputs before any slides are inserted.
-        for cfg in scenes[1:]:
-            if cfg.get("effect"):
-                get_transition_spec(cfg["effect"])
-            validate_artwork(cfg.get("effect"), cfg.get("artwork"))
         if not automatic:
             scenes = [s for s in scenes if not s.get("is_bridge")]
+        # Resolve asset inheritance before touching the presentation, including slide one.
+        if allow_demo_assets is None:
+            allow_demo_assets = not any(
+                s.get("artwork") is not None or s.get("slide") is not None for s in scenes
+            )
+        pictures = []
+        artwork = None
+        for i, cfg in enumerate(scenes):
+            effect = cfg.get("effect") if i else None
+            if effect:
+                get_transition_spec(effect)
+                validate_artwork(effect, cfg.get("artwork"))
+            elif cfg.get("artwork") is not None:
+                validate_picture(cfg["artwork"])
+            artwork = cfg.get("artwork", artwork) if not effect or effect in PICTURE_MOVES else None
+            pictures.append(artwork)
+            if effect and not allow_demo_assets and artwork is None:
+                raise InvalidParameterError(
+                    f"Scene {i+1}: {effect} would use demo assets. Omit effect or supply a picture move with artwork."
+                )
+            if not effect and (i or not scenes[1].get("effect")):
+                if cfg.get("slide") is None and not cfg.get("title") and artwork is None:
+                    raise InvalidParameterError(f"Scene {i+1} requires a title, slide or artwork")
         first = scenes[0]
         current = first.get("slide") or self.deck.new_slide(notes=first.get("notes", ""))
         result = [current]
-        artwork = first.get("artwork")
+        # A different destination picture must not replace the opening image.
+        if not scenes[1].get("effect") or (pictures[0] and pictures[0] != pictures[1]):
+            self._content_pose(current, first, pictures[0])
         for idx, nxt in enumerate(scenes[1:]):
             prev = scenes[idx]
-            effect = nxt.get("effect") or ("hero_to_feature" if idx == 0 else "object_to_object")
-            duration = int(nxt.get("duration_ms", get_transition_spec(effect).duration_ms))
-            artwork = nxt.get("artwork", artwork) if effect in PICTURE_MOVES else None
+            effect = nxt.get("effect")
+            default_ms = get_transition_spec(effect).duration_ms if effect else 400
+            duration = int(nxt.get("duration_ms", default_ms))
+            artwork = pictures[idx+1]
             target = nxt.get("slide")
             if nxt.get("is_bridge") and target is None:
                 target = manager.create_bridge_slide(
                     self.deck, after_logical_slide=manager.page_map.physical_to_logical[self.deck._slide_num(current)],
-                    transition_id=effect, morph_dur_ms=duration, adv_tm_ms=int(nxt.get("adv_tm_ms", 50)),
+                    transition_id=effect or "content", morph_dur_ms=duration, adv_tm_ms=int(nxt.get("adv_tm_ms", 50)),
                 )
-            _, dest, _ = self.choreography.apply(
-                effect, source_slide=current, target_slide=target,
-                actor=nxt.get("actor") or prev.get("actor") or "seq_actor",
-                target_actors=nxt.get("target_actors"), duration_ms=duration,
-                stagger_ms=int(nxt.get("stagger_ms", 75)),
-                title_a=prev.get("title"), title_b=nxt.get("title"), artwork=artwork,
-                bridge_manager=manager if automatic and not (prev.get("is_bridge") or nxt.get("is_bridge")) else None,
-            )
+            if effect:
+                _, dest, _ = self.choreography.apply(
+                    effect, source_slide=current, target_slide=target,
+                    actor=nxt.get("actor") or prev.get("actor") or "seq_actor",
+                    target_actors=nxt.get("target_actors"), duration_ms=duration,
+                    stagger_ms=int(nxt.get("stagger_ms", 75)),
+                    title_a=prev.get("title"), title_b=nxt.get("title"), artwork=artwork,
+                    bridge_manager=manager if automatic and not (prev.get("is_bridge") or nxt.get("is_bridge")) else None,
+                )
+            else:
+                reserve = idx+2 < len(scenes) and scenes[idx+2].get("effect") in PICTURE_MOVES
+                dest = self._content_step(current, target, nxt, artwork, duration, reserve)
             if nxt.get("notes"):
                 dest.notes_slide.notes_text_frame.text = nxt["notes"]
             if mode == "editorial" and not self.deck.reduced_motion:

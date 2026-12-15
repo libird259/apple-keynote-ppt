@@ -666,9 +666,11 @@ class DeckBuilder:
         scenes: list[dict[str, Any]],
         mode: str = "continuous",
         advance: str = "single_click",
+        allow_demo_assets: bool | None = None,
     ):
-        """Chain multiple scenes together with continuous Morph propagation and optional Bridge Slides."""
-        return self.continuity.sequence(scenes=scenes, mode=mode, advance=advance)
+        """Use allow_demo_assets=False to forbid bundled presets in a client sequence."""
+        return self.continuity.sequence(scenes=scenes, mode=mode, advance=advance,
+                                        allow_demo_assets=allow_demo_assets)
 
     def add_bridge_slide(
         self,

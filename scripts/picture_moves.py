@@ -20,6 +20,11 @@ def validate_artwork(effect, artwork):
         return
     if effect not in PICTURE_MOVES:
         raise InvalidParameterError(f"{effect} does not accept a single artwork image")
+    validate_picture(artwork)
+
+
+def validate_picture(artwork):
+    """Validate a scene image even when it has no named camera effect."""
     with Image.open(artwork) as im:
         if im.format not in ("JPEG", "PNG"):
             raise InvalidParameterError("Use a PNG or JPEG for picture moves")
