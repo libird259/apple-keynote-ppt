@@ -145,6 +145,19 @@ def test_intensity_and_reduced_motion(tmp_path):
     assert sorted(set(durations)) == durations
 
 
+def test_component_intervals_do_not_overlap(tmp_path):
+    src = tmp_path / "part.png"
+    Image.new("RGBA", (180, 100), "red").save(src)
+    for count in (2, 6, 8):
+        brief = PresentationBrief(
+            "Assembly", slides_input=[SlideInput("Layers", assets=[str(src)] * count, content_kind="architecture")]
+        )
+        deck = DeckBuilder.from_brief(brief, cache_dir=tmp_path)
+        pieces = [sh for sh in deck.prs.slides[0].shapes if sh.name.startswith("!!asset_")]
+        assert len(pieces) == count
+        assert all(a.left + a.width < b.left for a, b in zip(pieces, pieces[1:]))
+
+
 def test_no_invented_content(tmp_path):
     with pytest.raises(InvalidParameterError, match="slides_input"):
         DeckBuilder.from_brief(PresentationBrief("Idea only"), cache_dir=tmp_path)

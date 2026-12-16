@@ -89,7 +89,8 @@ class _Stage:
             with Image.open(path) as img:
                 iw, ih = img.size
                 crop = None
-                if len(self.content.assets) == 1 and "A" in img.getbands() and not frame:
+                independent = len(self.content.assets) == 1 or self.spec.layout == "exploded_view"
+                if independent and "A" in img.getbands() and not frame:
                     crop = img.getchannel("A").getbbox()
             if crop:
                 lft, top, right, bottom = crop
@@ -155,10 +156,13 @@ class _Stage:
         elif count > 1:
             self.copy(0.73, 0.23, 11.87, 1.92, size=36)
             if layout == "exploded_view" and count <= 8:
-                gate = min(4.12, 20.8 / count)
+                # Reserve separate horizontal intervals even when the transparent
+                # margins of the supplied plates differ.
+                gap = 0.12
+                gate = min(4.12, (self.w - 0.96 - (count - 1) * gap) / count)
                 for i in range(count):
                     t = i / (count - 1)
-                    self.photo(i, (0.26 + t * (self.w - 0.52 - gate), 4.65 - 2.93 * t, gate, 2.84))
+                    self.photo(i, (0.48 + t * (self.w - 0.96 - gate), 5.01 - 2.82 * t, gate, 2.1))
             else:
                 cols = math.ceil(math.sqrt(count * 1.7))
                 cw, ch = (self.w - 1.32) / cols, 4.88 / math.ceil(count / cols)
