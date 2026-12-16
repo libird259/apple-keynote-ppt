@@ -187,6 +187,7 @@ class DeckBuilder:
         self.continuity = ContinuityEngine(self)
         self.text_matcher = SmartTextMatcher()
         self.art_director = ArtDirector()
+        self.direction_plan: ArtDirectionPlan | None = None
         self._slide_index_map: dict[int, int] = {
             sl.slide_id: idx + 1 for idx, sl in enumerate(self.prs.slides)
         }
@@ -595,6 +596,19 @@ class DeckBuilder:
 
     def clear_generated_animations(self, s) -> int:
         return self.motion.clear_generated_animations(s)
+
+    @classmethod
+    def from_brief(cls, brief: PresentationBrief, *, auto_advance: bool = False, cache_dir=None):
+        """Render the supplied content and expose the resolved storyboard on direction_plan."""
+        from .directed_slides import render_brief
+
+        plan = ArtDirector().design(brief)
+        deck = cls(brief.goal, theme=plan.theme, motion_intensity=plan.motion_intensity,
+                   copy_mode=plan.copy_mode, allow_bridge_slides=brief.allow_bridge_slides,
+                   strict_slide_count=brief.strict_slide_count, cache_dir=cache_dir)
+        render_brief(deck, brief.slides_input, plan, auto_advance=auto_advance)
+        deck.direction_plan = plan
+        return deck
 
     def plan_art_direction(self, brief: PresentationBrief) -> ArtDirectionPlan:
         return self.art_director.design(brief)

@@ -9,6 +9,10 @@
 
 Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
 
+## Automatic direction
+
+Use `DeckBuilder.from_brief(brief)` for a live deck or add `auto_advance=True` for timed playback. The director checks actual picture and value movement and reserves reading time for dense slides. See the [guide](./references/art_direction.md) and [three worked examples](./examples/directed/build_directed.py).
+
 ## 36 transitions · Selected moves
 
 [![Watch the 1080p highlights](./docs/previews/launch.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/highlights.mp4)

@@ -1,6 +1,51 @@
 # Art Direction System (`scripts/art_director.py`)
 
-Design decisions are compiled into an `ArtDirectionPlan` **before** any slide shapes are created.
+The director proposes a storyboard from the brief, then checks which subjects actually move when the slides are drawn. The resolved plan is available as `deck.direction_plan`.
+
+## Build a new presentation
+
+```python
+from scripts import DeckBuilder, PresentationBrief, SlideInput
+
+brief = PresentationBrief(
+    goal="Explain the distribution", product_type="research",
+    occasion="academic_defense", duration_min=0.5,
+    slides_input=[
+        SlideInput("Illustrative sample", content_kind="data",
+                   series=[("Group A", 8), ("Group B", 12)], unit="items"),
+        SlideInput("Group B", content_kind="metric",
+                   metric_label="Group B", metrics=["12 items"]),
+        SlideInput("What was counted?", points=["Items in each group."],
+                   speaker_notes="Explain the sampling method.", must_be_static=True),
+    ],
+)
+deck = DeckBuilder.from_brief(brief)
+deck.save("live.pptx")
+timed = DeckBuilder.from_brief(brief, auto_advance=True)
+timed.save("timed.pptx")
+print(timed.direction_plan.to_dict())
+```
+
+The example uses invented counts for illustration. Replace them with supplied values. Charts use editable PowerPoint shapes and text. Each series requires finite, nonnegative values in one unit and its own slide without pictures. A repeated number only transfers when the row label, display value and unit match. Keep labels distinct.
+
+### Picture poses
+
+Pass PNG or JPEG paths in `SlideInput.assets`. Reuse exactly the same path for the same subject across pages.
+
+| content_kind | Composition |
+|---|---|
+| `product`, `feature` | Place the image opposite the copy. A single transparent picture can shed empty margins. |
+| `assembly`, `architecture` | Supply registered transparent layers back to front. They share a camera gate in the assembly and spread apart for inspection. |
+| `device`, `screen` | Show the screenshot with a bezel or give it the full canvas. Leave the screen title empty for an edge-to-edge 16∶9 screenshot. |
+| `detail` | Crop around normalized `focus=(x,y)` with `detail_zoom` of at least 1. |
+
+### Timing and verification
+
+The director respects explicit content roles and estimates reading time from text length, specifications and series length. It allows at most two consecutive Morph transitions. A stationary subject gets a dissolve. Static pages have no entrance effect. The reduced-motion setting suppresses Morph. A timed deck writes automatic advance on every page including the first, the last and the fallback path on Morph pages.
+
+The sum of holds and transitions matches the requested time rounded to milliseconds. Transitions use at most 35% of the plan. PowerPoint video export may round timings to frames. Check the actual recording for cues that must land on a precise frame. A live deck uses manual advance and reports the same holds as speaking guidance.
+
+Build all three examples with `python examples/directed/build_directed.py`. On Windows with PowerPoint, add `--export` for video and slides. The optional `--redraw-screen` regenerates the original software example from editable shapes. Outputs go to `build/directed`.
 
 ## Inputs (`PresentationBrief`)
 - `goal`: Primary outcome the presenter wants the audience to remember.
@@ -15,7 +60,7 @@ Design decisions are compiled into an `ArtDirectionPlan` **before** any slide sh
 1. **Visual Dominance**: Every slide designates one visual hero (product render, macro detail, giant numeral, chart, or mockup).
 2. **Open-Canvas Breathing Room**: Mix open layouts (`hero_product`, `giant_typography`, `giant_metric`, `ambient_minimal`, `cinematic_split`, `technical_specification`) with structured layouts (`bento_grid`, `process_flow`) instead of boxing every bullet inside rounded rectangles.
 3. **One Accent Per Slide**: Reserve primary accent gradients for the single focal takeaway on each slide.
-4. **Adaptive Pacing**: High-impact Morph transitions (`1050–1200 ms`) alternate with calm legibility beats (`STATIC_READ` / `SUBTLE_ENTRANCE`) on specification and data slides.
+4. **Adaptive pacing** uses longer poses for physical reveals, faster screen interactions and calm reading intervals for dense material.
 
 ## Usage
 ```python

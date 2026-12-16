@@ -1,4 +1,5 @@
 """Storyboard & Transition Planner connecting ArtDirector, MotionIntensity, and ContinuityEngine."""
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -31,6 +32,8 @@ class StoryboardBeat:
     narrative_meaning: str = ""
     recommended_transition: str = "hero_to_feature"
     duration_ms: int = 950
+    transition_kind: str = "morph"
+    reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -40,70 +43,118 @@ class TransitionPlanner:
     """Plans meaningful cross-slide transitions matched to layout transitions & MotionIntensity."""
 
     def __init__(self, intensity: MotionIntensity | str = MotionIntensity.BALANCED) -> None:
-        self.intensity = intensity if isinstance(intensity, MotionIntensity) else MotionIntensity(str(intensity).lower())
+        self.intensity = (
+            intensity if isinstance(intensity, MotionIntensity) else MotionIntensity(str(intensity).lower())
+        )
 
-    @staticmethod
-    def recommend_transition(from_layout: str, to_layout: str, intensity: MotionIntensity) -> tuple[str, int]:
+    # Pick an action that explains the relationship between the two layouts.
+    # Generic pairs get a dissolve, not an unrelated product demonstration.
+    PAIRS = {
+        ("hero_product", "feature_spotlight"): ("hero_to_feature", 840),
+        ("hero_product", "exploded_view"): ("radial_explode", 1330),
+        ("hero_product", "macro_detail"): ("infinite_push_in", 1150),
+        ("macro_detail", "hero_product"): ("infinite_pull_out", 1020),
+        ("giant_typography", "hero_product"): ("typography_to_object", 1120),
+        ("hero_product", "giant_typography"): ("object_to_typography", 810),
+        ("feature_spotlight", "macro_detail"): ("feature_to_detail", 880),
+        ("macro_detail", "exploded_view"): ("detail_to_overview", 1040),
+        ("exploded_view", "process_flow"): ("grid_to_architecture", 850),
+        ("exploded_view", "hero_product"): ("magnetic_assembly", 1220),
+        ("process_flow", "hero_product"): ("architecture_to_product", 1190),
+        ("device_showcase", "full_bleed"): ("device_to_fullscreen", 770),
+        ("full_bleed", "device_showcase"): ("fullscreen_to_device", 690),
+        ("device_showcase", "feature_spotlight"): ("ui_element_extraction", 650),
+        ("full_bleed", "feature_spotlight"): ("ui_element_extraction", 620),
+        ("feature_spotlight", "device_showcase"): ("ui_element_reintegration", 600),
+        ("device_showcase", "device_showcase"): ("cross_device_handoff", 680),
+        ("giant_metric", "data_visualization"): ("number_to_chart", 740),
+        ("data_visualization", "giant_metric"): ("chart_to_metric", 820),
+        ("timeline", "feature_spotlight"): ("timeline_to_feature", 750),
+        ("gallery", "bento_grid"): ("bento_magnetic_merge", 920),
+        ("before_after", "bento_grid"): ("bento_magnetic_merge", 940),
+        ("exploded_view", "bento_grid"): ("bento_magnetic_merge", 960),
+    }
+
+    @classmethod
+    def recommend_transition(cls, from_layout: str, to_layout: str, intensity: MotionIntensity) -> tuple[str, int]:
         if intensity == MotionIntensity.MINIMAL:
-            return ("object_to_object", 700)
+            return "fade", 240
+        action, ms = cls.PAIRS.get(
+            (from_layout, to_layout),
+            {
+                "exploded_view": ("radial_explode", 1210),
+                "macro_detail": ("infinite_push_in", 1060),
+                "gallery": ("continuous_horizontal_pan", 860),
+                "closing_statement": ("fade", 530),
+                "technical_specification": ("fade", 290),
+                "data_visualization": ("fade", 350),
+                "process_flow": ("fade", 380),
+                "device_showcase": ("fade", 420),
+                "bento_grid": ("bento_magnetic_merge", 980),
+            }.get(to_layout, ("fade", 400)),
+        )
+        factor = {"balanced": 0.86, "cinematic": 1.09, "showcase": 1.23}[intensity]
+        return action, round(ms * factor / 10) * 10
 
-        pair_map = {
-            ("hero_product", "feature_spotlight"): ("hero_to_feature", 1050),
-            ("hero_product", "exploded_view"): ("radial_explode", 1150),
-            ("hero_product", "macro_detail"): ("infinite_push_in", 1100),
-            ("giant_typography", "hero_product"): ("typography_to_object", 1050),
-            ("hero_product", "giant_typography"): ("object_to_typography", 1000),
-            ("feature_spotlight", "macro_detail"): ("feature_to_detail", 1050),
-            ("macro_detail", "exploded_view"): ("detail_to_overview", 1050),
-            ("exploded_view", "process_flow"): ("grid_to_architecture", 1050),
-            ("process_flow", "hero_product"): ("architecture_to_product", 1100),
-            ("device_showcase", "full_bleed"): ("device_to_fullscreen", 1100),
-            ("full_bleed", "device_showcase"): ("fullscreen_to_device", 1100),
-            ("giant_metric", "data_visualization"): ("number_to_chart", 1050),
-            ("data_visualization", "giant_metric"): ("chart_to_metric", 1050),
-            ("timeline", "feature_spotlight"): ("timeline_to_feature", 1050),
-            ("gallery", "bento_grid"): ("bento_magnetic_merge", 1150),
-            ("before_after", "bento_grid"): ("bento_magnetic_merge", 1150),
-            ("exploded_view", "bento_grid"): ("bento_magnetic_merge", 1150),
-        }
-        if (from_layout, to_layout) in pair_map:
-            return pair_map[(from_layout, to_layout)]
-        if to_layout == "bento_grid":
-            return ("bento_magnetic_merge", 1150)
-        if to_layout == "exploded_view":
-            return ("radial_explode", 1150)
-        if to_layout == "device_showcase":
-            return ("fullscreen_to_device", 1050)
-        if to_layout == "gallery":
-            return ("continuous_horizontal_pan", 1000)
-        if to_layout == "closing_statement":
-            return ("object_to_typography", 950)
-        return ("hero_to_feature" if intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE) else "object_to_object", 950)
+    def build_storyboard(self, slides_plan: list[Any], *, profile="general", outline=False) -> list[StoryboardBeat]:
+        """Compile proposals. Only explicitly shared pictures or values establish identity."""
+        beats = []
+        for source, dest in zip(slides_plan, slides_plan[1:]):
+            prev = getattr(source, "subjects", [])
+            following = getattr(dest, "subjects", [])
+            shared = [name for name in prev if name in following]
+            action, ms = self.recommend_transition(source.layout, dest.layout, self.intensity)
+            reason = "layout"
+            if getattr(dest, "must_be_static", False):
+                action, ms, reason = "none", 0, "static"
+            elif self.intensity == MotionIntensity.MINIMAL:
+                action, ms, reason = "fade", 240, "reduced_motion"
+            elif dest.layout == "closing_statement" and source.layout in ("macro_detail", "full_bleed") and not shared:
+                action, ms, reason = "none", 0, "clean_cut"
+            elif dest.layout == "technical_specification":
+                action, ms, reason = "fade", 280, "reading"
+            elif profile == "research" and dest.layout not in (
+                "giant_metric",
+                "data_visualization",
+                "feature_spotlight",
+            ):
+                action, ms, reason = "fade", 320, "research_reading"
+            elif not outline and not shared:
+                action, ms, reason = "fade", min(490, ms), "new_subject"
+            elif shared and action == "fade" and dest.layout not in ("closing_statement", "data_visualization"):
+                action, ms, reason = (
+                    "object_to_object",
+                    {"balanced": 620, "cinematic": 830, "showcase": 960}[self.intensity.value],
+                    "shared_subject",
+                )
 
-    def build_storyboard(self, slides_plan: list[Any]) -> list[StoryboardBeat]:
-        """Generate explicit StoryboardBeat entries across all consecutive slide pairs."""
-        beats: list[StoryboardBeat] = []
-        for idx in range(len(slides_plan) - 1):
-            sa = slides_plan[idx]
-            sb = slides_plan[idx + 1]
-            trans, dur = self.recommend_transition(sa.layout, sb.layout, self.intensity)
-            hero_a = sa.visual_hero
-            hero_b = sb.visual_hero
-            handoff = hero_a
+            if action not in ("fade", "none"):
+                if any(b.recommended_transition == action for b in beats[-2:]):
+                    action, ms, reason = "fade", 360, "recent_repeat"
+                elif len(beats) >= 2 and all(b.transition_kind == "morph" for b in beats[-2:]):
+                    action, ms, reason = "fade", 390, "reading_pause"
+                elif profile == "software":
+                    ms = round(ms * 0.85 / 10) * 10
+                elif profile == "research":
+                    ms = min(ms, 640)
+
+            kind = action if action in ("fade", "none") else "morph"
             beats.append(
                 StoryboardBeat(
-                    from_slide=sa.slide_index,
-                    to_slide=sb.slide_index,
-                    prev_hero=hero_a,
-                    next_hero=hero_b,
-                    handoff_actor=handoff,
-                    persisting_actors=[handoff],
-                    exiting_actors=[f"{sa.layout}_secondary"],
-                    entering_actors=[f"{sb.layout}_copy"],
-                    eye_path=f"{sa.layout} focal -> {trans} -> {sb.layout} focal",
-                    narrative_meaning=f"Bridge '{sa.core_message}' into '{sb.core_message}' via {trans}",
-                    recommended_transition=trans,
-                    duration_ms=dur,
+                    from_slide=source.slide_index,
+                    to_slide=dest.slide_index,
+                    prev_hero=source.visual_hero,
+                    next_hero=dest.visual_hero,
+                    handoff_actor=shared[0] if shared and kind == "morph" else "",
+                    persisting_actors=shared,
+                    exiting_actors=[key for key in prev if key not in shared],
+                    entering_actors=[key for key in following if key not in shared],
+                    eye_path=f"{source.layout} -> {dest.layout}",
+                    narrative_meaning=f"{source.core_message} → {dest.core_message}",
+                    recommended_transition=action,
+                    duration_ms=ms,
+                    transition_kind=kind,
+                    reason=reason,
                 )
             )
         return beats

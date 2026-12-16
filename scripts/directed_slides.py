@@ -1,0 +1,246 @@
+"""Render a content-driven storyboard using native text, shapes and intact user pictures."""
+
+from __future__ import annotations
+
+import math
+import unicodedata
+
+from PIL import Image
+from pptx.util import Inches
+
+from .exceptions import InvalidParameterError
+from .morph_engine import set_slide_dwell
+from .picture_moves import picture_cover, validate_picture
+
+
+def _fit_size(text, width, height, size):
+    """Reserve more room for full-width glyphs and explicitly broken lines."""
+    lengths = [
+        sum(1.04 if unicodedata.east_asian_width(c) in "WF" else 0.61 for c in line) for line in text.split("\n")
+    ]
+    for pt in range(size, 11, -1):
+        lines = sum(max(1, math.ceil(n * pt / (width * 70))) for n in lengths)
+        if lines * pt * 1.4 <= height * 72:
+            return pt
+    raise InvalidParameterError(f"Text exceeds the available space. Split this passage: {text[:45]}")
+
+
+class _Stage:
+    def __init__(self, deck, content, spec):
+        self.deck, self.content, self.spec = deck, content, spec
+        self.slide = deck.new_slide(notes=content.speaker_notes)
+        self.w, self.h = deck.sw, deck.sh
+        self.secondary = deck.theme.color("fg_secondary")
+        self.accent = deck.theme.color("accent")
+        self.values = content.value_names()
+        self.boxes = {}
+
+    def text(self, box, text, size, *, key=None, color=None, bold=True, center=False):
+        if not text:
+            return
+        x, y, w, h = box
+        if key:
+            self.boxes[key] = box
+        self.deck.text(
+            self.slide,
+            x,
+            y,
+            w,
+            h,
+            text,
+            size=_fit_size(text, w, h, size),
+            color=color,
+            bold=bold,
+            name=key,
+            align="c" if center else "l",
+            anchor="m",
+        )
+
+    def copy(self, x, y, w, h, *, center=False, size=46):
+        c = self.content
+        rows = [*c.points, *(f"{a}    {b}" for a, b in c.specs)]
+        metrics = list(zip(c.metrics, self.values))
+        total = len(rows) + len(metrics)
+        if c.summary:
+            rows.insert(0, c.summary)
+            total += 1
+        if not total:
+            self.text((x, y, w, h), c.title, size, center=center)
+            return
+        header = min(1.32, h * 0.40) if c.title else 0
+        row_h = min((h - header) / total, 1.32 if metrics else 0.82)
+        top = y + (h - header - row_h * total) / 2
+        self.text((x, top, w, header), c.title, size, center=center)
+        top += header
+        for line in rows:
+            self.text((x, top, w, row_h), line, 21, color=self.secondary, bold=False, center=center)
+            top += row_h
+        for metric, key in metrics:
+            self.text((x, top, w, row_h), metric, 42, key=key, color=self.accent, center=center)
+            top += row_h
+
+    def photo(self, i, gate, *, zoom=None, frame=False):
+        path = self.content.assets[i]
+        key = self.spec.subjects[i]
+        x, y, w, h = gate
+        if zoom:
+            picture_cover(self.slide, path, key, gate, zoom=zoom, focus=self.content.focus)
+        else:
+            with Image.open(path) as img:
+                iw, ih = img.size
+                crop = None
+                if len(self.content.assets) == 1 and "A" in img.getbands() and not frame:
+                    crop = img.getchannel("A").getbbox()
+            if crop:
+                lft, top, right, bottom = crop
+                original = iw, ih
+                iw, ih = right - lft, bottom - top
+            scale = min(w / iw, h / ih)
+            gate = (x + (w - iw * scale) / 2, y + (h - ih * scale) / 2, iw * scale, ih * scale)
+            if frame:
+                px, py, pw, ph = gate
+                self.deck.rect(
+                    self.slide,
+                    px - 0.09,
+                    py - 0.09,
+                    pw + 0.18,
+                    ph + 0.18,
+                    fill="10141C",
+                    radius=0.12,
+                    line="77869C",
+                    lw=1,
+                )
+            pic = self.slide.shapes.add_picture(str(path), *(Inches(v) for v in gate))
+            if crop:
+                pic.crop_left, pic.crop_top = lft / original[0], top / original[1]
+                pic.crop_right, pic.crop_bottom = 1 - right / original[0], 1 - bottom / original[1]
+            pic.name = key
+        self.boxes[key] = gate
+
+    def chart(self):
+        c = self.content
+        self.copy(0.8, 0.66, 4.55, 6.1, size=38)
+        # A horizontal zero-baseline chart. Values remain editable Morph actors.
+        count = len(c.series)
+        row = min(1.16, 5.95 / count)
+        peak = max(v for _, v in c.series) or 1
+        for i, ((label, value), text) in enumerate(zip(c.series, c.series_text())):
+            y = (self.h - row * count) / 2 + i * row
+            key = self.values[len(c.metrics) + i]
+            self.text((5.92, y, 4.36, row * 0.53), label, 16, color=self.secondary, bold=False)
+            self.text((10.47, y, 2.26, row * 0.83), text, 24, key=key)
+            if value > 0:
+                self.deck.rect(
+                    self.slide,
+                    5.92,
+                    y + row * 0.59,
+                    4.29 * (value / peak),
+                    row * 0.13,
+                    fill=self.deck.theme.gradient("brand_grad"),
+                    radius=0.05,
+                )
+
+    def photos(self):
+        c = self.content
+        layout = self.spec.layout
+        count = len(c.assets)
+        if self.deck.theme.mode == "dark" and layout != "full_bleed":
+            cx = {"feature_spotlight": 4, "exploded_view": 6.67, "macro_detail": 3.75}.get(layout, 9.25)
+            self.deck.glow(self.slide, cx, 3.86, 5.65, self.accent, alpha=17, slot=1)
+        if count > 1 and c.content_kind.lower().strip() == "assembly":
+            # Registered transparent plates under one camera, in supplied back-to-front order.
+            self.copy(0.79, 0.6, 4.63, 6.22)
+            for i in range(count):
+                self.photo(i, (5.04, 0.37, 8.11, 6.76))
+        elif count > 1:
+            self.copy(0.73, 0.23, 11.87, 1.92, size=36)
+            if layout == "exploded_view" and count <= 8:
+                gate = min(4.12, 20.8 / count)
+                for i in range(count):
+                    t = i / (count - 1)
+                    self.photo(i, (0.26 + t * (self.w - 0.52 - gate), 4.65 - 2.93 * t, gate, 2.84))
+            else:
+                cols = math.ceil(math.sqrt(count * 1.7))
+                cw, ch = (self.w - 1.32) / cols, 4.88 / math.ceil(count / cols)
+                for i in range(count):
+                    self.photo(i, (0.66 + (i % cols) * cw, 2.23 + (i // cols) * ch, cw - 0.13, ch - 0.12))
+        elif layout == "full_bleed":
+            if any([c.summary, c.points, c.metrics, c.specs]):
+                self.copy(0.72, 0.12, 11.9, 2.22, size=32)
+                self.photo(0, (0.36, 2.4, 12.61, 4.96))
+            elif c.title:
+                self.text((0.64, 0.12, 12, 1.03), c.title, 33, center=True)
+                self.photo(0, (0, 1.21, self.w, 6.29))
+            else:
+                self.photo(0, (0, 0, self.w, self.h))
+        elif layout == "macro_detail":
+            self.photo(0, (0, 0, 7.54, self.h), zoom=c.detail_zoom)
+            self.copy(8.15, 0.57, 4.57, 6.36, size=41)
+        elif layout == "feature_spotlight":
+            self.photo(0, (0.48, 0.63, 6.94, 6.24))
+            self.copy(8, 0.63, 4.65, 6.24, size=38)
+        else:
+            self.copy(0.78, 0.66, 4.86, 6.18)
+            self.photo(0, (5.98, 0.52, 6.93, 6.46), frame=layout == "device_showcase")
+
+    def draw(self):
+        c = self.content
+        if c.series:
+            self.chart()
+        elif c.assets:
+            self.photos()
+        elif len(c.metrics) == 1 and not (c.points or c.specs):
+            self.text((0.85, 0.88, 11.63, 1.27), c.title, 32, center=True)
+            self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
+            self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
+        elif c.specs or c.points or c.metrics:
+            self.copy(0.97, 0.48, 11.39, 6.54, size=39)
+        else:
+            self.copy(0.86, 0.8, 11.61, 5.9, center=True, size=56)
+        return self
+
+
+def _validate(items):
+    if not items:
+        raise InvalidParameterError("Supply slides_input to render. Use ArtDirector.design for an outline.")
+    for i, c in enumerate(items, 1):
+        if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
+            raise InvalidParameterError(f"Slide {i} has no content")
+        if len(c.focus) != 2 or any(not 0 <= v <= 1 for v in c.focus):
+            raise InvalidParameterError(f"Slide {i} needs a normalized picture focus")
+        if not math.isfinite(c.detail_zoom) or c.detail_zoom < 1:
+            raise InvalidParameterError(f"Slide {i} requires detail_zoom >= 1")
+        if c.series and (c.assets or any(not math.isfinite(v) or v < 0 for _, v in c.series)):
+            raise InvalidParameterError(f"Slide {i} needs a separate, finite, nonnegative chart series")
+        for path in c.assets:
+            validate_picture(path)
+
+
+def render_brief(deck, items, plan, *, auto_advance):
+    """Resolve proposed movement against the actual geometry before encoding timings."""
+    _validate(items)
+    stages = [_Stage(deck, item, spec).draw() for item, spec in zip(items, plan.slides)]
+    for left, right, beat in zip(stages, stages[1:], plan.storyboard):
+        if beat.transition_kind != "morph":
+            continue
+        moving = [
+            key
+            for key in beat.persisting_actors
+            if key in left.boxes
+            and key in right.boxes
+            and max(abs(a - b) for a, b in zip(left.boxes[key], right.boxes[key])) >= 0.10
+        ]
+        if moving:
+            beat.handoff_actor = moving[0]
+            beat.eye_path = f"{left.boxes[moving[0]]} -> {right.boxes[moving[0]]}"
+        else:
+            beat.transition_kind = beat.recommended_transition = "fade"
+            beat.duration_ms = min(350, beat.duration_ms)
+            beat.handoff_actor = ""
+            beat.reason = "stationary"
+    plan.balance_timing()
+    for i, stage in enumerate(stages):
+        if i and stage.spec.transition_kind != "none":
+            deck.set_transition(stage.slide, kind=stage.spec.transition_kind, dur=plan.storyboard[i - 1].duration_ms)
+        if auto_advance:
+            set_slide_dwell(stage.slide, round(stage.spec.estimated_hold_sec * 1000))

@@ -9,6 +9,10 @@
 
 用可编辑的 PowerPoint 对象制作产品发布会、演示和答辩。可在 Codex、Claude Code 和 Antigravity 中使用。
 
+## 自动分镜
+
+用 `DeckBuilder.from_brief(brief)` 从真实内容生成手动演讲版，加 `auto_advance=True` 生成自动播放版。程序按图像和数值的实际位置决定能否接力，给数据页留出阅读时间。参见[分镜说明](./references/art_direction.md)和[硬件、软件、答辩三个示例](./examples/directed/build_directed.py)。
+
 ## 36 组转场 · 新版精选
 
 [![转场精选，点击观看 1080p 视频](./docs/previews/launch.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v2.3.0/highlights.mp4)

@@ -130,7 +130,7 @@ def _extract_transition_details(tr_el: etree._Element) -> dict[str, Any]:
     adv_click = _parse_bool_attr(tr_el.get("advClick"))
     adv_tm = _parse_int_attr(tr_el.get("advTm"))
 
-    kind = "unknown"
+    kind = "unknown" if len(tr_el) else "none"
     morph_option: str | None = None
     sound_name: str | None = None
     is_morph = False
@@ -252,6 +252,20 @@ def _insert_transition_in_schema_order(sld: etree._Element, el: etree._Element) 
     else:
         idx = len(sld)
     sld.insert(idx, el)
+
+
+def set_slide_dwell(slide, milliseconds: int) -> None:
+    """Set the auto-advance timer on both the Morph choice and its fallback."""
+    if not 0 < milliseconds <= 4294967295:
+        raise InvalidParameterError("Invalid slide dwell in milliseconds")
+    nodes = _find_direct_transition_nodes(slide._element)
+    if not nodes:
+        nodes = [etree.Element(qn("p:transition"))]
+        _insert_transition_in_schema_order(slide._element, nodes[0])
+    for node in nodes:
+        for tr in node.iter(qn("p:transition")):
+            tr.set("advClick", "0")
+            tr.set("advTm", str(milliseconds))
 
 
 def clear_transition(slide) -> int:

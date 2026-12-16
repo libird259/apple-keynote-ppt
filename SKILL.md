@@ -31,6 +31,8 @@ Build **editable, presentation-ready `.pptx` decks** where visual subjects conti
 
 ## Choose the playback path
 
+- For a new talk with real slide content, prefer `DeckBuilder.from_brief(brief)`. Populate `slides_input` with the actual text, notes, pictures and data. Use `auto_advance=True` for a separate timed copy. Inspect `deck.direction_plan` and verify the exported film. [Director guide](./references/art_direction.md) and [three worked examples](./examples/directed/build_directed.py).
+- Keep the same asset path across consecutive poses. To move a measurement from a chart, use its exact row label as `metric_label` and keep the displayed value and unit identical. Mark a reading page `must_be_static=True`. If only a goal is known, use `ArtDirector.design` for a proposal and obtain the missing content before rendering.
 - For user content call `deck.sequence(scenes=..., allow_demo_assets=False)`. Omit `effect` for a clean title or an existing slide. A scene can carry a PNG or JPEG through `artwork`. Clear it explicitly with `artwork=None`. If an effect requires gallery assets, choose a compatible picture move or preserve the user's slide. See the [content-only sequence example](./references/motion_continuity.md).
 - Use the [launch scenes](./scripts/launch_scenes.py) as examples of physically anchored Morph. Keep a dial value attached to its display, preserve the same sample bars as a waveform moves, and keep captions outside a rotating object’s entire path. Replace example hardware, labels and readings with user content before delivery.
 - For the seven-slide Graphite recording, compare the movie and PowerPoint export at the frame level. Follow [mastering instructions](./references/graphite.md) if the Office timebase causes repeated frames.
