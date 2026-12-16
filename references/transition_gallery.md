@@ -1,4 +1,4 @@
-# 36 Spatial Relay Transitions Catalog (`apple-keynote-ppt` v3.0.0)
+# 36 Spatial Relay Transitions Catalog (`apple-keynote-ppt` v3.1.0)
 
 See [Graphite](./graphite.md) to use a custom photograph with IDs 13–18, 20 and 34–36.
 

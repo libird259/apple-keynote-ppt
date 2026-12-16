@@ -1,101 +1,338 @@
 ---
 name: apple-keynote-ppt
 description: >-
-  Build cinematic, editable PowerPoint (.pptx) presentations with Apple Keynote-inspired visual
-  design, 36 spatial relay Morph transitions, continuous cross-slide actor choreography, 5-stage
-  motion timelines, multi-theme typography, optional Blender 3D studio renders, PowerPoint COM
-  export, and 3-tier automated visual/video QA. Activate when the user requests Apple Keynote or
-  Magic-Move style slides, fluid spatial transitions, product launch keynotes, hardware or software
-  showcases, defense or pitch decks needing structured motion, or upgrading an existing deck.
-  Do not force Apple styling onto plain corporate or standard template decks unless requested.
+  Build or upgrade editable PowerPoint (.pptx) presentations with
+  Apple Keynote-style cinematic motion: continuous cross-slide subject
+  choreography, 36 spatial Morph transitions, structured visual storytelling,
+  and automated QA. Use for product launches, hardware or software showcases,
+  pitch decks, academic defenses, and any deck needing fluid spatial motion.
+  Also use to upgrade an existing deck's transitions or add continuity to a
+  supplied PPTX. Supports Chinese and English content. Do not impose Apple-style
+  motion onto plain corporate or academic templates unless the user asks for it.
+  请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
   version: "3.1.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote PPT (`apple-keynote-ppt` v3.1.0 — Motion Continuity)
+# apple-keynote-ppt v3.1.0 — Operational Guide
 
-Build **editable, presentation-ready `.pptx` decks** where visual subjects continuously move, split, merge, zoom, and hand off focus across scenes—backed by `ArtDirection`, 36 named spatial relay transitions, auto-advancing Bridge Slides, OOXML motion timelines, optional Blender 3D & PowerPoint COM rendering, and 3-tier automated QA.
+## Purpose
 
----
-
-## Activation & Restraint Rules
-
-- **Respect User Scope & Slide Count**: Honor user-requested slide count, audience, language, and duration. When exact slide count is locked (`strict_slide_count=True`), never inject Bridge Slides or extra summary cards.
-- **Motion Intensity (`MotionIntensity`)**: Select `minimal`, `balanced`, `cinematic`, or `showcase` (`reduced_motion=True` automatically enforces `minimal` and preserves explicit non-Morph fades).
-- **No Unrequested Apple Branding & Strict Fact Grounding**: Never copy Apple trademarks/assets or invent metrics, benchmarks, or citations; mark demo data explicitly.
-- **Non-Destructive Existing Decks**: Preserve the original `.pptx` file untouched by default and write upgraded output to a new path.
+Produce editable `.pptx` files where visual subjects move continuously across
+slides rather than rebuilding disconnected layouts per page. The core loop is:
+plan the narrative, art-direct the storyboard, render slides with matched
+subject IDs, verify geometry, and check quality.
 
 ---
 
-## Choose the playback path
+## Task routing
 
-- For a short title use `SlideInput(title, text_motion="cascade")`, `"spring"` for one small rebound or `"tracking"` for a short full-width CJK headline. Keep reading pages quiet. Use `deck.sweep` on a fixed background or `deck.carry_across` for separate physical poses. Verify the decoded midpoint before promising uninterrupted motion.
-- For the user's own static model, use the [studio and timing guide](./references/kinetics.md) and [Sona example](./examples/directed/build_sona.py). Check a short low-resolution shot before the 240-frame Cycles run. Check that the final pose leaves space for editable type. Keep a native-only deck when embedded media would interfere with live navigation.
+Match the user's situation to a path before generating anything.
 
-- For a new talk with real slide content, prefer `DeckBuilder.from_brief(brief)`. Populate `slides_input` with the actual text, notes, pictures and data. Use `auto_advance=True` for a separate timed copy. Inspect `deck.direction_plan` and verify the exported film. [Director guide](./references/art_direction.md) and [three worked examples](./examples/directed/build_directed.py).
-- Keep the same asset path across consecutive poses. To move a measurement from a chart, use its exact row label as `metric_label` and keep the displayed value and unit identical. Mark a reading page `must_be_static=True`. If only a goal is known, use `ArtDirector.design` for a proposal and obtain the missing content before rendering.
-- For user content call `deck.sequence(scenes=..., allow_demo_assets=False)`. Omit `effect` for a clean title or an existing slide. A scene can carry a PNG or JPEG through `artwork`. Clear it explicitly with `artwork=None`. If an effect requires gallery assets, choose a compatible picture move or preserve the user's slide. See the [content-only sequence example](./references/motion_continuity.md).
-- Use the [launch scenes](./scripts/launch_scenes.py) as examples of physically anchored Morph. Keep a dial value attached to its display, preserve the same sample bars as a waveform moves, and keep captions outside a rotating object’s entire path. Replace example hardware, labels and readings with user content before delivery.
-- For the seven-slide Graphite recording, compare the movie and PowerPoint export at the frame level. Follow [mastering instructions](./references/graphite.md) if the Office timebase causes repeated frames.
-- Start with [Graphite](./references/graphite.md) for premium hardware, a moving studio reflection, registered part reveals or a supplied product photograph. Use [build_graphite.py](./examples/motion_showcase/build_graphite.py) as a working example. Default to the native-only edition for manual talks. Use the film edition when embedded video and automatic advance are appropriate. Use the reduced version for motion sensitivity.
-- Use the user's PNG or JPEG through `deck.transition(artwork=path, effect="infinite_push_in")` or `deck.sequence()`. IDs 13–18, 20 and 34–36 support intact image media with editable crops. Keep one focal point legible as the next one enters. Inspect midpoints and the final resting pose in a rendered video.
+**A — Topic only, no content yet**  
+Run `ArtDirector().design(brief)` with `slides_input=[]` to get a storyboard
+proposal. Show the outline and ask for real content before rendering.
+Read: [art_direction.md](./references/art_direction.md)
 
-- For a live talk with backtracking, set `allow_bridge_slides=False`. To make a separate live copy of an AKP showcase, call `scripts.continuity_engine.save_live_copy(source, output)`. In the recording variant, an automatic page can send Previous back to the same content.
-- For product reveals, review [the six-slide example](./examples/motion_showcase/build_relay.py). Match actual parts in a shared camera view. Keep one part in sight through the zoom. Use original user assets for client work. Bundled AeroCore parts, dashboard values and GLB are examples.
-- For an existing deck, preserve the supplied content. Bind to its shapes directly. The 36 presets generate demonstration layouts. Supply the effect on each destination scene and check actual geometry after saving.
-- Report structure, rendered frames and slideshow navigation separately. Single-edge entries and exits do not establish a visible handoff. See [release validation](./docs/validation-2.1.1.md).
+**B — Real content provided (text, images, data)**  
+Use `DeckBuilder.from_brief(brief)` with a fully populated `slides_input`.
+Add `auto_advance=True` for a separate timed copy.
+Default intensity: `cinematic` for hardware, `balanced` for software/defense.
+Read: [art_direction.md](./references/art_direction.md)
 
-## Core Motion Continuity Directives
+**C — Existing PPTX to upgrade**  
+Open non-destructively with `DeckBuilder.from_existing(path)`. Write output to
+a new path. Preserve all original text and pictures. Apply transitions to
+destination slides only.
+Read: [motion_continuity.md](./references/motion_continuity.md)
 
-Whenever the user requests Keynote-style fluid animations, seamless handoffs, continuous spatial camera moves, Magic Move, or immersive product storytelling:
+**D — Apple-launch-level product showcase**  
+Use `MotionIntensity.CINEMATIC` or `SHOWCASE`. Plan the subject chain before
+adding any slide. Register the product as a persistent actor across scenes with
+`deck.sequence()` or explicit `deck.transition()` + `deck.handoff()` calls.
+Check actual geometry in `deck.direction_plan` before saving.
+Read: [art_direction.md](./references/art_direction.md),
+[motion_choreography.md](./references/motion_choreography.md),
+[camera_language.md](./references/camera_language.md)
 
-1. **Plan Cross-Slide Chains First**: Build a continuous storyboard (`ArtDirector` + `TransitionPlanner`) before generating slides.
-2. **Track Persistent Subject Identity**: Register `!!` actor IDs (`ActorRegistry`) and spatial relationships so key objects stay connected across slides.
-3. **Prioritize Intentional Subject Handoffs**: Pick from the 36 spatial relays (`hero_to_feature`, `radial_explode`, `device_to_fullscreen`, `ui_element_extraction`, etc.) matched to narrative meaning.
-4. **Maintain Spatial Continuity**: Carry primary subjects forward cleanly instead of recreating unrelated shapes on every slide.
-5. **Eliminate Unrelated Per-Slide Rebuilds**: Do not treat disconnected slide generation + `add_morph()` as spatial choreography.
-6. **Avoid Uniform Motion Fatigue**: Never apply identical fly-in/fade presets to every slide.
-7. **Reject Decorative Glow Inflation**: Never fake motion continuity by matching `!!glow*`, footers, page numbers, or static backgrounds across slides.
-8. **Prefer Editable Native OOXML**: Drive PowerPoint Morph, `<p:timing>` easings, and `::` composite anchors first; isolate multi-beat gestures in auto-advancing Bridge Slides or explicitly labeled media when PowerPoint Morph cannot express them natively.
-9. **Contrast Reading Dwell vs High-Impact Beats**: Grant technical specification and chart slides calm reading dwell (`balanced`), while deploying `cinematic` / `showcase` choreography for product reveals and teardowns.
-10. **Render & Inspect Keyframes**: Always verify critical transitions in real PowerPoint renders (10-frame transition strips + SlideShow verification) when Windows Office is available.
+**E — 3D model supplied (.glb, .blend, .obj, .fbx)**  
+Use `scripts/blender_renderer.py` for Blender renders, or inject `.glb` via
+`powerpoint_com.run_com_pipeline()` on Windows with desktop PowerPoint.
+Both are optional — pure-Python generation continues without them.
+Read: [blender_workflow.md](./references/blender_workflow.md),
+[kinetics.md](./references/kinetics.md)
+
+**F — Live talk (manual paging, free backtracking)**  
+Set `allow_bridge_slides=False` on `DeckBuilder` **or** use
+`scripts.continuity_engine.save_live_copy(source, output)` to strip bridge
+slides from a finished showcase deck.
+
+⚠️ **Known gap**: `save_live_copy` removes bridge slides but does **not** clear
+`advTm` advance-timing attributes from regular content slides. A live copy from
+an auto-advance source deck will still auto-advance through content slides.
+To produce a fully manual deck, additionally clear every `advTm` value and set
+`advClick="1"` on each remaining slide's `<p:transition>` node after calling
+`save_live_copy`, or build the live deck separately with
+`DeckBuilder.from_brief(brief, auto_advance=False)`.
+
+**G — Auto-play, video recording, or promo film**  
+Use `DeckBuilder.from_brief(brief, auto_advance=True)` for the timed copy.
+For a video master with Blender inserts and a movie handoff, see
+[kinetics.md](./references/kinetics.md) and
+[motion_review.md](./references/motion_review.md).
+Verify the movie handoff frame before delivery — `audit_continuity` requires
+`movie_boundaries` with the actual first incoming render frame (not estimated
+from slide timing).
+
+**H — Academic defense, technical report, or low-motion talk**  
+Set `occasion="academic_defense"` or `reduced_motion=True` in
+`PresentationBrief`. Theme auto-selects `education`. Motion intensity falls to
+`minimal` or `balanced`. All Morph transitions become short fades.
+Read: [art_direction.md](./references/art_direction.md),
+[copywriting.md](./references/copywriting.md)
+
+**I — Partial edit (one section, single transition)**  
+Open with `DeckBuilder.from_existing(path)` and apply only to the target
+slides. Do not re-render untouched slides. Run `audit_continuity` on the
+modified range only.
 
 ---
 
-## 6-Stage Production Workflow
+## Default execution flow (paths B and D)
 
-### Stage 1: Narrative & Copywriting (`narrative_engine.py`)
-Choose `product_launch`, `academic_defense`, or `technical_presentation`. Distill one core idea per slide, link claims to `FactLedger`, and author natural presenter notes.
-- Load details on demand: [storytelling.md](./references/storytelling.md) · [copywriting.md](./references/copywriting.md)
+1. **Establish the narrative arc.** Identify the one idea per slide the
+   audience must retain. Confirm opening, escalation, reveal, and close before
+   writing any copy. Do not fabricate product metrics or citations.
 
-### Stage 2: Art Direction & Theme Selection (`art_director.py`, `theme_engine.py`, `layout_catalog.py`)
-Create an `ArtDirectionPlan` from actual `SlideInput` content: choose among 8 themes (`keynote_dark`, `keynote_light`, `pro_titanium`, `intelligence_gradient`, `wwdc_developer`, `liquid_glass`, `education`, `cinematic`), 20 layout archetypes, and reading-weighted dwell budgets.
-- Load details on demand: [art_direction.md](./references/art_direction.md) · [typography.md](./references/typography.md) · [layout_catalog.md](./references/layout_catalog.md)
+2. **Art-direct the storyboard.** Call `ArtDirector().design(brief)` or
+   populate `PresentationBrief.slides_input` with real `SlideInput` entries.
+   Inspect `plan.storyboard` to verify that subject handoffs are plausible
+   before calling `from_brief`.
 
-### Stage 3: Materials & Blender 3D Studio Renders (`material_engine.py`, `blender_renderer.py`)
-Use `liquid_glass`, `atmospheric_glow`, `device_mockup`, `floating_product`, and optional Blender 4.x studio renders (`.blend`, `.glb`, `.gltf`, `.obj`, `.fbx`) with soft contact shadows and crisp cutouts.
-- Load details on demand: [material_system.md](./references/material_system.md) · [blender_workflow.md](./references/blender_workflow.md)
+3. **Choose theme and intensity.**
 
-### Stage 4: Motion Continuity, 36 Transitions & 5-Stage Timelines (`continuity_engine.py`, `choreography_engine.py`, `motion_timeline.py`)
-Use `deck.transition(...)`, `deck.handoff(...)`, `deck.sequence(...)`, `MotionTimeline`, and optional `BridgeSlideManager` alongside `SmartTextMatcher` (preventing CJK title ghosting).
-- Load details on demand: [motion_continuity.md](./references/motion_continuity.md) · [transition_gallery.md](./references/transition_gallery.md) · [motion_choreography.md](./references/motion_choreography.md) · [camera_language.md](./references/camera_language.md)
+   | Occasion | Theme | Intensity |
+   |---|---|---|
+   | Hardware launch | `pro_titanium` | `cinematic` |
+   | Software launch | `liquid_glass` | `cinematic` |
+   | Developer talk | `wwdc_developer` | `balanced` |
+   | Academic defense | `education` | `balanced` or `minimal` |
+   | Pitch | `keynote_light` | `balanced` |
+   | Cinematic showcase | `keynote_dark` | `showcase` |
 
-### Stage 5: Optional PowerPoint COM Export & SlideShow Verification (`export_powerpoint.ps1`, `powerpoint_com.py`)
-On Windows with Microsoft PowerPoint, inject `.glb` 3D models, embed `.mp4` videos, attach `.wav` SFX, export PNGs/MP4 (`-UseTimings`), and verify live SlideShow forward/reverse/goto & Bridge auto-advance (`-VerifySlideShow`).
+4. **Render.** `DeckBuilder.from_brief(brief)` runs art direction, layout
+   selection, and transition encoding in one call. For a manual + timed pair:
 
-### Playback and review
+   ```python
+   from scripts import DeckBuilder, PresentationBrief, SlideInput, MotionIntensity
 
-- Reuse a stable subject ID and the same source image during a camera move. For repeated single-product views use cinematic framing. Reserve audio and reading time with `SlideInput(min_hold_sec=...)`. Keep the live copy manually advanced.
-- Check direct entries with `--continuity-profile standard`. A timer alone provides no visual transition. Only mark an intentional static or user cut. For a movie handoff provide the recording and measured incoming frame. Review the before/after frames, plus any dropout or double-contour strips.
-- Use the strict `showcase` audit only for long choreography demonstrations with at least eight distinct patterns, a five-page subject chain and a multi-actor sequence. Short talks use `standard`. See [motion review](./references/motion_review.md) for the 23-slide source, examples and limits.
+   brief = PresentationBrief(
+       goal="Sona Dial — a studio monitor knob",
+       occasion="product_launch",
+       product_type="hardware",
+       duration_min=4.0,
+       target_slides=12,
+       motion_intensity=MotionIntensity.CINEMATIC,
+       slides_input=[
+           SlideInput("Sona Dial", content_kind="cover", assets=["hero.png"]),
+           SlideInput("听见每一拍", content_kind="mechanism"),
+           # ... remaining slides
+       ],
+   )
+   live = DeckBuilder.from_brief(brief, auto_advance=False)
+   live.save("deck-live.pptx")
+   timed = DeckBuilder.from_brief(brief, auto_advance=True)
+   timed.save("deck-timed.pptx")
+   ```
 
-### Stage 6: 3-Tier Automated QA & Continuity Audit (`qa_runner.py`, `transition_audit.py`)
+5. **Check the plan.** Read `deck.direction_plan.to_dict()` and confirm that
+   transitions marked `morph` have a non-empty `handoff_actor`. A `morph` with
+   no persisting subjects produces no visible motion.
+
+6. **Verify and QA.** See the QA section below.
+
+---
+
+## Design principles (apply before writing layouts)
+
+**Visual**
+- Assign one primary hero per slide (a product render, a macro detail, a giant
+  numeral, a screenshot, or a chart). Every other element is secondary.
+- Vary the layout family across consecutive slides. Avoid repeating
+  `feature_spotlight` (image left, copy right) more than twice in a row.
+- Reserve accent color for the single focal takeaway. Do not apply it to labels,
+  footers, or decorative shapes.
+- Use genuine whitespace. Cards with rounded rectangles around everything and
+  glows behind every image are visual noise, not polish.
+- Keep the user's original images and copy unchanged. Mark all demo data.
+
+**Narrative**
+- Decide what the audience must remember before choosing layouts. The structure
+  `open → build → reveal → explain → close` is a starting point, not a template.
+- Dense data slides need reading time. Set `min_hold_sec` on slides with four or
+  more spec rows or multiple chart series.
+- Never invent benchmarks, citations, or product names.
+
+**Motion**
+- Plan the subject chain *before* rendering slides. If you cannot name the
+  object that moves from slide A to slide B, that transition has no visual
+  continuity and should be a fade.
+
+- Auto-direction only preserves a Morph across two slides when the **identical
+  asset path** or the **identical metric identity** (`metric_label` + displayed
+  value + unit, all matching) appears on both slides. Everything else is treated
+  as a new subject and downgraded to a fade. A deck whose slides share nothing
+  will come out all-fades even at `cinematic` intensity — that is correct
+  behavior, not a bug; chain the hero image path across consecutive poses to
+  earn continuous motion. Charts must live on a dedicated slide (`series` only,
+  no pictures) for their value actors to register.
+
+- Text-only slides: distinct planned layouts (`process_flow`,
+  `product_comparison`, `bento_grid`, …) largely render through the same
+  stacked-copy path in `directed_slides.py`. Treat `plan.slides[i].layout` and
+  `layout_diversity_score` as proposals, not proof of rendered variety. To vary
+  visual texture for text-heavy sections, supply pictures, series, or use
+  `deck.render_layout()` for hand-built pages.
+
+  ⚠️ **Known gap**: The auto-director detects subject movement using bounding
+  box position and size only. A picture that changes its **crop or zoom target**
+  while staying at the same position and size is classified as stationary and
+  downgraded to a 350 ms fade, which may show a double contour. When a camera
+  move is delivered through crop change, use `deck.transition(effect=...,
+  artwork=path)` explicitly or `picture_cover()` with an explicit `zoom` value
+  rather than relying on auto-direction to detect it.
+
+- Push, pull, explode, assemble, orbit — choose the transition that explains the
+  spatial relationship, not the one with the best name. See
+  [transition_gallery.md](./references/transition_gallery.md) for the 36
+  options grouped by spatial meaning.
+- Do not apply Morph to every slide. Data-heavy and text-heavy slides read
+  better with a brief fade. The auto-director inserts `reading_pause` fades
+  after two consecutive Morphs with no shared subject; there is no hard
+  consecutive-Morph limit in v3.1.0.
+- Never use `!!glow*`, `!!foot`, `!!num`, or `!!title` IDs as continuity
+  anchors. The audit excludes all of these as decorative chrome.
+
+---
+
+## Key API
+
+```python
+from scripts import (
+    DeckBuilder, PresentationBrief, SlideInput, MotionIntensity,
+    ArtDirector, audit_continuity,
+)
+from scripts.continuity_engine import save_live_copy
+
+# Content-driven build (main entry)
+deck = DeckBuilder.from_brief(brief)
+deck.save("out.pptx")
+
+# Non-destructive upgrade of an existing deck
+deck = DeckBuilder.from_existing("existing.pptx")
+
+# 1-to-N handoff and N-to-1 assembly
+_, sb, _ = deck.handoff(source_actor="product",
+                        target_actors=["part_a", "part_b", "part_c"],
+                        effect="radial_explode")
+deck.transition(source=sb, effect="magnetic_assembly", actor="product")
+
+# Storyboard proposal without rendering
+plan = ArtDirector().design(brief)
+print(plan.to_dict())
+
+# Continuity audit
+report = audit_continuity("out.pptx", profile="standard")  # or "showcase"
+print(report["metrics"])
+
+# Live copy (see known gap in path F above)
+save_live_copy("timed.pptx", "live.pptx")
+```
+
+CLI QA runner:
+
 ```bash
 python scripts/qa_runner.py path/to/deck.pptx --out-dir qa_out --auto-fix
-python -c "from scripts import audit_continuity; print(audit_continuity('path/to/deck.pptx', profile='standard'))"
 ```
-- **5-State Verdict**: `PASS`, `FAIL`, `PARTIAL` (when PNG/MP4 skipped), `SKIPPED`, `NEEDS_VISUAL_REVIEW`.
-- **10-Frame Dynamic Inspection**: Extracts `0%, 10%, 25%, 40%, 50%, 60%, 75%, 90%, 100%, t_text` plus `motion_timeline.json` and 3-level CJK ghosting verification (`TITLE_GHOSTING_RISK` / `SUSPECTED` / `CONFIRMED`).
-- Load details on demand: [quality_standards.md](./references/quality_standards.md)
+
+---
+
+## Quality assurance
+
+Run each tier separately and report results honestly.
+
+**Tier 1 — Structure** (always available, pure Python)
+- Slide count matches user expectation.
+- No duplicate `!!` names on the same slide.
+- No dangling animation targets.
+- Bridge-to-content page ratio is deliberate.
+
+**Tier 2 — Visual composition** (always available)
+- Each slide has a primary visual hero.
+- No unintended text truncation, margin overflow, or shape overlap outside
+  an intentional occluded-seed pattern.
+- Adjacent slides share at least one `!!`-named actor when transition is Morph.
+
+**Tier 3 — Dynamic / video** (requires PowerPoint COM or PyAV + ffmpeg)
+- Transition midframes: no double contour, no flash, no sudden jump.
+- Movie handoff: last video frame matches slide's first frame within MAE ≤ 2
+  at 320 × 180 RGB. Requires `movie_boundaries` with actual frame indices.
+- Auto-advance timing: `advTm` values sum to intended duration.
+
+**QA verdicts**: `PASS` / `FAIL` / `PARTIAL` (PNG or MP4 check skipped) /
+`SKIPPED` / `NEEDS_VISUAL_REVIEW`. Never report `PASS` when Tier 3 checks
+are unavailable — report `PARTIAL` instead.
+
+**`showcase` audit profile** requires all five: continuity rate ≥ 70%,
+chain length ≥ 5 content slides, ≥ 8 distinct spatial patterns, at least one
+4-actor choreography, zero trajectory collisions. Use `standard` for all other
+decks.
+
+⚠️ **Known gap**: The auto-audit checks bounding boxes and color diffs. It
+does not independently detect: crop-only camera moves classified as stationary
+(see motion section), audio sync drift, or visual artifacts that only appear in
+the PowerPoint hardware compositor. A structural `PASS`, a rendered-frame
+`PASS`, and a live slideshow test are three distinct checkpoints. Only a human
+watching a live PowerPoint run on the target machine closes all three.
+
+---
+
+## Capability boundaries
+
+The Sona Dial 23-page sample in `examples/sona/` and the AeroCore S1 showcase
+in `examples/motion_showcase/` include hand-tuned orchestration built outside
+the auto-director. `DeckBuilder.from_brief()` with real content produces
+continuous, quality-checked decks; it does not reproduce every bespoke timing
+detail of the flagship samples. Use the samples as reference for what manual
+orchestration looks like; use `from_brief` as the starting point for new work.
+
+**Platform differences**
+
+| Capability | Pure Python (all platforms) | Windows + PowerPoint COM |
+|---|---|---|
+| Generate `.pptx` with all transitions | ✓ | ✓ |
+| Tier 1 & 2 QA | ✓ | ✓ |
+| Export PNG frames for Tier 3 | — | ✓ |
+| Export MP4 with timing | — | ✓ |
+| Inject `.glb` 3D models | — | ✓ |
+| Live SlideShow verification | — | ✓ |
+
+Blender is optional and only needed to generate new 3D render plates or a
+studio video insert. All `.pptx` generation, themes, materials, and QA run
+without it.
+
+---
+
+## Delivery rules
+
+- Write output to a new path; never overwrite the user's source file.
+- Mark all illustrative numbers and demo product names explicitly in speaker
+  notes or on-slide captions.
+- For a live talk: deliver `deck-live.pptx` (no bridge slides, no auto-timings).
+- For a recording: deliver `deck-timed.pptx` with verified `advTm` values.
+- Include `deck.direction_plan.to_dict()` or `audit_continuity` JSON in the
+  handoff so the user can inspect what was planned and what passed.
+- When Tier 3 checks were skipped, say so explicitly and state what was not
+  verified.
