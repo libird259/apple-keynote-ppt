@@ -194,10 +194,10 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 
 ```text
 apple-keynote-ppt/
-├── SKILL.md                          # 精简入口与 Motion Continuity 核心准则
+├── SKILL.md                          # AI 执行入口：九类任务路由、默认流程与质量验收
 ├── agents/openai.yaml                # Codex UI 配置
 ├── assets/themes/, materials/, presets/  # 8 主题、15 材质、20 版式与 transitions_36.json
-├── references/                       # 12 份按需加载设计/技术参考文档
+├── references/                       # 15 份按需加载设计/技术参考文档
 ├── scripts/                          # 连续性/编舞/时间线/材质/Blender/COM 与 3 层 QA 引擎
 ├── examples/                         # AeroCore 旗舰展示、36 转场库、链式 API、3 套官方 Demo
 ├── tests/                            # 101 项单元、负向、36 转场、COM/Blender 与回归测试
