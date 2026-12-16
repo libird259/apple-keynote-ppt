@@ -35,6 +35,9 @@ class _Stage:
         self.values = content.value_names()
         self.boxes = {}
         self.framing = 1.0
+        # G4: set by draw() / photos() to the actual renderer dispatch branch,
+        # so plan.rendered_layouts carries verified evidence instead of proposals.
+        self.render_path: str = "pending"
 
     def text(self, box, text, size, *, key=None, color=None, bold=True, center=False):
         if not text:
@@ -158,21 +161,22 @@ class _Stage:
             self.copy(0.79, 0.6, 4.63, 6.22)
             for i in range(count):
                 self.photo(i, (5.04, 0.37, 8.11, 6.76))
+            self.render_path = "photo_assembly"
         elif count > 1:
             self.copy(0.73, 0.23, 11.87, 1.92, size=36)
             if layout == "exploded_view" and count <= 8:
-                # Reserve separate horizontal intervals even when the transparent
-                # margins of the supplied plates differ.
                 gap = 0.12
                 gate = min(4.12, (self.w - 0.96 - (count - 1) * gap) / count)
                 for i in range(count):
                     t = i / (count - 1)
                     self.photo(i, (0.48 + t * (self.w - 0.96 - gate), 5.01 - 2.82 * t, gate, 2.1))
+                self.render_path = "photo_exploded_view"
             else:
                 cols = math.ceil(math.sqrt(count * 1.7))
                 cw, ch = (self.w - 1.32) / cols, 4.88 / math.ceil(count / cols)
                 for i in range(count):
                     self.photo(i, (0.66 + (i % cols) * cw, 2.23 + (i // cols) * ch, cw - 0.13, ch - 0.12))
+                self.render_path = "photo_grid"
         elif layout == "full_bleed":
             if any([c.summary, c.points, c.metrics, c.specs]):
                 self.copy(0.72, 0.12, 11.9, 2.22, size=32)
@@ -182,33 +186,43 @@ class _Stage:
                 self.photo(0, (0, 1.21, self.w, 6.29))
             else:
                 self.photo(0, (0, 0, self.w, self.h))
+            self.render_path = "photo_full_bleed"
         elif layout == "macro_detail":
             self.photo(0, (0, 0, 7.54, self.h), zoom=c.detail_zoom)
             self.copy(8.15, 0.57, 4.57, 6.36, size=41)
+            self.render_path = "photo_macro_detail"
         elif layout == "feature_spotlight":
             self.photo(0, (0.48, 0.63, 6.94, 6.24))
             self.copy(8, 0.63, 4.65, 6.24, size=38)
+            self.render_path = "photo_feature_spotlight"
         else:
             self.copy(0.78, 0.66, 4.86, 6.18)
             self.photo(0, (5.98, 0.52, 6.93, 6.46), frame=layout == "device_showcase")
+            self.render_path = "photo_device_showcase" if layout == "device_showcase" else "photo_hero_product"
 
     def draw(self):
         c = self.content
         if c.text_motion:
             # A geometry-free title can be drawn after final dwell allocation.
+            self.render_path = "text_motion_deferred"
             return self
         if c.series:
             self.chart()
+            self.render_path = "chart_bars"
         elif c.assets:
             self.photos()
+            # render_path is set inside photos() per layout branch
         elif len(c.metrics) == 1 and not (c.points or c.specs):
             self.text((0.85, 0.88, 11.63, 1.27), c.title, 32, center=True)
             self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
             self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
+            self.render_path = "giant_metric"
         elif c.specs or c.points or c.metrics:
             self.copy(0.97, 0.48, 11.39, 6.54, size=39)
+            self.render_path = "stacked_copy"
         else:
             self.copy(0.86, 0.8, 11.61, 5.9, center=True, size=56)
+            self.render_path = "centered_title"
         return self
 
 
@@ -295,6 +309,13 @@ def render_brief(deck, items, plan, *, auto_advance):
             beat.handoff_actor = ""
             beat.reason = "stationary"
     plan.balance_timing()
+    # G4: back-fill rendered layout evidence into the plan so to_dict() can expose
+    # actual renderer dispatch branches rather than proposed layout names.
+    plan.rendered_layouts = [st.render_path for st in stages]
+    unique_rendered = len({rp for rp in plan.rendered_layouts if rp not in ("pending", "text_motion_deferred")})
+    plan.rendered_layout_diversity_score = round(
+        unique_rendered / max(1, min(len(stages), 10)), 3
+    )
     for i, stage in enumerate(stages):
         c = stage.content
         if c.text_motion:

@@ -572,9 +572,12 @@ def audit_structure(
 
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
+    deck_meta = read_deck_meta(prs)
     return {
         "pptx": str(p),
         "tier": 1,
+        "verification_level": "structural_xml",
+        "composition_mode": deck_meta.get("composition_mode", "manual"),
         "slides": len(prs.slides),
         "canvas_in": [round(sw, 3), round(sh, 3)],
         "fonts_used": sorted(fonts_used),

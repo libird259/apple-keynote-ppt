@@ -144,6 +144,18 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
         "",
     ]
 
+    coverage = rep.get("qa_coverage")
+    if coverage:
+        tier_levels = coverage.get("tiers", {})
+        lines.extend([
+            "## Verification coverage",
+            "",
+            f"- Composition mode: `{coverage.get('composition_mode', 'unknown')}` (bespoke manual builds are not automatic-capability evidence)",
+            f"- Tier 1 evidence: `{tier_levels.get('tier1', 'structural_xml')}` · Tier 2 evidence: `{tier_levels.get('tier2', 'unverified')}` · Tier 3 evidence: `{tier_levels.get('tier3', 'unverified')}`",
+            f"- Continuity audit ran: `{'yes' if coverage.get('continuity_audit') else 'no'}` · Rendered PNG frames: `{'yes' if coverage.get('rendered_png_frames') else 'no'}` · Rendered MP4 video: `{'yes' if coverage.get('rendered_mp4_video') else 'no'}` · Human visual review: `{'yes' if coverage.get('human_visual_review') else 'no'}`",
+            "",
+        ])
+
     if "continuity" in rep:
         continuity = rep["continuity"]
         stats = continuity["metrics"]
@@ -286,6 +298,20 @@ def run_qa(
     structure_passed = t1_ok
     full_verification_passed = (status == "PASS")
     overall_passed = full_verification_passed
+    # Machine-readable coverage summary: which evidence classes were actually produced,
+    # so downstream consumers cannot mistake structural PASS for full verification.
+    qa_coverage = {
+        "composition_mode": t1.get("composition_mode", "unknown"),
+        "tiers": {
+            "tier1": t1.get("verification_level", "structural_xml"),
+            "tier2": t2.get("verification_level", "unverified"),
+            "tier3": t3.get("verification_level", "unverified"),
+        },
+        "continuity_audit": continuity is not None,
+        "rendered_png_frames": not bool(t2.get("skipped")) and t2.get("verification_level") == "rendered_png_frames",
+        "rendered_mp4_video": not bool(t3.get("skipped")) and t3.get("verification_level") == "rendered_mp4_video",
+        "human_visual_review": bool(visual_reviewed),
+    }
     report: dict[str, Any] = {
         "input_pptx": str(src),
         "audited_pptx": str(current_pptx),
@@ -296,6 +322,7 @@ def run_qa(
         "structure_passed": structure_passed,
         "full_verification_passed": full_verification_passed,
         "passed": overall_passed,
+        "qa_coverage": qa_coverage,
         "tier1": t1,
         "tier2": t2,
         "tier3": t3,

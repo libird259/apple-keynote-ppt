@@ -31,8 +31,15 @@ def write_deck_meta(
     motion_intensity: str = "balanced",
     allow_bridge_slides: bool = True,
     strict_slide_count: bool = False,
+    composition_mode: str = "manual",
 ) -> None:
-    """Persist deck-level motion preferences inside `<p:presentation><p:extLst>`."""
+    """Persist deck-level motion preferences inside `<p:presentation><p:extLst>`.
+
+    ``composition_mode`` distinguishes automatic builds from bespoke hand-tuned ones:
+    ``"from_brief"`` is written by :py:meth:`DeckBuilder.from_brief`; direct
+    :py:class:`DeckBuilder` construction leaves the default ``"manual"``.
+    Inspect with :func:`read_deck_meta` or via ``audit_structure`` JSON output.
+    """
     root = prs._element
     ext_lst = root.find(qn("p:extLst"))
     if ext_lst is None:
@@ -47,6 +54,7 @@ def write_deck_meta(
     meta.set("motionIntensity", str(motion_intensity))
     meta.set("allowBridgeSlides", "1" if allow_bridge_slides else "0")
     meta.set("strictSlideCount", "1" if strict_slide_count else "0")
+    meta.set("compositionMode", str(composition_mode))
 
 
 def read_deck_meta(prs) -> dict[str, Any]:
@@ -56,6 +64,7 @@ def read_deck_meta(prs) -> dict[str, Any]:
         "motion_intensity": "balanced",
         "allow_bridge_slides": True,
         "strict_slide_count": False,
+        "composition_mode": "manual",
     }
     root = prs._element
     ext_lst = root.find(qn("p:extLst"))
@@ -70,6 +79,7 @@ def read_deck_meta(prs) -> dict[str, Any]:
                     "motion_intensity": meta.get("motionIntensity", "balanced"),
                     "allow_bridge_slides": meta.get("allowBridgeSlides", "1") == "1",
                     "strict_slide_count": meta.get("strictSlideCount", "0") == "1",
+                    "composition_mode": meta.get("compositionMode", "manual"),
                 }
     return defaults
 

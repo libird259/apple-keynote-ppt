@@ -201,17 +201,26 @@ CLI QA: `python scripts/qa_runner.py deck.pptx --out-dir qa_out --auto-fix`
   windows expanding toward full frame remain classified as reveals, not
   camera moves; audit evidence is still geometric — Tier 3 remains the
   visual check.
-- **G3 — Audits are geometric/pixel checks.** They do not catch audio-drift,
-  compositor-only artifacts, or substitute for a human watching the deck.
-  Structural, rendered-frame and live-slideshow passes are separate claims.
-- **G4 — Plan layouts are proposals.** Distinct planned layouts for text-only
-  slides largely render through one stacked-copy path; `layout_diversity_score`
-  is not proof of rendered variety. To achieve real visual texture on
-  text-heavy slides, supply pictures or chart series, or use
-  `deck.render_layout(name, content)` to build those pages by hand.
-- **G5 — Flagship samples contain bespoke orchestration.** Sona Dial and
-  AeroCore decks include hand-tuned timings outside `from_brief` output; do
-  not advertise them as automatic results.
+- **G3 — Resolved in code (v3.1.1).** Every audit return dict now carries
+  `verification_level` (`structural_xml` / `rendered_png_frames` /
+  `rendered_mp4_video` / `unverified`). `run_qa` aggregates these into a
+  `qa_coverage` block in the JSON/MD report, so callers can tell structural
+  PASS from full-verification PASS. Audits remain geometric/pixel checks;
+  audio-drift and compositor-only artifacts still require a human watching
+  the deck.
+- **G4 — Resolved in code (v3.1.1).** Each `_Stage` renderer dispatch branch
+  now records its actual path (`stacked_copy`, `photo_full_bleed`,
+  `photo_macro_detail`, `chart_bars`, etc.). `render_brief` back-fills
+  `plan.rendered_layouts` and `plan.rendered_layout_diversity_score` from
+  these labels; `to_dict()` exposes both. `layout_diversity_score` (planned)
+  and `rendered_layout_diversity_score` (actual) are separate fields — the
+  latter is the verifiable claim.
+- **G5 — Resolved in code (v3.1.1).** `write_deck_meta` / `read_deck_meta`
+  carry a `composition_mode` field. `from_brief` stamps `"from_brief"` after
+  rendering; direct `DeckBuilder` construction leaves `"manual"`. Flagship
+  samples (Sona Dial, AeroCore) are built manually and read back as
+  `"manual"` — `audit_structure` and `qa_coverage` both surface the value,
+  so automated results cannot be confused with hand-tuned examples.
 
 ## Capability boundaries
 

@@ -182,6 +182,7 @@ def audit_motion(
         return {
             "pptx": str(p),
             "tier": 3,
+            "verification_level": "unverified",
             "skipped": True,
             "reason": "No rendered MP4 video provided.",
             "errors": 0,
@@ -196,6 +197,7 @@ def audit_motion(
         return {
             "pptx": str(p),
             "tier": 3,
+            "verification_level": "unverified",
             "skipped": False,
             "errors": 1,
             "warnings": 0,
@@ -210,6 +212,7 @@ def audit_motion(
         return {
             "pptx": str(p),
             "tier": 3,
+            "verification_level": "unverified",
             "skipped": False,
             "errors": 1,
             "warnings": 0,
@@ -626,6 +629,7 @@ def audit_motion(
         "pptx": str(p),
         "mp4": str(mp4),
         "tier": 3,
+        "verification_level": "rendered_mp4_video",
         "skipped": False,
         "frames": n_frames,
         "fps": round(fps, 3),

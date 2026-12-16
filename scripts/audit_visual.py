@@ -111,6 +111,7 @@ def audit_visual(
         return {
             "pptx": str(p),
             "tier": 2,
+            "verification_level": "unverified",
             "skipped": True,
             "reason": "No rendered slide PNG directory provided.",
             "errors": 0,
@@ -127,6 +128,7 @@ def audit_visual(
         return {
             "pptx": str(p),
             "tier": 2,
+            "verification_level": "unverified",
             "skipped": False,
             "errors": 1,
             "warnings": 0,
@@ -272,6 +274,7 @@ def audit_visual(
     return {
         "pptx": str(p),
         "tier": 2,
+        "verification_level": "rendered_png_frames",
         "skipped": False,
         "png_count": len(pngs),
         "contact_sheets": contact_sheets,

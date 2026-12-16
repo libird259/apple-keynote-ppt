@@ -6,7 +6,10 @@ from lxml import etree
 from pptx import Presentation
 
 from scripts import DeckBuilder, audit_continuity, list_transitions
-from scripts.audit_structure import flatten_slide_shapes
+from scripts.art_director import PresentationBrief, SlideInput
+from scripts.audit_motion import audit_motion
+from scripts.audit_structure import audit_structure, flatten_slide_shapes
+from scripts.audit_visual import audit_visual
 from scripts.continuity_engine import is_bridge_slide, save_live_copy
 from scripts.morph_engine import inspect_transition
 from scripts.qa_runner import run_qa
@@ -204,3 +207,71 @@ def test_two_transitions_do_not_share_the_same_bridge_frames():
     tr = SimpleNamespace(duration_ms=400)
     windows = _split_bridge_windows([(10, 35), (12, 44)], [False, True, False], [tr]*3, 30, mad)
     assert windows == [(10, 22), (23, 44)]
+
+
+def test_gap345_verification_levels_and_rendered_layouts(tmp_path):
+    d = DeckBuilder("gaps")
+    a = d.new_slide()
+    d.text(a, 1, 2, 5, 1, "page", name="t")
+    p = tmp_path / "gaps.pptx"
+    d.save(p)
+
+    # G3: audit dicts must carry verification_level markers.
+    t1 = audit_structure(p)
+    assert t1["verification_level"] == "structural_xml"
+    t2 = audit_visual(p)  # no png_dir supplied
+    assert t2["verification_level"] == "unverified"
+    assert t2["skipped"] is True
+    t3 = audit_motion(p)  # no mp4_path supplied
+    assert t3["verification_level"] == "unverified"
+    assert t3["skipped"] is True
+
+    # G5: manual construction stamps composition_mode="manual".
+    assert t1["composition_mode"] == "manual"
+
+    # G3+G5: run_qa aggregates coverage including composition_mode.
+    rep = run_qa(p, out_dir=tmp_path / "qa")
+    cov = rep["qa_coverage"]
+    assert cov["composition_mode"] == "manual"
+    assert cov["tiers"]["tier1"] == "structural_xml"
+    assert cov["tiers"]["tier2"] == "unverified"
+    assert cov["tiers"]["tier3"] == "unverified"
+    assert cov["rendered_png_frames"] is False
+    assert cov["rendered_mp4_video"] is False
+    assert cov["human_visual_review"] is False
+
+
+def test_gap4_render_brief_reports_rendered_layout_evidence(tmp_path):
+    from PIL import Image
+
+    art = tmp_path / "art.png"
+    Image.new("RGB", (240, 180), (40, 90, 160)).save(art)
+
+    brief = PresentationBrief(
+        "G4",
+        product_type="hardware",
+        duration_min=0.4,
+        slides_input=[
+            SlideInput("Cover"),
+            SlideInput("Points", points=["a", "b"], min_hold_sec=3),
+            SlideInput("Device", assets=[str(art)], content_kind="device"),
+            SlideInput("Macro", assets=[str(art)], content_kind="device", detail_zoom=1.8),
+        ],
+    )
+    deck = DeckBuilder.from_brief(brief)
+    plan = deck.direction_plan
+
+    # G4: rendered_layouts records the actual renderer dispatch branch per slide.
+    assert len(plan.rendered_layouts) == len(brief.slides_input)
+    assert "stacked_copy" in plan.rendered_layouts
+    assert "centered_title" in plan.rendered_layouts
+    assert "photo_device_showcase" in plan.rendered_layouts or "photo_hero_product" in plan.rendered_layouts
+    assert plan.rendered_layout_diversity_score > 0
+    d = plan.to_dict()
+    assert d["rendered_layouts"] == plan.rendered_layouts
+    assert "rendered_layout_diversity_score" in d
+
+    # G5: from_brief stamps composition_mode="from_brief" and audit reads it back.
+    deck.save(tmp_path / "g4.pptx")
+    t1 = audit_structure(tmp_path / "g4.pptx")
+    assert t1["composition_mode"] == "from_brief"

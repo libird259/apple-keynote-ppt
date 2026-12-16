@@ -599,7 +599,11 @@ class DeckBuilder:
 
     @classmethod
     def from_brief(cls, brief: PresentationBrief, *, auto_advance: bool = False, cache_dir=None):
-        """Render the supplied content and expose the resolved storyboard on direction_plan."""
+        """Render the supplied content and expose the resolved storyboard on direction_plan.
+
+        Stamps ``composition_mode="from_brief"`` into the deck metadata so callers and
+        ``audit_structure`` can distinguish automatic builds from hand-tuned examples.
+        """
         from .directed_slides import render_brief
 
         plan = ArtDirector().design(brief)
@@ -608,6 +612,14 @@ class DeckBuilder:
                    strict_slide_count=brief.strict_slide_count, cache_dir=cache_dir)
         render_brief(deck, brief.slides_input, plan, auto_advance=auto_advance)
         deck.direction_plan = plan
+        write_deck_meta(
+            deck.prs,
+            reduced_motion=deck.reduced_motion,
+            motion_intensity=deck.motion_intensity.value,
+            allow_bridge_slides=deck.allow_bridge_slides,
+            strict_slide_count=deck.strict_slide_count,
+            composition_mode="from_brief",
+        )
         return deck
 
     def plan_art_direction(self, brief: PresentationBrief) -> ArtDirectionPlan:
