@@ -19,6 +19,7 @@ A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 AKP_DECK_EXT_URI = "{B4F2C91E-8A0D-4E77-9C35-3E8D410A7F12}"
 AKP_DECK_NS = "https://github.com/libird259/apple-keynote-ppt/ns/deck"
+AKP_CUT_EXT_URI = "{865607EB-197C-4CDE-873F-A32D7918D67A}"
 
 EMU = 914400
 
@@ -101,6 +102,37 @@ class TransitionInfo:
     adv_tm_ms: int | None = None
     sound_name: str | None = None
     transition_count: int = 0
+    through_black: bool = False
+    cut_intent: str | None = None
+
+    @property
+    def has_visual_effect(self) -> bool:
+        """A dwell timer, sound or plain cut has no intervening visual effect."""
+        return self.through_black or self.kind not in ("none", "cut")
+
+
+def mark_cut_intent(slide, reason: str | None = "user") -> None:
+    """Record an intentional direct entry without modifying timing or the chosen effect."""
+    if reason not in ("user", "static", None):
+        raise InvalidParameterError("Expected 'user', 'static' or None to remove a cut marker")
+    root = slide._element
+    extensions = root.find(qn("p:extLst"))
+    if extensions is None:
+        if reason is None:
+            return
+        extensions = etree.SubElement(root, qn("p:extLst"))
+    for ext in extensions.findall(qn("p:ext")):
+        if ext.get("uri") == AKP_CUT_EXT_URI:
+            extensions.remove(ext)
+    if reason is not None:
+        ext = etree.SubElement(extensions, qn("p:ext"), uri=AKP_CUT_EXT_URI)
+        etree.SubElement(ext, f"{{{AKP_DECK_NS}}}cutIntent", reason=reason)
+    elif not len(extensions):
+        root.remove(extensions)
+
+
+def slide_has_video(slide) -> bool:
+    return bool(slide._element.xpath(".//a:videoFile | .//p:video"))
 
 
 def _local_name(tag: str) -> str:
@@ -130,7 +162,8 @@ def _extract_transition_details(tr_el: etree._Element) -> dict[str, Any]:
     adv_click = _parse_bool_attr(tr_el.get("advClick"))
     adv_tm = _parse_int_attr(tr_el.get("advTm"))
 
-    kind = "unknown" if len(tr_el) else "none"
+    kind = "none"
+    through_black = False
     morph_option: str | None = None
     sound_name: str | None = None
     is_morph = False
@@ -145,8 +178,9 @@ def _extract_transition_details(tr_el: etree._Element) -> dict[str, Any]:
             snd = child.find(f".//{{{P_NS}}}snd")
             if snd is not None:
                 sound_name = snd.get("name")
-        elif lname != "extLst" and kind == "unknown":
+        elif lname != "extLst" and kind == "none":
             kind = lname
+            through_black = lname in ("cut", "fade") and bool(_parse_bool_attr(child.get("thruBlk")))
 
     return {
         "kind": kind,
@@ -157,6 +191,7 @@ def _extract_transition_details(tr_el: etree._Element) -> dict[str, Any]:
         "adv_click": adv_click,
         "adv_tm_ms": adv_tm,
         "sound_name": sound_name,
+        "through_black": through_black,
     }
 
 
@@ -175,9 +210,15 @@ def _find_direct_transition_nodes(sld: etree._Element) -> list[etree._Element]:
 def inspect_transition(slide) -> TransitionInfo:
     """Parse a slide's OOXML transition strictly using XML namespaces (never plain text matching)."""
     sld = slide._element
+    marker = sld.find(
+        f"{{{P_NS}}}extLst/{{{P_NS}}}ext[@uri='{AKP_CUT_EXT_URI}']/{{{AKP_DECK_NS}}}cutIntent"
+    )
+    intent = marker.get("reason") if marker is not None else None
+    if intent not in ("static", "user"):
+        intent = None
     nodes = _find_direct_transition_nodes(sld)
     if not nodes:
-        return TransitionInfo(present=False, transition_count=0)
+        return TransitionInfo(present=False, transition_count=0, cut_intent=intent)
 
     node = nodes[0]
     if node.tag == f"{{{MC_NS}}}AlternateContent":
@@ -194,44 +235,24 @@ def inspect_transition(slide) -> TransitionInfo:
                 has_choice=choice is not None,
                 choice_requires=choice.get("Requires") if choice is not None else None,
                 has_fallback=fallback is not None,
+                cut_intent=intent,
                 transition_count=len(nodes),
             )
         details = _extract_transition_details(primary_tr)
         fb_details = _extract_transition_details(fb_tr) if fb_tr is not None else {}
         return TransitionInfo(
             present=True,
-            kind=details["kind"],
-            is_morph=details["is_morph"],
-            morph_option=details["morph_option"],
+            **details,
+            cut_intent=intent,
             has_alternate_content=True,
             has_choice=choice is not None,
             choice_requires=choice.get("Requires") if choice is not None else None,
             has_fallback=fallback is not None,
             fallback_kind=fb_details.get("kind"),
-            duration_ms=details["duration_ms"],
-            speed=details["speed"],
-            adv_click=details["adv_click"],
-            adv_tm_ms=details["adv_tm_ms"],
-            sound_name=details["sound_name"],
             transition_count=len(nodes),
         )
 
-    details = _extract_transition_details(node)
-    return TransitionInfo(
-        present=True,
-        kind=details["kind"],
-        is_morph=details["is_morph"],
-        morph_option=details["morph_option"],
-        has_alternate_content=False,
-        has_choice=False,
-        has_fallback=False,
-        duration_ms=details["duration_ms"],
-        speed=details["speed"],
-        adv_click=details["adv_click"],
-        adv_tm_ms=details["adv_tm_ms"],
-        sound_name=details["sound_name"],
-        transition_count=len(nodes),
-    )
+    return TransitionInfo(present=True, transition_count=len(nodes), cut_intent=intent, **_extract_transition_details(node))
 
 
 def _insert_transition_in_schema_order(sld: etree._Element, el: etree._Element) -> None:

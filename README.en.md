@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v3.0.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.1.0)
 
 [简体中文](./README.md) | English
 
@@ -9,11 +9,17 @@
 
 Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
 
-## Sona Dial · Editable motion and a studio dolly
+## Sona Dial · Finding two bars in a live recording
 
-Watch the playhead turn 117 individual bars amber as it passes. Rebuild the shot with your own GLB, or open the native deck to edit the timing and type. [Production guide](./references/kinetics.md) · [60 fps film](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.mp4) · [PowerPoint](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.pptx) · [Native only](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona-native.pptx) · [GLB](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/dial.glb)
+The waveform parts to reveal the metal rim. The camera pulls back, holds the dial in place, then pushes into its knurling. This continuous excerpt comes from a 23-slide concept launch.
 
-[![Native PowerPoint motion study](./docs/previews/sona-native.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.mp4)
+[![From the recording to the dial](./docs/previews/sona-v31.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona.mp4)
+
+[1080p60 film](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona.mp4) · [Side by side](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/comparison.mp4) · [Timed deck](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona.pptx) · [Live deck](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona-live.pptx) · [Media pack](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona-media.zip)
+
+The show uses 21 Morph transitions and one verified movie handoff. The live deck includes notes and three listening cues. Use desktop PowerPoint with Morph support.
+
+[Rebuild and review](./references/motion_review.md) · [Use your own GLB](./references/kinetics.md) · [Earlier native-only deck and model](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.0.0)
 
 [Watch three directed examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/director.mp4) · [Download their decks and storyboards](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/director-examples.zip)
 
@@ -52,7 +58,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v3.0.0
+## Key Capabilities in v3.1.0
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -169,7 +175,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v3.0.0.zip` from [Release v3.0.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.0.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.1.0.zip` from [Release v3.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

@@ -181,7 +181,7 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
     deck.eyebrow(s5, "REAL-TIME 3D ORBIT", y=1.35, w=5.4)
     deck.title(s5, "Sculpted for 360° airflow.", y=1.78, w=5.4, size=44, h=1.45)
     deck.text(s5, 0.90, 3.45, 5.1, 1.5, "Native GLB geometry orbits seamlessly between consecutive Morph slides inside PowerPoint.", size=15, color=t.color("fg_secondary"), spacing=1.35)
-    deck.materials.add_floating_product(s5, 0.90, 5.25, 2.2, 1.65, hero_png, tag="aether_hero", with_shadow=False)
+    deck.materials.add_floating_product(s5, 0.90, 6.16, 1.12, 0.84, hero_png, tag="aether_hero", with_shadow=False)
     if not (use_com and is_powerpoint_available() and glb_path.is_file()):
         deck.materials.add_floating_product(s5, 6.7, 1.4, 5.2, 4.6, hero_png, tag="hub_3d_preview")
     deck.footer(s5)
@@ -194,7 +194,7 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
     deck.eyebrow(s6, "THERMAL INTAKE", y=1.35, x=7.0, w=5.4)
     deck.title(s6, "360° bottom intake.", y=1.78, x=7.0, w=5.4, size=44, h=1.45)
     deck.text(s6, 7.0, 3.45, 5.3, 1.5, "Recessed plinth channels cool air quietly around the full perimeter.", size=15, color=t.color("fg_secondary"), spacing=1.35)
-    deck.materials.add_floating_product(s6, 7.00, 5.25, 2.2, 1.65, hero_png, tag="aether_hero", with_shadow=False)
+    deck.materials.add_floating_product(s6, 7.00, 6.16, 1.12, 0.84, hero_png, tag="aether_hero", with_shadow=False)
     if not (use_com and is_powerpoint_available() and glb_path.is_file()):
         deck.materials.add_floating_product(s6, 1.1, 1.4, 5.2, 4.6, exploded_png, tag="hub_3d_preview")
     deck.footer(s6)
@@ -264,7 +264,7 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         {
             "eyebrow": "AETHERONE",
             "title": "Engineered for calm.",
-            "subtitle": "Built with apple-keynote-ppt v3.0.0 · Editable PPTX + Blender 3D",
+            "subtitle": "Built with apple-keynote-ppt v3.1.0 · Editable PPTX + Blender 3D",
         },
     )
     deck.materials.add_floating_product(s10, 5.46, 0.95, 2.4, 1.8, hero_png, tag="aether_hero", with_shadow=False)

@@ -1,7 +1,7 @@
-"""apple-keynote-ppt v3.0.0 core toolkit package."""
+"""apple-keynote-ppt v3.1.0 core toolkit package."""
 from __future__ import annotations
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 from .actor_registry import ActorRecord, ActorRegistry, ActorRelation, ContinuityChain, HandoffLink, SceneNode
 from .animation_engine import AnimationSequence, AnimationSpec, MotionDirector, MotionLevel
@@ -37,6 +37,7 @@ from .morph_engine import (
     are_composite_siblings,
     clear_transition,
     inspect_transition,
+    mark_cut_intent,
     read_deck_meta,
     set_fade_black,
     set_morph,
@@ -115,6 +116,7 @@ __all__ = [
     "get_theme",
     "get_transition_spec",
     "inspect_transition",
+    "mark_cut_intent",
     "is_bridge_slide",
     "list_camera_techniques",
     "list_layouts",

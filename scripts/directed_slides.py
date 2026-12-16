@@ -9,7 +9,7 @@ from PIL import Image
 from pptx.util import Inches
 
 from .exceptions import InvalidParameterError
-from .morph_engine import set_slide_dwell
+from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
 
 
@@ -34,6 +34,7 @@ class _Stage:
         self.accent = deck.theme.color("accent")
         self.values = content.value_names()
         self.boxes = {}
+        self.framing = 1.0
 
     def text(self, box, text, size, *, key=None, color=None, bold=True, center=False):
         if not text:
@@ -83,6 +84,10 @@ class _Stage:
         path = self.content.assets[i]
         key = self.spec.subjects[i]
         x, y, w, h = gate
+        if self.framing != 1:
+            scale = self.framing
+            gate = (x + w*(1-scale)/2, y + h*(1-scale)/2, w*scale, h*scale)
+            x, y, w, h = gate
         if zoom:
             picture_cover(self.slide, path, key, gate, zoom=zoom, focus=self.content.focus)
         else:
@@ -237,7 +242,26 @@ def _validate(items):
 def render_brief(deck, items, plan, *, auto_advance):
     """Resolve proposed movement against the actual geometry before encoding timings."""
     _validate(items)
-    stages = [_Stage(deck, item, spec).draw() for item, spec in zip(items, plan.slides)]
+    stages = [_Stage(deck, item, spec) for item, spec in zip(items, plan.slides)]
+    # A run of repeated product poses can make a continuous push, without cropping the source.
+    if plan.motion_intensity.value in ("cinematic", "showcase"):
+        start = 0
+        while start < len(stages):
+            stop = start + 1
+            head = stages[start]
+            while (stop < len(stages) and len(head.content.assets) == 1
+                   and not head.content.must_be_static
+                   and head.spec.layout in ("device_showcase", "hero_product", "feature_spotlight")
+                   and stages[stop].spec.layout == head.spec.layout
+                   and stages[stop].content.assets == head.content.assets
+                   and plan.storyboard[stop-1].transition_kind == "morph"):
+                stop += 1
+            if stop - start >= 3:
+                for i in range(start, stop):
+                    stages[i].framing = .72 + .28 * (i-start)/(stop-start-1)
+            start = stop
+    for stage in stages:
+        stage.draw()
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
         if beat.transition_kind != "morph":
             continue
@@ -249,8 +273,12 @@ def render_brief(deck, items, plan, *, auto_advance):
             and max(abs(a - b) for a, b in zip(left.boxes[key], right.boxes[key])) >= 0.10
         ]
         if moving:
-            beat.handoff_actor = moving[0]
-            beat.eye_path = f"{left.boxes[moving[0]]} -> {right.boxes[moving[0]]}"
+            key = beat.handoff_actor if beat.handoff_actor in moving else moving[0]
+            beat.handoff_actor = key
+            beat.eye_path = f"{left.boxes[key]} -> {right.boxes[key]}"
+            if left.framing != right.framing and left.spec.layout == right.spec.layout:
+                beat.recommended_transition = "infinite_push_in"
+                beat.duration_ms = min(beat.duration_ms, 850)
         else:
             beat.transition_kind = beat.recommended_transition = "fade"
             beat.duration_ms = min(350, beat.duration_ms)
@@ -273,5 +301,7 @@ def render_brief(deck, items, plan, *, auto_advance):
                 stage.spec.text_motion = c.text_motion
         if i and stage.spec.transition_kind != "none":
             deck.set_transition(stage.slide, kind=stage.spec.transition_kind, dur=plan.storyboard[i - 1].duration_ms)
+        elif i and c.must_be_static:
+            mark_cut_intent(stage.slide, "static")
         if auto_advance:
             set_slide_dwell(stage.slide, round(stage.spec.estimated_hold_sec * 1000))

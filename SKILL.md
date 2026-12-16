@@ -10,11 +10,11 @@ description: >-
   Do not force Apple styling onto plain corporate or standard template decks unless requested.
 license: MIT
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote PPT (`apple-keynote-ppt` v3.0.0 — Motion Continuity)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.1.0 — Motion Continuity)
 
 Build **editable, presentation-ready `.pptx` decks** where visual subjects continuously move, split, merge, zoom, and hand off focus across scenes—backed by `ArtDirection`, 36 named spatial relay transitions, auto-advancing Bridge Slides, OOXML motion timelines, optional Blender 3D & PowerPoint COM rendering, and 3-tier automated QA.
 
@@ -85,10 +85,16 @@ Use `deck.transition(...)`, `deck.handoff(...)`, `deck.sequence(...)`, `MotionTi
 ### Stage 5: Optional PowerPoint COM Export & SlideShow Verification (`export_powerpoint.ps1`, `powerpoint_com.py`)
 On Windows with Microsoft PowerPoint, inject `.glb` 3D models, embed `.mp4` videos, attach `.wav` SFX, export PNGs/MP4 (`-UseTimings`), and verify live SlideShow forward/reverse/goto & Bridge auto-advance (`-VerifySlideShow`).
 
+### Playback and review
+
+- Reuse a stable subject ID and the same source image during a camera move. For repeated single-product views use cinematic framing. Reserve audio and reading time with `SlideInput(min_hold_sec=...)`. Keep the live copy manually advanced.
+- Check direct entries with `--continuity-profile standard`. A timer alone provides no visual transition. Only mark an intentional static or user cut. For a movie handoff provide the recording and measured incoming frame. Review the before/after frames, plus any dropout or double-contour strips.
+- Use the strict `showcase` audit only for long choreography demonstrations with at least eight distinct patterns, a five-page subject chain and a multi-actor sequence. Short talks use `standard`. See [motion review](./references/motion_review.md) for the 23-slide source, examples and limits.
+
 ### Stage 6: 3-Tier Automated QA & Continuity Audit (`qa_runner.py`, `transition_audit.py`)
 ```bash
 python scripts/qa_runner.py path/to/deck.pptx --out-dir qa_out --auto-fix
-python -c "from scripts import audit_continuity; print(audit_continuity('path/to/deck.pptx', profile='showcase'))"
+python -c "from scripts import audit_continuity; print(audit_continuity('path/to/deck.pptx', profile='standard'))"
 ```
 - **5-State Verdict**: `PASS`, `FAIL`, `PARTIAL` (when PNG/MP4 skipped), `SKIPPED`, `NEEDS_VISUAL_REVIEW`.
 - **10-Frame Dynamic Inspection**: Extracts `0%, 10%, 25%, 40%, 50%, 60%, 75%, 90%, 100%, t_text` plus `motion_timeline.json` and 3-level CJK ghosting verification (`TITLE_GHOSTING_RISK` / `SUSPECTED` / `CONFIRMED`).

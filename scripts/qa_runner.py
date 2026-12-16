@@ -20,7 +20,7 @@ from pptx.oxml.ns import qn
 from .audit_motion import audit_motion
 from .audit_structure import CHROME_PREFIXES, audit_structure, flatten_slide_shapes
 from .audit_visual import audit_visual
-from .morph_engine import P_NS, inspect_transition, read_deck_meta, set_morph
+from .morph_engine import P_NS, inspect_transition, read_deck_meta, set_morph, slide_has_video
 from .powerpoint_com import is_powerpoint_available, run_com_pipeline
 
 
@@ -103,7 +103,7 @@ def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
         mb = {s.name: s for s in sb.shapes if s.name.startswith("!!")}
         heroes = [n for n in (set(ma) & set(mb)) if not n.startswith(CHROME_PREFIXES)]
         tr_b = inspect_transition(sb)
-        if heroes and not tr_b.present and not deck_meta.get("reduced_motion", False):
+        if heroes and not tr_b.present and not tr_b.cut_intent and not deck_meta.get("reduced_motion", False) and not slide_has_video(sa):
             set_morph(sb, dur=950, mode="replace")
             applied.append(f"Slide {idx + 2:02d}: added missing <p159:morph> transition")
             tr_b = inspect_transition(sb)
@@ -144,6 +144,30 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
         "",
     ]
 
+    if "continuity" in rep:
+        continuity = rep["continuity"]
+        stats = continuity["metrics"]
+        lines.extend([
+            "## Direct slide entries",
+            "",
+            f"Direct entries {stats['direct_cut_count']} · To review {stats['11_unexpected_hard_cut_count']}",
+            "",
+        ])
+        failed = [key for key, ok in continuity["showcase_checks"].items() if not ok]
+        if failed:
+            lines.extend(["## Failed showcase checks", "", *(f"- {name}" for name in failed), ""])
+        for edge in continuity["transitions"]:
+            if not edge["has_visual_effect"] or edge["entry_reason"] == "through_black":
+                detail = (edge["movie_evidence"] or {}).get("reason", "")
+                lines.append(f"- {edge['from']} → {edge['to']} · {edge['entry_reason']} {detail}".rstrip())
+        lines.append("")
+    elif t1.get("direct_entries"):
+        lines.extend(["## Direct slide entries", ""])
+        for entry in t1["direct_entries"]:
+            reason = entry["intent"] or ("movie_unverified" if entry["after_video"] else "unplanned")
+            lines.append(f"- {entry['to'] - 1} → {entry['to']} · {reason}")
+        lines.append("")
+
     if rep["autofixes_applied"]:
         lines.append("## Deterministic Auto-Fixes Applied")
         lines.append("")
@@ -180,6 +204,7 @@ def run_qa(
     export_clips: bool = False,
     visual_reviewed: bool = False,
     continuity_profile: str | None = None,
+    movie_boundaries: dict[int, int] | None = None,
 ) -> dict[str, Any]:
     """Run Tier 1 -> optional bounded auto-fix -> optional COM export -> Tier 2 -> Tier 3 QA."""
     src = Path(pptx_path).resolve()
@@ -237,11 +262,18 @@ def run_qa(
     )
 
     continuity = None
-    if continuity_profile is not None:
+    if continuity_profile is not None or movie_boundaries:
         from .transition_audit import audit_continuity
 
-        continuity = audit_continuity(current_pptx, profile=continuity_profile, out_json=odir / "continuity_audit.json")
+        continuity = audit_continuity(
+            current_pptx, profile=continuity_profile or "standard", out_json=odir / "continuity_audit.json",
+            mp4_path=eff_mp4_path, movie_boundaries=movie_boundaries,
+        )
         has_error |= not continuity["passed"]
+        needs_review |= continuity["needs_visual_review"]
+    else:
+        # The default QA route must not silently approve a timer-only cut either.
+        needs_review |= any(not edge["intent"] for edge in t1.get("direct_entries", []))
     if has_error:
         status = "FAIL"
     elif t2_skip or t3_skip:
@@ -284,16 +316,24 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=None, help="Directory for reports, contact sheets, and strips")
     ap.add_argument("--png-dir", type=Path, default=None, help="Existing slide PNG export directory")
     ap.add_argument("--mp4", type=Path, default=None, help="Existing rendered MP4 preview video")
+    ap.add_argument("--continuity-profile", choices=("standard", "showcase"), help="Audit physical slide boundaries")
+    ap.add_argument("--movie-boundary", action="append", nargs=2, type=int, metavar=("SLIDE", "FRAME"),
+                    help="Incoming slide (1-based) and its first decoded MP4 frame (0-based). Repeat per handoff.")
     ap.add_argument("--auto-fix", action="store_true", help="Apply bounded deterministic auto-fixes to a copy")
     ap.add_argument("--max-fix-rounds", type=int, default=3, help="Max auto-fix iterations")
     ap.add_argument("--export-com", action="store_true", help="Export PNG & MP4 via Windows PowerPoint COM before Tier 2/3")
     args = ap.parse_args()
+    boundaries = dict(args.movie_boundary or [])
+    if len(boundaries) != len(args.movie_boundary or []):
+        ap.error("Only one frame index may be supplied per movie boundary")
 
     rep = run_qa(
         args.pptx,
         out_dir=args.out_dir,
         png_dir=args.png_dir,
         mp4_path=args.mp4,
+        continuity_profile=args.continuity_profile,
+        movie_boundaries=boundaries,
         auto_fix=args.auto_fix,
         max_fix_rounds=args.max_fix_rounds,
         export_com=args.export_com,

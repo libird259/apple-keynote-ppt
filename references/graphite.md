@@ -24,7 +24,7 @@ PowerPoint may skip or repeat movie frames when exporting. Check the embedded cl
 
 ## Restore the original shot in a viewing copy
 
-Run these commands with FFmpeg and FFprobe on PATH. The optional second step expects this exact seven-slide, silent Graphite example. It checks the shot location against the source, keeps the native slide frames, and replaces the embedded movie interval with all 240 source frames. A 62.5 fps export plays slightly longer at 60 fps. The PPTX keeps its original timing.
+Use FFmpeg and FFprobe with a 1080p presentation and one matching silent 1080p60 insert. The master follows the Office timestamps, restores the original frames and copies the presentation audio. Ambiguous matches stop the export. Keep the raw recording for playback checks. See [motion review](./motion_review.md).
 
 ```bash
 python examples/motion_showcase/build_graphite.py --export

@@ -24,10 +24,12 @@ from .morph_engine import (
     are_composite_siblings,
     inspect_transition,
     read_deck_meta,
-    segments_intersect_or_collinear,
+    slide_has_video,
 )
+from .trajectory import trajectory_conflicts
 
 EMU = 914400
+
 CHROME_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title")
 
 
@@ -391,7 +393,9 @@ def audit_structure(
                     eff_h = max(1.0, ih * max(0.05, 1.0 - crop_t - crop_b))
                     nat_ar = eff_w / eff_h
                     ren_ar = max(1e-4, f.w) / max(1e-4, f.h)
-                    if abs(nat_ar - ren_ar) / nat_ar > 0.18:
+                    # A hidden audio control uses a tiny poster, unrelated to visible artwork.
+                    audio_icon = f.shape._element.find(".//" + qn("a:audioFile")) is not None and max(f.w, f.h)<0.05
+                    if not audio_icon and abs(nat_ar - ren_ar) / nat_ar > 0.18:
                         findings.append(
                             AuditFinding(
                                 1,
@@ -474,17 +478,24 @@ def audit_structure(
 
     # 3. Consecutive slide Morph presence, CJK title ghosting, and trajectory crossing checks
     morph_pairs: list[dict[str, Any]] = []
+    direct_entries = []
     for idx in range(len(prs.slides) - 1):
         fa = {f.name: f for f in slide_shapes[idx] if f.name.startswith("!!")}
         fb = {f.name: f for f in slide_shapes[idx + 1] if f.name.startswith("!!")}
         shared = sorted(set(fa) & set(fb))
         heroes = [n for n in shared if not n.startswith(CHROME_PREFIXES)]
         tr_b = slide_transitions[idx + 1]
+        if not tr_b.has_visual_effect:
+            direct_entries.append({
+                "to": idx + 2, "intent": tr_b.cut_intent,
+                "after_video": slide_has_video(prs.slides[idx]),
+            })
 
         if heroes:
             morph_pairs.append({"from": idx + 1, "to": idx + 2, "heroes": heroes, "has_morph": tr_b.is_morph, "duration_ms": tr_b.duration_ms})
             # Respect reduced_motion decks and explicit intentional non-Morph transitions (e.g. fade / fade_black)
-            if not tr_b.present and not deck_meta.get("reduced_motion", False):
+            if (not tr_b.present and not tr_b.cut_intent and not deck_meta.get("reduced_motion", False)
+                    and not slide_has_video(prs.slides[idx])):
                 findings.append(
                     AuditFinding(
                         1,
@@ -497,7 +508,7 @@ def audit_structure(
                         autofixable=True,
                     )
                 )
-            elif tr_b.present and not tr_b.is_morph:
+            elif tr_b.has_visual_effect and not tr_b.is_morph:
                 findings.append(
                     AuditFinding(
                         1,
@@ -529,35 +540,14 @@ def audit_structure(
                     )
                 )
 
-        # Trajectory crossing audit with strict composite exclusion
-        moving = []
-        for n in heroes:
-            ca, cb = fa[n].center, fb[n].center
-            if math.hypot(ca[0] - cb[0], ca[1] - cb[1]) > 0.5:
-                moving.append((n, ca, cb, fa[n].obb, fb[n].obb))
-
-        for i in range(len(moving)):
-            for j in range(i + 1, len(moving)):
-                n1, a1, b1, box_a1, box_b1 = moving[i]
-                n2, a2, b2, box_a2, box_b2 = moving[j]
-                if math.hypot(a1[0] - a2[0], a1[1] - a2[1]) < 0.30:
-                    continue
-                if math.hypot(b1[0] - b2[0], b1[1] - b2[1]) < 0.30:
-                    continue
-                if are_composite_siblings(n1, n2, box_a1, box_a2, box_b1, box_b2):
-                    continue
-                if segments_intersect_or_collinear(a1, b1, a2, b2):
-                    findings.append(
-                        AuditFinding(
-                            1,
-                            "MORPH_TRAJECTORY_CROSSING",
-                            "warning",
-                            "deterministic",
-                            idx + 2,
-                            f"Morph S{idx + 1:02d}->S{idx + 2:02d}: crossing trajectories between '{n1}' and '{n2}'.",
-                            shapes=[n1, n2],
-                        )
-                    )
+        if tr_b.is_morph:
+            for group in trajectory_conflicts(fa, fb, heroes, sw, sh):
+                names = sorted({n for pair in group["pairs"] for n in pair["objects"]})
+                findings.append(AuditFinding(
+                    1, "MORPH_TRAJECTORY_CROSSING", "warning", "heuristic", idx + 2,
+                    f"Morph S{idx+1:02d}→S{idx+2:02d} may overlap in motion ({len(group['pairs'])} pairs).",
+                    shapes=names, details=group,
+                ))
 
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
@@ -568,6 +558,7 @@ def audit_structure(
         "canvas_in": [round(sw, 3), round(sh, 3)],
         "fonts_used": sorted(fonts_used),
         "morph_pairs": morph_pairs,
+        "direct_entries": direct_entries,
         "errors": errors,
         "warnings": warnings,
         "passed": errors == 0,

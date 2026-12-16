@@ -1,4 +1,4 @@
-"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.0.0)."""
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.1.0)."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,9 @@ from pptx import Presentation
 
 from .audit_structure import EMU, flatten_slide_shapes
 from .continuity_engine import is_bridge_slide
-from .morph_engine import are_composite_siblings, inspect_transition, segments_intersect_or_collinear
+from .morph_engine import inspect_transition, slide_has_video
+from .movie_handoff import verify_movie_handoffs
+from .trajectory import trajectory_conflicts
 
 DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
 
@@ -43,8 +45,10 @@ def audit_continuity(
     *,
     profile: str = "standard",  # "standard" | "showcase"
     out_json: str | Path | None = None,
+    mp4_path: str | Path | None = None,
+    movie_boundaries: dict[int, int] | None = None,
 ) -> dict[str, Any]:
-    """Compute all 13 quantitative Motion Continuity metrics on any `.pptx` presentation."""
+    """Audit slide pairs. movie_boundaries maps target slide (1-based) to first render frame (0-based)."""
     if profile not in ("standard", "showcase"):
         raise ValueError(f"Unknown continuity profile: {profile}")
     p = Path(pptx_path).resolve()
@@ -72,7 +76,13 @@ def audit_continuity(
     meaningful_transitions = 0
     total_subject_matches = 0
     meaningless_bg_matches = 0
-    hard_cuts = 0
+    movie_targets = {
+        n for n, tr in enumerate(tr_per_slide[1:], 2)
+        if not tr.has_visual_effect and slide_has_video(prs.slides[n - 2])
+    }
+    handoffs = verify_movie_handoffs(prs, movie_targets, movie_boundaries or {}, mp4_path)
+    direct_targets = []
+    review_targets = []
     collisions = 0
     total_travel_in = 0.0
     total_anim_ms = 0
@@ -87,10 +97,21 @@ def audit_continuity(
         fb_map = {f.name: f for f in flat_per_slide[idx + 1] if f.name.startswith("!!")}
         tr_b = tr_per_slide[idx + 1]
         transition_kinds[tr_b.kind if tr_b.present else "hard_cut"] += 1
-        if tr_b.present and tr_b.duration_ms:
+        if tr_b.has_visual_effect and tr_b.duration_ms:
             total_anim_ms += int(tr_b.duration_ms)
-        if not tr_b.present:
-            hard_cuts += 1
+        evidence = handoffs.get(sb_num)
+        entry_reason = "through_black" if tr_b.through_black else "effect"
+        if not tr_b.has_visual_effect:
+            direct_targets.append(sb_num)
+            if tr_b.cut_intent:
+                entry_reason = tr_b.cut_intent
+            elif evidence:
+                entry_reason = "movie_" + evidence["status"]
+            else:
+                entry_reason = "unplanned"
+        cut_needs_review = entry_reason in ("unplanned", "movie_unverified", "movie_mismatch")
+        if cut_needs_review:
+            review_targets.append(sb_num)
 
         shared = sorted(set(fa_map) & set(fb_map))
         pair_meaningful: list[str] = []
@@ -98,8 +119,6 @@ def audit_continuity(
         edge_only: list[str] = []
         pair_travel = 0.0
         pair_sigs: list[str] = []
-        moving: list[tuple[str, tuple[float, float], tuple[float, float], tuple[float, float, float, float], tuple[float, float, float, float]]] = []
-
         for nm in shared:
             fa, fb = fa_map[nm], fb_map[nm]
             excluded, reason = _is_decorative_or_stationary(fa, fb, sw, sh)
@@ -130,26 +149,14 @@ def audit_continuity(
                 pair_sigs.append("pan_vertical")
             else:
                 pair_sigs.append("hero_reposition")
-            if dist > 0.5:
-                moving.append((nm, ca, cb, fa.obb, fb.obb))
-
             if nm not in chain_tracker or chain_tracker[nm][-1] != sa_num:
                 chain_tracker[nm] = [sa_num]
                 runs.append((nm, chain_tracker[nm]))
             chain_tracker[nm].append(sb_num)
 
-        for i in range(len(moving)):
-            for j in range(i + 1, len(moving)):
-                n1, a1, b1, oa1, ob1 = moving[i]
-                n2, a2, b2, oa2, ob2 = moving[j]
-                if math.hypot(a1[0] - a2[0], a1[1] - a2[1]) < 0.30:
-                    continue
-                if math.hypot(b1[0] - b2[0], b1[1] - b2[1]) < 0.30:
-                    continue
-                if are_composite_siblings(n1, n2, oa1, oa2, ob1, ob2):
-                    continue
-                if segments_intersect_or_collinear(a1, b1, a2, b2):
-                    collisions += 1
+        actors = [n for n in shared if not n.startswith(DECORATIVE_PREFIXES)]
+        conflicts = trajectory_conflicts(fa_map, fb_map, actors, sw, sh) if tr_b.is_morph else []
+        collisions += sum(len(group["pairs"]) for group in conflicts)
 
         is_meaningful = tr_b.is_morph and len(pair_meaningful) > 0
         if is_meaningful:
@@ -185,7 +192,14 @@ def audit_continuity(
                 "to": sb_num,
                 "is_bridge": sb_num in bridge_indices,
                 "transition": tr_b.kind,
+                "transition_present": tr_b.present,
+                "has_visual_effect": tr_b.has_visual_effect,
+                "advance_ms": tr_b.adv_tm_ms,
+                "entry_reason": entry_reason,
+                "movie_evidence": evidence,
+                "cut_needs_review": cut_needs_review,
                 "motion_pattern": geo_pattern,
+                "trajectory_conflicts": conflicts,
                 "duration_ms": tr_b.duration_ms,
                 "meaningful_actors": pair_meaningful,
                 "entries_or_exits": edge_only,
@@ -212,8 +226,11 @@ def audit_continuity(
     repeated_ratio = (most_common_pat[0][1] / max(1, total_transitions)) if most_common_pat else 0.0
 
     continuity_rate = meaningful_transitions / max(1, total_transitions)
-    # Estimate static reading time conservatively (~2.2s default per content slide minus animation time)
-    static_read_sec = round(max(0.0, len(content_slides) * 2.2 - total_anim_ms / 1000.0), 2)
+    # PowerPoint advTm is a delay on that slide. Entrance durations are separate.
+    # Keep untimed talks unknown. This is scheduled dwell, including any media playback.
+    holds = [tr_per_slide[n - 1].adv_tm_ms for n in content_slides]
+    timed_ms = sum(ms for ms in holds if ms is not None)
+    static_read_sec = timed_ms / 1000 if holds and None not in holds else None
 
     # A -> bridge(s) -> B represents one handoff. Require a visible match
     # on every leg. A hard cut, entry or exit alone breaks the relay.
@@ -236,9 +253,16 @@ def audit_continuity(
         "visible_subject_matches": total_subject_matches,
         "7_total_animation_duration_ms": total_anim_ms,
         "8_static_reading_time_sec": static_read_sec,
+        "scheduled_content_hold_ms": timed_ms,
+        "untimed_content_slides": [n for n, delay in zip(content_slides, holds) if delay is None],
         "9_bridge_slide_count": len(bridge_indices),
         "10_total_subject_travel_in": round(total_travel_in, 2),
-        "11_unexpected_hard_cut_count": hard_cuts,
+        "11_unexpected_hard_cut_count": len(review_targets),
+        "direct_cut_count": len(direct_targets),
+        "direct_cut_targets": direct_targets,
+        "review_cut_targets": review_targets,
+        "matched_movie_targets": [n for n in sorted(handoffs) if handoffs[n]["status"] == "matched"],
+        "unverified_movie_targets": [n for n in sorted(handoffs) if handoffs[n]["status"] == "unverified"],
         "12_trajectory_collision_count": collisions,
         "13_meaningless_bg_match_count": meaningless_bg_matches,
         "distinct_choreography_variants": len(distinct_patterns),
@@ -262,6 +286,8 @@ def audit_continuity(
         "pptx": str(p),
         "profile": profile,
         "passed": passed,
+        "needs_visual_review": bool(review_targets),
+        "render": str(Path(mp4_path).resolve()) if mp4_path else None,
         "metrics": metrics,
         "showcase_checks": showcase_checks,
         "transitions": per_pair,

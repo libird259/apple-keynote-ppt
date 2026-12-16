@@ -77,4 +77,4 @@ python examples/directed/build_sona.py --studio build/studio --out-dir build/fil
 python examples/motion_showcase/master_graphite.py build/film/sona-office.mp4 build/film/sona.mp4 --insert build/studio/dolly.mp4
 ```
 
-Mastering expects silent 1080p footage, a 60 fps export request and one matching 240-frame shot between slides. It checks the recorded images, replaces the embedded passage with the original frames and verifies decoded output. It preserves native frame order at 60 fps, so an Office recording with a different timebase can change length slightly. Keep the raw export for playback checks.
+Use FFmpeg and FFprobe with a 1080p presentation and one matching silent 1080p60 insert. The master follows the Office timestamps, restores the original frames and copies the presentation audio. Ambiguous matches stop the export. Keep the raw recording for playback checks. See [motion review](./motion_review.md).

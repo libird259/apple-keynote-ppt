@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v3.0.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.1.0)
 
 简体中文 | [English](./README.en.md)
 
@@ -9,13 +9,17 @@
 
 用可编辑的 PowerPoint 对象制作产品发布会、演示和答辩。可在 Codex、Claude Code 和 Antigravity 中使用。
 
-## Sona Dial · 原生动效与摄影棚运镜
+## Sona Dial · 一段录音，两个小节
 
-播放线经过时，117 根波形条依次亮起。标题、波形和播放线都能在 PowerPoint 里编辑。下方是原生段落，点击观看含 Blender 微距镜头的完整短片。
+这场 23 页的概念发布会从一段带掌声的录音开始。波形在屏幕上展开，金属外圈从中间露出来。镜头拉远，旋钮停在右侧，接着推近到同一组刻纹。下方截取成片中的连续 15 秒。
 
-[![Sona 原生段落](./docs/previews/sona-native.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.mp4)
+[![从波形进入旋钮特写](./docs/previews/sona-v31.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona.mp4)
 
-[60 fps 成片](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.mp4) · [含镜头的 PPTX](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.pptx) · [纯原生版](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona-native.pptx) · [旋钮 GLB](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/dial.glb) · [换成自己的模型](./references/kinetics.md)
+[1080p60 成片](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona.mp4) · [同时间轴对比](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/comparison.mp4) · [自动播放](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona.pptx) · [手动演讲](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona-live.pptx) · [重建素材](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.0/sona-media.zip)
+
+21 次 Morph，另一次换页接上 240 帧短片的尾帧。视频保留 PowerPoint 导出的音轨。手动版由演讲者翻页，包含讲者备注和试听音频。推荐使用支持平滑切换的桌面版 PowerPoint。
+
+[复现和验收](./references/motion_review.md) · [22 个换页点](./docs/v3.1-motion-plan.zh-CN.md) · [换用自己的模型](./references/kinetics.md) · [早期纯原生样例和模型](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.0.0)
 
 [硬件、软件、答辩分镜实录](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/director.mp4) · [下载三组分镜、手动和自动播放版](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/director-examples.zip)
 
@@ -56,7 +60,7 @@
 
 演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-## v3.0.0 核心能力
+## v3.1.0 核心能力
 
 - **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
 - **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
@@ -178,7 +182,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v3.0.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.0.0) 下载 `apple-keynote-ppt-v3.0.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v3.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.0) 下载 `apple-keynote-ppt-v3.1.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 

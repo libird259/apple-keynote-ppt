@@ -1,0 +1,18 @@
+{
+  "source_revision": "06117be",
+  "slide_count": 23,
+  "original": {
+    "timer_only_targets": [3, 5, 6, 17, 23],
+    "fade_targets": [2, 7, 8, 11, 18, 19],
+    "morph_count": 11,
+    "matched_tail_targets": [6],
+    "review_targets": [3, 5, 17, 23]
+  },
+  "revised": {
+    "timer_only_targets": [6],
+    "fade_targets": [],
+    "morph_count": 21,
+    "matched_tail_targets": [6],
+    "review_targets": []
+  }
+}

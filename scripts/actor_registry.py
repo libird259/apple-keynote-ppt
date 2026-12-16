@@ -1,4 +1,4 @@
-"""Cross-slide Actor, Scene, ContinuityChain, and Handoff registry for apple-keynote-ppt v3.0.0."""
+"""Cross-slide Actor, Scene, ContinuityChain, and Handoff registry for apple-keynote-ppt v3.1.0."""
 from __future__ import annotations
 
 import math

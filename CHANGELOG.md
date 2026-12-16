@@ -2,6 +2,14 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.1.0] - 2026-12-16
+
+- Follow recurring product artwork across cinematic slides and reserve minimum listening or reading time. Report scheduled dwell from the file and identify untimed pages.
+- Count timer-only and direct entries. Compare the embedded movie tail with the outgoing and incoming presentation frames. Flag missing evidence for review.
+- Detect possible single-frame loss and doubled edges in rendered motion. Group concurrent crossings and preserve object IDs.
+- Conform PowerPoint captures by timestamp, match multiple moving poses, retain audio and validate the decoded replacement.
+- Rebuild the 23-slide Sona Dial timed and live shows from the release media pack. See the [review guide](./references/motion_review.md).
+
 ## [3.0.0] - 2026-12-16
 
 - Sequences carrying artwork or existing slides now require explicit consent to use demo assets. Supply the real artwork or choose a content-only scene.

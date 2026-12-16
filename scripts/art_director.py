@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.0.0."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.0."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ class SlideInput:
     detail_zoom: float = 1.45
     metric_label: str = ""
     text_motion: str = ""
+    min_hold_sec: float = 0.0
 
     def series_text(self):
         return [f"{value} {self.unit}".strip() for _, value in self.series]
@@ -86,6 +87,7 @@ class SlidePlan:
     must_be_static: bool = False
     reading_weight: float = 1.0
     text_motion: str = ""
+    min_hold_sec: float = 0.0
 
 
 @dataclass
@@ -109,10 +111,13 @@ class ArtDirectionPlan:
     def balance_timing(self) -> None:
         """Reserve time for actual transitions, then distribute the remaining dwell."""
         total = round(self.estimated_duration_min * 60000)
-        if total < len(self.slides):
-            raise InvalidParameterError("Duration must allow at least one millisecond per slide")
+        if any(not math.isfinite(s.min_hold_sec) or s.min_hold_sec < 0 for s in self.slides):
+            raise InvalidParameterError("min_hold_sec must be finite and nonnegative")
+        minimum = [max(1, math.ceil(s.min_hold_sec * 1000)) for s in self.slides]
+        if total < sum(minimum):
+            raise InvalidParameterError("Duration must allow at least one millisecond per slide and all minimum holds")
         requested = sum(b.duration_ms for b in self.storyboard)
-        budget = min(total - len(self.slides), round(total * 0.35))
+        budget = min(total - sum(minimum), round(total * 0.35))
         if requested > budget:
             durations = _allocate(budget, [beat.duration_ms for beat in self.storyboard])
             for b, ms in zip(self.storyboard, durations):
@@ -125,9 +130,9 @@ class ArtDirectionPlan:
                     b.transition_kind = b.recommended_transition = "fade"
                     b.handoff_actor, b.reason = "", "time_budget"
         motion_ms = sum(b.duration_ms for b in self.storyboard)
-        holds = _allocate(total - motion_ms - len(self.slides), [s.reading_weight for s in self.slides])
+        holds = _allocate(total - motion_ms - sum(minimum), [s.reading_weight for s in self.slides])
         for i, (si, hold) in enumerate(zip(self.slides, holds)):
-            si.estimated_hold_sec = (hold + 1) / 1000
+            si.estimated_hold_sec = (hold + minimum[i]) / 1000
             beat = self.storyboard[i - 1] if i else None
             si.transition_kind = beat.transition_kind if beat else "none"
             si.camera_move = beat.recommended_transition if si.transition_kind == "morph" else None
@@ -162,6 +167,7 @@ class ArtDirectionPlan:
                     "transition_kind": s.transition_kind,
                     "spatial_relation_prev": s.spatial_relation_prev,
                     "estimated_hold_sec": s.estimated_hold_sec,
+                    "min_hold_sec": s.min_hold_sec,
                     "must_be_static": s.must_be_static,
                     "text_motion": s.text_motion,
                     "subjects": s.subjects,
@@ -461,6 +467,7 @@ class ArtDirector:
                     core_message=core_msg,
                     motion_level=ml,
                     must_be_static=si.must_be_static,
+                    min_hold_sec=si.min_hold_sec,
                     subjects=subjects,
                     speaker_notes=si.speaker_notes,
                     transition_kind=tr,

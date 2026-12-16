@@ -115,19 +115,16 @@ jobs:
 
           bundle_items = [
               "SKILL.md", "LICENSE", "README.md", "README.en.md", "pyproject.toml",
-              "agents", "assets", "references", "scripts", "examples", "docs/architecture.md",
+              "agents", "assets", "references", "scripts", "examples", "docs", "tests", "CHANGELOG.md",
           ]
-          zip_path = Path("build/apple-keynote-ppt-v2.1.0.zip")
+          from scripts import __version__
+          zip_path = Path(f"build/apple-keynote-ppt-v{__version__}.zip")
           zip_path.parent.mkdir(parents=True, exist_ok=True)
           with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-              for item in bundle_items:
-                  p = Path(item)
-                  if p.is_file():
-                      zf.write(p, f"apple-keynote-ppt/{item}")
-                  elif p.is_dir():
-                      for sub in p.rglob("*"):
-                          if sub.is_file() and "__pycache__" not in sub.parts and ".cache" not in sub.parts:
-                              zf.write(sub, f"apple-keynote-ppt/{sub.as_posix()}")
+              tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *bundle_items])
+              for item in tracked.decode("utf-8").split("\0"):
+                  if item:
+                      zf.write(item, f"apple-keynote-ppt/{item}")
 
           with tempfile.TemporaryDirectory() as td:
               with zipfile.ZipFile(zip_path, "r") as zf:

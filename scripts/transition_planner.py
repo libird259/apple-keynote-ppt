@@ -129,7 +129,15 @@ class TransitionPlanner:
                 )
 
             if action not in ("fade", "none"):
-                if any(b.recommended_transition == action for b in beats[-2:]):
+                # Preserve a known subject. The renderer checks the actual poses before writing Morph.
+                if shared and not outline and profile != "research":
+                    if beats and beats[-1].handoff_actor in shared:
+                        anchor = beats[-1].handoff_actor
+                        shared = [anchor, *(name for name in shared if name != anchor)]
+                        reason = "continue_subject"
+                    if profile == "software":
+                        ms = round(ms * 0.85 / 10) * 10
+                elif any(b.recommended_transition == action for b in beats[-2:]):
                     action, ms, reason = "fade", 360, "recent_repeat"
                 elif len(beats) >= 2 and all(b.transition_kind == "morph" for b in beats[-2:]):
                     action, ms, reason = "fade", 390, "reading_pause"

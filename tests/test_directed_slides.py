@@ -77,6 +77,7 @@ def test_actual_pptx_fallback_timing_static_and_notes(tmp_path, manual):
     assert p.storyboard[0].handoff_actor
     assert inspect_transition(slides[1]).is_morph
     assert inspect_transition(slides[-1]).kind == "none"
+    assert inspect_transition(slides[-1]).cut_intent == "static"
     assert str(tmp_path) not in json.dumps(p.to_dict(), ensure_ascii=False)
     total = 0
     for i, s in enumerate(slides):

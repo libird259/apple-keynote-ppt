@@ -7,8 +7,6 @@ from pathlib import Path
 import bpy
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-out = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
-out.parent.mkdir(exist_ok=True, parents=True)
 
 
 def surface(name, rgb, metal, rough, light=0):
@@ -89,9 +87,15 @@ for i in range(57):
     )
     bar = inset(0, 0, 0.224, (0.009, h, 0.003), amber if i < 34 else ivory)
     bar.location.x = x
-bpy.ops.object.select_all(action="SELECT")
-# Bake the bevels into one GLB mesh, keeping distinct material slots.
-bpy.ops.object.convert(target="MESH")
-bpy.ops.object.join()
-bpy.context.object.name = "Sona Dial"
-bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB")
+
+
+if __name__ == "__main__":
+    out = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
+    out.parent.mkdir(exist_ok=True, parents=True)
+
+    bpy.ops.object.select_all(action="SELECT")
+    # Bake the bevels into one GLB mesh, keeping distinct material slots.
+    bpy.ops.object.convert(target="MESH")
+    bpy.ops.object.join()
+    bpy.context.object.name = "Sona Dial"
+    bpy.ops.export_scene.gltf(filepath=str(out), export_format="GLB")

@@ -19,6 +19,7 @@ from pptx import Presentation
 
 from .audit_structure import AuditFinding, flatten_slide_shapes
 from .continuity_engine import is_bridge_slide
+from .frame_scan import double_edges, iter_frames, scan
 from .morph_engine import P_NS, inspect_transition
 
 
@@ -37,72 +38,16 @@ def _load_font(size: int = 14):
 
 
 def decode_video_frames(mp4_path: Path, target_width: int = 640) -> tuple[list[np.ndarray], float]:
-    """Decode MP4 frames resized to `target_width` via PyAV (with FFmpeg pipe fallback)."""
-    try:
-        import av
-
-        frames: list[np.ndarray] = []
-        fps = 30.0
-        with av.open(str(mp4_path)) as container:
-            stream = container.streams.video[0]
-            if stream.average_rate:
-                fps = float(stream.average_rate)
-            src_w = stream.width or target_width
-            src_h = stream.height or 360
-            tw = min(target_width, src_w)
-            th = max(2, int(round(src_h * (tw / max(1, src_w)))) // 2 * 2)
-            for frame in container.decode(video=0):
-                arr = frame.reformat(width=tw, height=th, format="rgb24").to_ndarray()
-                frames.append(arr)
-        return frames, fps
-    except Exception:
-        pass
-
-    ff = shutil.which("ffmpeg")
-    fp = shutil.which("ffprobe")
-    if not ff:
-        raise RuntimeError("Neither PyAV ('av') nor 'ffmpeg' is available to decode MP4 frames.")
-
-    tw, th, fps = target_width, int(round(target_width * 9 / 16)) // 2 * 2, 30.0
-    if fp:
-        pr = subprocess.run(
-            [fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "default=nk=1:nw=1", str(mp4_path)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if pr.returncode == 0 and "/" in pr.stdout:
-            num, den = pr.stdout.strip().splitlines()[0].split("/", 1)
-            if float(den) > 0:
-                fps = float(num) / float(den)
-
-    cmd = [
-        ff,
-        "-v",
-        "error",
-        "-i",
-        str(mp4_path),
-        "-vf",
-        f"scale={tw}:{th}",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "rgb24",
-        "-",
-    ]
-    proc = subprocess.run(cmd, capture_output=True, check=True)
-    frame_bytes = tw * th * 3
-    raw = proc.stdout
-    n = len(raw) // frame_bytes
-    frames = [
-        np.frombuffer(raw[i * frame_bytes : (i + 1) * frame_bytes], dtype=np.uint8).reshape((th, tw, 3)).copy()
-        for i in range(n)
-    ]
-    return frames, fps
+    """Compatibility API for callers requesting the complete video."""
+    frames, times = [], []
+    for _, t, image in iter_frames(mp4_path, target_width):
+        times.append(t)
+        frames.append(image)
+    return frames, (len(times)-1)/times[-1] if times and times[-1]>0 else 30.
 
 
 def _save_transition_strip(
-    frames: list[np.ndarray],
+    frames: dict[int, np.ndarray],
     indices: list[tuple[str, int]],
     out_path: Path,
     title_text: str,
@@ -120,7 +65,7 @@ def _save_transition_strip(
         r, c = divmod(i, cols)
         x0 = c * tw
         y0 = pad_top + r * (th + pad_bot)
-        clamped = max(0, min(len(frames) - 1, idx))
+        clamped = idx
         tile = Image.fromarray(frames[clamped], mode="RGB").resize((tw, th), Image.Resampling.LANCZOS)
         canvas.paste(tile, (x0, y0))
         draw.text((x0 + 8, y0 + th + 3), f"{label} (f{clamped})", fill=(185, 195, 210), font=font)
@@ -259,8 +204,8 @@ def audit_motion(
             "findings": [AuditFinding(3, "MP4_MISSING", "error", "deterministic", None, f"MP4 missing or empty: {mp4}").to_dict()],
         }
 
-    frames, fps = decode_video_frames(mp4)
-    n_frames = len(frames)
+    pts, lumas, stds, mads, dropouts = scan(mp4)
+    n_frames = len(pts)
     if n_frames < 4:
         return {
             "pptx": str(p),
@@ -273,11 +218,13 @@ def audit_motion(
             "findings": [AuditFinding(3, "MP4_TOO_SHORT", "error", "deterministic", None, f"Video has only {n_frames} frames.").to_dict()],
         }
 
-    lumas = np.array([float(f.mean()) for f in frames], dtype=np.float32)
-    stds = np.array([float(f.std()) for f in frames], dtype=np.float32)
-    mads = np.zeros(n_frames, dtype=np.float32)
-    for i in range(1, n_frames):
-        mads[i] = float(np.mean(np.abs(frames[i].astype(np.float32) - frames[i - 1].astype(np.float32))))
+    if pts[-1] <= 0 or np.any(np.diff(pts) < 0):
+        raise ValueError("Expected video presentation timestamps in display order")
+    fps = (n_frames-1)/pts[-1]
+    def at(t):
+        return min(n_frames-1, max(0, int(np.searchsorted(pts, t))))
+    def stamp(i):
+        return round(float(pts[i]), 4)
 
     findings: list[AuditFinding] = []
     n_slides = len(prs.slides)
@@ -311,7 +258,11 @@ def audit_motion(
     bridge_flags = [is_bridge_slide(sl) is not None for sl in prs.slides]
     movie_flags = [sl._element.find(f".//{{{P_NS}}}video") is not None for sl in prs.slides]
 
-    total_sec = n_frames / max(1.0, fps)
+    timed_audio = [
+        info.adv_tm_ms is not None and sl._element.find(f".//{{{P_NS}}}audio") is not None
+        for sl, info in zip(prs.slides, tr_infos)
+    ]
+    total_sec = float(pts[-1] + np.median(np.diff(pts)))
     slide_durs = _estimate_slide_durations_sec(prs, total_sec)
     cum_ends: list[float] = []
     acc = 0.0
@@ -326,7 +277,7 @@ def audit_motion(
             tr_next = tr_infos[k + 1]
             tr_sec = (tr_next.duration_ms or 900) / 1000.0
             approx_center_sec = cum_ends[k]
-            approx_center = int(round(approx_center_sec * fps))
+            approx_center = at(approx_center_sec)
             half_search = max(4, int(round(max(tr_sec * 1.4, 0.9) * fps)))
             search_lo = max(1, approx_center - half_search)
             search_hi = min(n_frames - 2, approx_center + half_search)
@@ -334,10 +285,11 @@ def audit_motion(
             # transitions. Exclude motion inside an automatic movie slide.
             if k > 0 and not bridge_flags[k]:
                 prev_end = cum_ends[k-1] + (tr_infos[k].duration_ms or 0)/1000
-                search_lo = max(search_lo, round(fps*(prev_end + approx_center_sec)/2))
+                search_lo = max(search_lo, at((prev_end + approx_center_sec)/2))
             if k+1 < n_transitions and not bridge_flags[k+1]:
-                search_hi = min(search_hi, round(fps*(min(approx_center_sec+tr_sec, cum_ends[k+1]) + cum_ends[k+1])/2))
-            if movie_flags[k] or movie_flags[k+1]:
+                search_hi = min(search_hi, at((min(approx_center_sec+tr_sec, cum_ends[k+1]) + cum_ends[k+1])/2))
+            # Otherwise an earlier playback cursor can dominate a quiet transition.
+            if movie_flags[k] or movie_flags[k+1] or timed_audio[k] or timed_audio[k+1]:
                 search_lo = max(search_lo, approx_center - round(fps*.15))
                 search_hi = min(search_hi, approx_center + round(fps*(.18+(tr_next.duration_ms or 0)/1000)))
             win_mads = mads[search_lo : search_hi + 1]
@@ -357,9 +309,8 @@ def audit_motion(
     # A normal crossfade does not authorize black frames elsewhere in a video.
     # Exempt only the local through-black window. The temporal window is estimated.
     check = np.ones(n_frames, dtype=bool)
-    for slide, (start, end) in zip(list(prs.slides)[1:], boundary_windows):
-        fade = slide._element.find(".//{*}transition/{*}fade")
-        if fade is not None and fade.get("thruBlk") in ("1", "true"):
+    for tr, (start, end) in zip(tr_infos[1:], boundary_windows):
+        if tr.through_black:
             check[start:end+1] = False
     # Preserve bright text or small products on black. Contrast is measured
     # within each frame so a dark theme alone cannot hide a real dropout.
@@ -405,14 +356,44 @@ def audit_motion(
         ("t90", 0.90),
         ("t100", 1.00),
     ]
+    # Second pass converts only the sample frames. All other pixels are released during the scan.
+    wanted = {0}
+    keyframes = []
+    for k, (t0,t1) in enumerate(boundary_windows):
+        keys = [(label, at(pts[t0]+frac*(pts[t1]-pts[t0]))) for label,frac in pct_points]
+        keys.append(("t_text", t1 if bridge_flags[k+1] else at(pts[t1]+.6)))
+        keyframes.append(keys)
+        wanted.update((t0, t1))
+        wanted.update(idx for _,idx in keys)
+    for i, _, _ in dropouts:
+        if check[i]:
+            wanted.update((i-1,i,i+1))
+    frames = {i: image for i, _, image in iter_frames(mp4, 480, wanted)}
+    if wanted.difference(frames):
+        raise ValueError("Missing requested review frames during second decode")
+    for i,box,grid in dropouts:
+        if not check[i]:
+            continue
+        ts = stamp(i)
+        review_timestamps.append(ts)
+        detail = {"timestamp_sec":ts, "frame":i, "bbox":box,"grid":grid}
+        if strips_dir:
+            detail["strip"] = _save_transition_strip(frames,[("before",i-1),("suspect",i),("after",i+1)],
+                strips_dir/f"dropout_{i}.png", f"Frame {i} at {ts}s")
+            crop = frames[i][int(box[1]*frames[i].shape[0]/grid[1]):math.ceil(box[3]*frames[i].shape[0]/grid[1]),
+                             int(box[0]*frames[i].shape[1]/grid[0]):math.ceil(box[2]*frames[i].shape[1]/grid[0])]
+            target = strips_dir/f"dropout_{i}_detail.png"
+            Image.fromarray(crop).save(target)
+            detail["crop"] = str(target)
+            if export_clips:
+                detail["clip"] = _export_clip_ffmpeg(mp4,max(0,ts-.5),min(total_sec,ts+.5),clips_dir/f"dropout_{i}.mp4")
+        findings.append(AuditFinding(3,"SINGLE_FRAME_DROPOUT","warning","needs_visual_review",None,
+                        f"Local detail disappears for one frame at {ts}s.",details=detail))
     for k, (t0, t1) in enumerate(boundary_windows):
         s_from, s_to = k + 1, k + 2
         span = max(1, t1 - t0)
-        kf_pairs: list[tuple[str, int]] = [(lbl, t0 + int(round(p * span))) for lbl, p in pct_points]
-        t_text = min(n_frames - 1, t1 + max(2, int(round(fps * 0.6))))
-        if bridge_flags[k+1]:
-            t_text = t1  # No reading dwell on an auto-advanced intermediate pose.
-        kf_pairs.append(("t_text", t_text))
+        kf_pairs = keyframes[k]
+        t_text = kf_pairs[-1][1]
         t25 = kf_pairs[2][1]
         t50 = kf_pairs[4][1]
         t75 = kf_pairs[6][1]
@@ -430,12 +411,20 @@ def audit_motion(
 
         clip_path: str | None = None
         if clips_dir is not None:
-            clip_s = max(0.0, (t0 / fps) - 0.15)
-            clip_e = min(total_sec, (t_text / fps) + 0.15)
+            clip_s = max(0.0, stamp(t0) - 0.15)
+            clip_e = min(total_sec, stamp(t_text) + 0.15)
             clip_path = _export_clip_ffmpeg(mp4, clip_s, clip_e, clips_dir / f"transition_S{s_from:02d}_S{s_to:02d}.mp4")
             if clip_path:
                 clips.append(clip_path)
 
+        ghost = 0.
+        if tr_b.is_morph and span >= 6:
+            ghost, sample = max((double_edges(frames[t0],frames[j],frames[t1]),j) for j in (t25,t50,t75))
+            if ghost >= .53:
+                review_timestamps.append(stamp(sample))
+                findings.append(AuditFinding(3,"DOUBLE_CONTOUR_SUSPECTED","warning","needs_visual_review",s_to,
+                    f"Both endpoint contours remain visible near {stamp(sample)}s. Check the moving subject.",
+                    details={"frame":sample, "timestamp_sec":stamp(sample),"retained_fraction":round(ghost,3)}))
         # Morph effectiveness check: verify continuous intermediate motion vs linear crossfade fallback
         mid_slice = mads[max(t0 + 1, t25) : min(n_frames, t75 + 1)]
         mid_motion = float(mid_slice.mean()) if mid_slice.size > 0 else 0.0
@@ -449,7 +438,7 @@ def audit_motion(
             )
         )
         if tr_b.is_morph and total_change > 4.0 and mid_motion < 0.08:
-            review_timestamps.append(round(t50 / fps, 3))
+            review_timestamps.append(stamp(t50))
             findings.append(
                 AuditFinding(
                     3,
@@ -461,7 +450,7 @@ def audit_motion(
                 )
             )
         elif tr_b.is_morph and total_change > 8.0 and blend_err < 1.8:
-            review_timestamps.append(round(t50 / fps, 3))
+            review_timestamps.append(stamp(t50))
             findings.append(
                 AuditFinding(
                     3,
@@ -470,13 +459,13 @@ def audit_motion(
                     "needs_visual_review",
                     s_to,
                     f"S{s_from:02d}->S{s_to:02d}: Mid-frame closely matches 50% linear blend (err={blend_err:.2f}); verify subject spatially moved rather than fading.",
-                    details={"blend_err": round(blend_err, 2), "timestamp_sec": round(t50 / fps, 3)},
+                    details={"blend_err": round(blend_err, 2), "timestamp_sec": stamp(t50)},
                 )
             )
 
         micro_shift = float(np.mean(np.abs(frames[t1].astype(np.float32) - frames[t90].astype(np.float32))))
         if span >= 6 and micro_shift > 12.0 and not (movie_flags[k+1] and not tr_b.duration_ms):
-            review_timestamps.append(round(t1 / fps, 3))
+            review_timestamps.append(stamp(t1))
             findings.append(
                 AuditFinding(
                     3,
@@ -485,7 +474,7 @@ def audit_motion(
                     "heuristic",
                     s_to,
                     f"S{s_from:02d}->S{s_to:02d}: Large frame delta in final 10% (mad={micro_shift:.1f}); check for snap/pop at transition end.",
-                    details={"timestamp_sec": round(t1 / fps, 3)},
+                    details={"timestamp_sec": stamp(t1)},
                 )
             )
 
@@ -499,10 +488,11 @@ def audit_motion(
                 "declared_duration_ms": tr_b.duration_ms,
                 "start_frame": t0,
                 "end_frame": t1,
-                "start_sec": round(t0 / fps, 3),
-                "end_sec": round(t1 / fps, 3),
-                "duration_sec": round((t1 - t0) / max(1.0, fps), 3),
-                "keyframes": {lbl: {"frame": fidx, "sec": round(fidx / fps, 3)} for lbl, fidx in kf_pairs},
+                "start_sec": stamp(t0),
+                "end_sec": stamp(t1),
+                "duration_sec": round(stamp(t1)-stamp(t0), 4),
+                "keyframes": {lbl: {"frame": fidx, "sec": stamp(fidx)} for lbl, fidx in kf_pairs},
+                "double_contour_fraction": round(ghost, 3),
                 "mid_motion_mad": round(mid_motion, 3),
                 "net_change_mad": round(total_change, 3),
                 "blend_similarity_err": round(blend_err, 3),
@@ -620,7 +610,7 @@ def audit_motion(
                     "pptx": str(p),
                     "mp4": str(mp4),
                     "fps": round(fps, 3),
-                    "duration_sec": round(n_frames / max(1.0, fps), 2),
+                    "duration_sec": round(total_sec, 3),
                     "review_timestamps_sec": sorted(set(review_timestamps)),
                     "transitions": timeline_entries,
                 },
@@ -639,7 +629,7 @@ def audit_motion(
         "skipped": False,
         "frames": n_frames,
         "fps": round(fps, 3),
-        "duration_sec": round(n_frames / max(1.0, fps), 2),
+        "duration_sec": round(total_sec, 3),
         "transition_strips": strips,
         "transition_clips": clips,
         "timeline": timeline_entries,
