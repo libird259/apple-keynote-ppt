@@ -46,6 +46,75 @@ def test_prebuilt_target_order_and_live_copy(tmp_path):
     live = save_live_copy(p, tmp_path / "live.pptx")
     assert [s.notes_slide.notes_text_frame.text for s in Presentation(live).slides] == list("ABC")
     assert len(Presentation(p).slides) == 4
+    # G1: the live copy must advance only on presenter clicks.
+    for src_slide, live_slide in zip(Presentation(p).slides, Presentation(live).slides):
+        src_tr = src_slide._element.findall(".//{http://schemas.openxmlformats.org/presentationml/2006/main}transition")
+        if any(t.get("advTm") is not None for t in src_tr):
+            live_tr = live_slide._element.findall(".//{http://schemas.openxmlformats.org/presentationml/2006/main}transition")
+            assert live_tr, "transition nodes lost in live copy"
+            assert all(t.get("advTm") is None for t in live_tr)
+            assert all(t.get("advClick") == "1" for t in live_tr)
+
+
+def test_live_copy_strips_auto_advance_from_timed_source(tmp_path):
+    from pptx import Presentation as _P
+
+    from scripts.morph_engine import set_slide_dwell
+
+    d = DeckBuilder()
+    for _ in range(3):
+        d.new_slide()
+    d.add_morph(d.prs.slides[1])
+    d.add_fade_black(d.prs.slides[2])
+    for s in d.prs.slides:
+        set_slide_dwell(s, 4200)
+    timed = tmp_path / "timed.pptx"
+    d.save(timed)
+    live = save_live_copy(timed, tmp_path / "live.pptx")
+    P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
+    for slide in _P(live).slides:
+        nodes = slide._element.findall(f".//{{{P_NS}}}transition")
+        # Timed source had advTm everywhere; live copy must have none and click advance.
+        assert nodes, "transition node expected"
+        assert all(n.get("advTm") is None for n in nodes)
+        assert all(n.get("advClick") == "1" for n in nodes)
+
+
+def test_crop_shift_counts_as_meaningful_motion(tmp_path):
+    from PIL import Image
+    from pptx.util import Inches
+
+    from scripts import DeckBuilder, audit_continuity
+    from scripts.audit_structure import flatten_slide_shapes
+    from scripts.transition_audit import _is_decorative_or_stationary
+
+    src = tmp_path / "cam.png"
+    Image.new("RGB", (400, 300), "teal").save(src)
+    d = DeckBuilder(cache_dir=tmp_path)
+    pages = []
+    for crop_left in (0.0, 0.30):
+        s = d.new_slide()
+        pic = s.shapes.add_picture(str(src), Inches(2), Inches(2), Inches(6), Inches(4))
+        pic.name = "!!cam"
+        pic.crop_left = crop_left
+        pages.append(s)
+        if len(pages) > 1:
+            d.add_morph(s)
+    p = tmp_path / "crop.pptx"
+    d.save(p)
+
+    fa = flatten_slide_shapes(pages[0])
+    fb = flatten_slide_shapes(pages[1])
+    a = next(f for f in fa if f.name == "!!cam")
+    b = next(f for f in fb if f.name == "!!cam")
+    assert a.is_picture and b.is_picture
+    assert abs(a.crop_w - b.crop_w) >= 0.02
+    excluded, reason = _is_decorative_or_stationary(a, b, d.sw, d.sh)
+    assert excluded is False
+
+    metrics = audit_continuity(p)["metrics"]
+    assert metrics["visible_subject_matches"] == 1
+    assert metrics["1_subject_continuity_rate"] == 1.0
 
 
 @pytest.mark.parametrize("options", [{"strict_slide_count": True}, {"reduced_motion": True},

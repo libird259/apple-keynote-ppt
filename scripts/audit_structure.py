@@ -82,6 +82,12 @@ class FlattenedShape:
     is_picture: bool
     is_connector: bool
     is_container: bool
+    # Visible source-crop window (normalized): left/top origin and width/height.
+    # Full-frame default keeps non-picture shapes comparable across slides.
+    crop_u: float = 0.0
+    crop_v: float = 0.0
+    crop_w: float = 1.0
+    crop_h: float = 1.0
 
     @property
     def center(self) -> tuple[float, float]:
@@ -148,6 +154,17 @@ def flatten_slide_shapes(slide) -> list[FlattenedShape]:
             is_pic = st == 13
             is_conn = st == 9
             is_cont = (st == 1 and not is_text and w >= 1.2 and h >= 0.55) or sh.name.endswith("::frame")
+            # Capture picture crop as a normalized visible-window (u, v, cw, ch).
+            # For non-pictures we leave the default (0, 0, 1, 1) = full frame.
+            crop_u, crop_v, crop_cw, crop_ch = 0.0, 0.0, 1.0, 1.0
+            if is_pic:
+                cl = max(0.0, getattr(sh, "crop_left",   0.0) or 0.0)
+                cr = max(0.0, getattr(sh, "crop_right",  0.0) or 0.0)
+                ct = max(0.0, getattr(sh, "crop_top",    0.0) or 0.0)
+                cb = max(0.0, getattr(sh, "crop_bottom", 0.0) or 0.0)
+                cw_ = max(1e-6, 1.0 - cl - cr)
+                ch_ = max(1e-6, 1.0 - ct - cb)
+                crop_u, crop_v, crop_cw, crop_ch = cl, ct, cw_, ch_
             result.append(
                 FlattenedShape(
                     shape=sh,
@@ -167,6 +184,10 @@ def flatten_slide_shapes(slide) -> list[FlattenedShape]:
                     is_picture=is_pic,
                     is_connector=is_conn,
                     is_container=is_cont,
+                    crop_u=crop_u,
+                    crop_v=crop_v,
+                    crop_w=crop_cw,
+                    crop_h=crop_ch,
                 )
             )
             z_counter += 1

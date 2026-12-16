@@ -265,13 +265,23 @@ def render_brief(deck, items, plan, *, auto_advance):
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
         if beat.transition_kind != "morph":
             continue
-        moving = [
-            key
-            for key in beat.persisting_actors
-            if key in left.boxes
-            and key in right.boxes
-            and max(abs(a - b) for a, b in zip(left.boxes[key], right.boxes[key])) >= 0.10
-        ]
+        moving = []
+        for key in beat.persisting_actors:
+            if key not in left.boxes or key not in right.boxes:
+                continue
+            lb, rb = left.boxes[key], right.boxes[key]
+            # Bounding-box displacement or crop camera move (crop tighten or
+            # constant-window pan) both establish visible subject motion. A crop
+            # window expanding toward full frame is a reveal, not a camera move.
+            if max(abs(a - b) for a, b in zip(lb, rb)) >= 0.10:
+                moving.append(key)
+                continue
+            from .transition_audit import _crop_is_camera_move, _crop_window
+            left_pics = {sh.name: sh for sh in left.slide.shapes if getattr(sh, "shape_type", None) == 13}
+            right_pics = {sh.name: sh for sh in right.slide.shapes if getattr(sh, "shape_type", None) == 13}
+            if key in left_pics and key in right_pics:
+                if _crop_is_camera_move(*_crop_window(left_pics[key]), *_crop_window(right_pics[key])):
+                    moving.append(key)
         if moving:
             key = beat.handoff_actor if beat.handoff_actor in moving else moving[0]
             beat.handoff_actor = key

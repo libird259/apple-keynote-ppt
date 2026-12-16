@@ -191,15 +191,16 @@ CLI QA: `python scripts/qa_runner.py deck.pptx --out-dir qa_out --auto-fix`
 
 ## Known gaps
 
-- **G1 — `save_live_copy` keeps `advTm`.** Bridge slides are removed but
-  content-slide auto-advance timers survive; a "live" copy can still
-  auto-page. Build the live deck separately (`auto_advance=False`) or clear
-  `advTm` / force `advClick="1"` on every remaining slide.
-- **G2 — Movement detection is bounding-box only.** Same position and size
-  with a changed crop or zoom target reads as stationary and is downgraded
-  to a 350 ms fade (possible double contour). Deliver crop-based camera moves
-  through explicit `deck.transition(..., artwork=path)` or
-  `picture_cover(..., zoom=...)`.
+- **G1 — Resolved in code (v3.1.1).** `save_live_copy` now removes bridge
+  slides, strips `advTm` from every remaining `<p:transition>` node (including
+  `mc:Fallback`), and forces `advClick="1"`. Deliver the saved live copy
+  directly; still verify playback mode when the source was a timed deck.
+- **G2 — Partially resolved in code (v3.1.1).** Crop-window tighten
+  (push-in) and constant-window pan between identical bounding boxes now
+  count as visible motion for auto-direction and continuity audits. Crop
+  windows expanding toward full frame remain classified as reveals, not
+  camera moves; audit evidence is still geometric — Tier 3 remains the
+  visual check.
 - **G3 — Audits are geometric/pixel checks.** They do not catch audio-drift,
   compositor-only artifacts, or substitute for a human watching the deck.
   Structural, rendered-frame and live-slideshow passes are separate claims.

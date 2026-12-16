@@ -18,6 +18,28 @@ from .trajectory import trajectory_conflicts
 DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
 
 
+def _crop_window(sh) -> tuple[float, float, float, float]:
+    """Normalized crop window (u, v, w, h) of a picture shape; full frame for others."""
+    if getattr(sh, "shape_type", None) != 13:
+        return 0.0, 0.0, 1.0, 1.0
+    cl = max(0.0, getattr(sh, "crop_left", 0.0) or 0.0)
+    cr = max(0.0, getattr(sh, "crop_right", 0.0) or 0.0)
+    ct = max(0.0, getattr(sh, "crop_top", 0.0) or 0.0)
+    cb = max(0.0, getattr(sh, "crop_bottom", 0.0) or 0.0)
+    return cl, ct, max(1e-6, 1.0 - cl - cr), max(1e-6, 1.0 - ct - cb)
+
+
+def _crop_is_camera_move(au, av, aw, ah, bu, bv, bw, bh) -> bool:
+    """A bounding-box-identical picture counts as camera motion only when the crop
+    window tightens (push-in) or pans at constant window size. A window expanding
+    toward the full frame on a static box is a reveal (e.g. split_gate), not motion."""
+    dw, dh = bw - aw, bh - ah
+    if dw <= -0.02 or dh <= -0.02:
+        return True
+    return (abs(bw - aw) < 0.02 and abs(bh - ah) < 0.02
+            and (abs(bu - au) >= 0.02 or abs(bv - av) >= 0.02))
+
+
 def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, str]:
     """Return `(True, reason)` if an actor match must be excluded from meaningful subject continuity."""
     name = fa.name
@@ -35,7 +57,15 @@ def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, st
     dw = abs(fa.w - fb.w)
     dh = abs(fa.h - fb.h)
     drot = abs(fa.rotation_deg - fb.rotation_deg)
+    # A picture whose bounding box and rotation are identical is only
+    # stationary when its crop window is also unchanged. A crop shift
+    # (camera move delivered through crop change) is a real spatial move.
     if max(dx, dy) < 0.10 and max(dw, dh) < 0.10 and drot < 1.0:
+        if fa.is_picture and fb.is_picture and _crop_is_camera_move(
+            fa.crop_u, fa.crop_v, fa.crop_w, fa.crop_h,
+            fb.crop_u, fb.crop_v, fb.crop_w, fb.crop_h,
+        ):
+            return False, "crop_camera_move"
         return True, "stationary"
     return False, "meaningful"
 

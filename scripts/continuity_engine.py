@@ -108,7 +108,7 @@ class LogicalPageMap:
 
 
 def save_live_copy(source: Path, output: Path) -> Path:
-    """Save a separate speaker-controlled copy without AKP bridge slides."""
+    """Save a speaker-controlled copy: bridge slides removed, auto-advance timers cleared."""
     from pptx import Presentation
 
     if Path(source).resolve() == Path(output).resolve():
@@ -119,6 +119,13 @@ def save_live_copy(source: Path, output: Path) -> Path:
         if is_bridge_slide(slide) is not None:
             prs.part.drop_rel(item.rId)
             order.remove(item)
+    # A live deck must page on presenter clicks only. advTm survives on content
+    # slides of a timed source, so strip it everywhere, including mc:Fallback nodes.
+    for slide in prs.slides:
+        for tr in slide._element.iter(qn("p:transition")):
+            if tr.get("advTm") is not None:
+                del tr.attrib["advTm"]
+            tr.set("advClick", "1")
     prs.save(str(output))
     return output
 
