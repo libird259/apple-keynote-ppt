@@ -15,7 +15,7 @@ def samples(path):
     ]
     stream = info[0]
     if (stream["width"], stream["height"]) != (1920, 1080) or any(s["codec_type"] == "audio" for s in info):
-        raise ValueError("Expected silent 1080p Graphite footage")
+        raise ValueError("Expected silent 1080p footage")
     data = subprocess.check_output(
         [
             "ffmpeg",
@@ -60,8 +60,8 @@ def locate(office, arc, rate):
     return first, end
 
 
-def master(source, target):
-    arc = Path(__file__).resolve().parents[2] / "assets/graphite/arc.mp4"
+def master(source, target, arc=None):
+    arc = arc or Path(__file__).resolve().parents[2] / "assets/graphite/arc.mp4"
     if target.resolve() in (source.resolve(), arc.resolve()):
         raise ValueError("Choose a separate output file")
     rate, native = samples(source)
@@ -125,5 +125,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("target", type=Path)
+    parser.add_argument("--insert", type=Path, help="Original silent 4-second 1080p60 shot")
     args = parser.parse_args()
-    master(args.source, args.target)
+    master(args.source, args.target, args.insert)

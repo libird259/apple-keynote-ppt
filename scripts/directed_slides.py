@@ -189,6 +189,9 @@ class _Stage:
 
     def draw(self):
         c = self.content
+        if c.text_motion:
+            # A geometry-free title can be drawn after final dwell allocation.
+            return self
         if c.series:
             self.chart()
         elif c.assets:
@@ -210,6 +213,17 @@ def _validate(items):
     for i, c in enumerate(items, 1):
         if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
             raise InvalidParameterError(f"Slide {i} has no content")
+        if c.text_motion and (
+            c.text_motion not in ("cascade", "tracking", "spring")
+            or not c.title.strip()
+            or c.summary
+            or c.assets
+            or c.series
+            or c.points
+            or c.specs
+            or c.metrics
+        ):
+            raise InvalidParameterError("text_motion needs a title-only slide and cascade, tracking or spring")
         if len(c.focus) != 2 or any(not 0 <= v <= 1 for v in c.focus):
             raise InvalidParameterError(f"Slide {i} needs a normalized picture focus")
         if not math.isfinite(c.detail_zoom) or c.detail_zoom < 1:
@@ -244,6 +258,19 @@ def render_brief(deck, items, plan, *, auto_advance):
             beat.reason = "stationary"
     plan.balance_timing()
     for i, stage in enumerate(stages):
+        c = stage.content
+        if c.text_motion:
+            count = len(c.title) if c.text_motion == "tracking" else len(c.title.splitlines())
+            required_ms = 680 + (count - 1) * 88 + 350
+            if (
+                deck.reduced_motion
+                or c.must_be_static
+                or (auto_advance and round(stage.spec.estimated_hold_sec * 1000) < required_ms)
+            ):
+                stage.copy(0.86, 0.8, 11.61, 5.9, center=True, size=56)
+            else:
+                deck.kinetic_title(stage.slide, c.title, style=c.text_motion)
+                stage.spec.text_motion = c.text_motion
         if i and stage.spec.transition_kind != "none":
             deck.set_transition(stage.slide, kind=stage.spec.transition_kind, dur=plan.storyboard[i - 1].duration_ms)
         if auto_advance:

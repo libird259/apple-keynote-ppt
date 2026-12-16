@@ -712,6 +712,21 @@ class DeckBuilder:
     def rgb(hex6: str):
         return rgb(hex6)
 
+    def kinetic_title(self, page, lines, **options):
+        """Add an editable native title build on an otherwise untimed page."""
+        from .kinetics import kinetic_title
+        return kinetic_title(self, page, lines, **options)
+
+    def sweep(self, page, shape, via, durations_ms, *, delay_ms=0, highlights=(), color="FF933C"):
+        """Move from x positions in inches to the shape's final position."""
+        from .kinetics import sweep
+        return sweep(self, page, shape, via, durations_ms, delay_ms=delay_ms, highlights=highlights, color=color)
+
+    def carry_across(self, pages, actor, durations_ms, *, settle_ms=650):
+        """Join adjacent horizontal poses with matched velocities."""
+        from .kinetics import carry_across
+        return carry_across(self, pages, actor, durations_ms, settle_ms=settle_ms)
+
     def save(self, out_path: str | Path, allow_overwrite: bool = False) -> str:
         """Save `.pptx` safely, refusing to overwrite protected `source_pptx` unless explicitly allowed."""
         dest = Path(out_path).resolve()

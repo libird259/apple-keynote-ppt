@@ -2,6 +2,14 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.0.0] - 2026-12-16
+
+- Sequences carrying artwork or existing slides now require explicit consent to use demo assets. Supply the real artwork or choose a content-only scene.
+- Build live and timed decks with `DeckBuilder.from_brief`. The director budgets reading time and checks actor identity and actual geometry before choosing Morph.
+- Add editable kinetic titles, damped spring and minimum-jerk motion. Match horizontal velocities across poses or use a single continuous sweep.
+- Render a static model with the studio dolly, focus pull, tracking light and motion blur. Resume compatible GLB jobs and validate the new render manifest.
+- Add the Sona model generator, PowerPoint study, marker tracking and optional 240-frame insert for mastering.
+
 ## [2.3.0] - 2026-12-15
 
 - Rebuild 24 launch presets around real cropped product parts, an editable 51-sample waveform, device controls, and charts. Keep the original 36 effect IDs.

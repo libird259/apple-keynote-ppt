@@ -264,7 +264,7 @@ def build_demo1(out_dir: Path, *, use_blender: bool = True, use_com: bool = Fals
         {
             "eyebrow": "AETHERONE",
             "title": "Engineered for calm.",
-            "subtitle": "Built with apple-keynote-ppt v2.3.0 · Editable PPTX + Blender 3D",
+            "subtitle": "Built with apple-keynote-ppt v3.0.0 · Editable PPTX + Blender 3D",
         },
     )
     deck.materials.add_floating_product(s10, 5.46, 0.95, 2.4, 1.8, hero_png, tag="aether_hero", with_shadow=False)

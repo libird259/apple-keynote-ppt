@@ -10,11 +10,11 @@ description: >-
   Do not force Apple styling onto plain corporate or standard template decks unless requested.
 license: MIT
 metadata:
-  version: "2.3.0"
+  version: "3.0.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# Apple Keynote PPT (`apple-keynote-ppt` v2.3.0 — Motion Continuity)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.0.0 — Motion Continuity)
 
 Build **editable, presentation-ready `.pptx` decks** where visual subjects continuously move, split, merge, zoom, and hand off focus across scenes—backed by `ArtDirection`, 36 named spatial relay transitions, auto-advancing Bridge Slides, OOXML motion timelines, optional Blender 3D & PowerPoint COM rendering, and 3-tier automated QA.
 
@@ -30,6 +30,9 @@ Build **editable, presentation-ready `.pptx` decks** where visual subjects conti
 ---
 
 ## Choose the playback path
+
+- For a short title use `SlideInput(title, text_motion="cascade")`, `"spring"` for one small rebound or `"tracking"` for a short full-width CJK headline. Keep reading pages quiet. Use `deck.sweep` on a fixed background or `deck.carry_across` for separate physical poses. Verify the decoded midpoint before promising uninterrupted motion.
+- For the user's own static model, use the [studio and timing guide](./references/kinetics.md) and [Sona example](./examples/directed/build_sona.py). Check a short low-resolution shot before the 240-frame Cycles run. Check that the final pose leaves space for editable type. Keep a native-only deck when embedded media would interfere with live navigation.
 
 - For a new talk with real slide content, prefer `DeckBuilder.from_brief(brief)`. Populate `slides_input` with the actual text, notes, pictures and data. Use `auto_advance=True` for a separate timed copy. Inspect `deck.direction_plan` and verify the exported film. [Director guide](./references/art_direction.md) and [three worked examples](./examples/directed/build_directed.py).
 - Keep the same asset path across consecutive poses. To move a measurement from a chart, use its exact row label as `metric_label` and keep the displayed value and unit identical. Mark a reading page `must_be_static=True`. If only a goal is known, use `ArtDirector.design` for a proposal and obtain the missing content before rendering.

@@ -1,4 +1,4 @@
-"""5-Stage Motion Timeline & real OOXML easing generator for apple-keynote-ppt v2.3.0."""
+"""5-Stage Motion Timeline & real OOXML easing generator for apple-keynote-ppt v3.0.0."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -44,6 +44,8 @@ class EasingCurve(str, Enum):
     DECELERATED_GLIDE = "decelerated_glide"
     SUBTLE_OVERSHOOT = "subtle_overshoot"
     STAGGERED_CASCADE = "staggered_cascade"
+    SPRING = "spring"
+    MINIMUM_JERK = "minimum_jerk"
     MOMENTUM_CONTINUITY = "momentum_continuity"
     LINEAR = "linear"
 
@@ -55,7 +57,9 @@ EASING_PARAMS: dict[EasingCurve, dict[str, Any]] = {
     EasingCurve.DECELERATED_GLIDE: {"accel": 0, "decel": 100000, "overshoot": 0.0, "ooxml_native": True},
     EasingCurve.SUBTLE_OVERSHOOT: {"accel": 10000, "decel": 90000, "overshoot": 0.16, "ooxml_native": True},
     EasingCurve.STAGGERED_CASCADE: {"accel": 0, "decel": 100000, "overshoot": 0.0, "ooxml_native": True},
-    EasingCurve.MOMENTUM_CONTINUITY: {"accel": 30000, "decel": 85000, "overshoot": 0.0, "ooxml_native": True},
+    EasingCurve.MOMENTUM_CONTINUITY: {"accel": 30000, "decel": 70000, "overshoot": 0.0, "ooxml_native": True},
+    EasingCurve.SPRING: {"accel": 0, "decel": 0, "overshoot": 0.0, "ooxml_native": True},
+    EasingCurve.MINIMUM_JERK: {"accel": 0, "decel": 0, "overshoot": 0.0, "ooxml_native": True},
     EasingCurve.LINEAR: {"accel": 0, "decel": 0, "overshoot": 0.0, "ooxml_native": True},
 }
 
@@ -77,6 +81,23 @@ class TimelineAction:
     easing: EasingCurve = EasingCurve.DECELERATED_GLIDE
     trigger: str = "auto"  # auto | on_click
     scale_cue: float | None = None  # Optional subtle emphasis pulse e.g. 1.04 -> 1.0
+
+    travel: tuple[tuple[float, float], ...] = ()
+
+    fill_to: str | None = None
+
+    def __post_init__(self):
+        if self.fill_to is not None:
+            import re
+            if self.travel or not re.fullmatch("[0-9A-Fa-f]{6}", self.fill_to):
+                raise ValueError("A fill animation needs a six-digit RGB target and no travel")
+        if self.travel:
+            import math
+            times = [round(t * 100000) for t, _ in self.travel]
+            if (times[0] != 0 or times[-1] != 100000 or self.travel[-1][1] != 0
+                    or any(b <= a for a, b in zip(times, times[1:]))
+                    or any(not math.isfinite(d) for _, d in self.travel)):
+                raise ValueError("Travel needs increasing times 0..1 and a final zero offset")
 
     def resolved_accel_decel(self) -> tuple[int, int]:
         preset = EASING_PARAMS[self.easing]
@@ -200,8 +221,8 @@ class MotionTimeline:
                 par,
                 f"{{{P_NS}}}cTn",
                 id=str(cid),
-                presetID="10",
-                presetClass="entr",
+                presetID="1" if act.fill_to else "10",
+                presetClass="emph" if act.fill_to else ("path" if act.travel else "entr"),
                 presetSubtype="0",
                 fill="hold",
                 nodeType=nt,
@@ -211,6 +232,17 @@ class MotionTimeline:
             st = etree.SubElement(ctn, f"{{{P_NS}}}stCondLst")
             etree.SubElement(st, f"{{{P_NS}}}cond", delay=str(max(0, int(delay_ms))))
             ch = etree.SubElement(ctn, f"{{{P_NS}}}childTnLst")
+
+            if act.fill_to:
+                color = etree.SubElement(ch, qn("p:animClr"), clrSpc="rgb", dir="cw")
+                behavior = etree.SubElement(color, qn("p:cBhvr"))
+                etree.SubElement(behavior, qn("p:cTn"), id=str(cid), dur=str(max(1, eff_dur)), fill="hold")
+                generated_ids.append(cid)
+                cid += 1
+                etree.SubElement(etree.SubElement(behavior, qn("p:tgtEl")), qn("p:spTgt"), spid=str(act.shape_id))
+                etree.SubElement(etree.SubElement(behavior, qn("p:attrNameLst")), qn("p:attrName")).text = "fillcolor"
+                etree.SubElement(etree.SubElement(color, qn("p:to")), qn("a:srgbClr"), val=act.fill_to.upper())
+                continue
 
             # 1. Visibility set
             set_el = etree.SubElement(ch, f"{{{P_NS}}}set")
@@ -224,7 +256,7 @@ class MotionTimeline:
             etree.SubElement(etree.SubElement(set_el, f"{{{P_NS}}}to"), f"{{{P_NS}}}strVal", val="visible")
 
             # 2. Fade in
-            if eff_dur > 0:
+            if eff_dur > 0 and not act.travel:
                 eff = etree.SubElement(ch, f"{{{P_NS}}}animEffect", transition="in", filter="fade")
                 bh2 = etree.SubElement(eff, f"{{{P_NS}}}cBhvr")
                 etree.SubElement(bh2, f"{{{P_NS}}}cTn", id=str(cid), dur=str(max(120, int(eff_dur * 0.8))))
@@ -250,14 +282,25 @@ class MotionTimeline:
                 etree.SubElement(etree.SubElement(bh3, f"{{{P_NS}}}tgtEl"), f"{{{P_NS}}}spTgt", spid=str(act.shape_id))
                 etree.SubElement(etree.SubElement(bh3, f"{{{P_NS}}}attrNameLst"), f"{{{P_NS}}}attrName").text = attr
                 tav_lst = etree.SubElement(anim, f"{{{P_NS}}}tavLst")
-                t0 = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="0")
-                etree.SubElement(etree.SubElement(t0, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}{sign}{eff_dist:.4f}")
-                if overshoot > 0:
-                    over_amt = eff_dist * overshoot
-                    t_over = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="76000")
-                    etree.SubElement(etree.SubElement(t_over, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}{opp_sign}{over_amt:.4f}")
-                t1 = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="100000")
-                etree.SubElement(etree.SubElement(t1, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}")
+                if act.travel or act.easing in (EasingCurve.SPRING, EasingCurve.MINIMUM_JERK):
+                    from .kinetics import progress_keys
+                    keys = act.travel or tuple(
+                        (t, (1 - value) * eff_dist * (1 if sign == "+" else -1))
+                        for t, value in progress_keys(act.easing)
+                    )
+                    for t, offset in keys:
+                        key = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm=str(round(t * 100000)))
+                        expr = f"#{attr}{offset:+.7f}" if abs(offset) > 1e-8 else f"#{attr}"
+                        etree.SubElement(etree.SubElement(key, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=expr)
+                else:
+                    t0 = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="0")
+                    etree.SubElement(etree.SubElement(t0, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}{sign}{eff_dist:.4f}")
+                    if overshoot > 0:
+                        over_amt = eff_dist * overshoot
+                        t_over = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="76000")
+                        etree.SubElement(etree.SubElement(t_over, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}{opp_sign}{over_amt:.4f}")
+                    t1 = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="100000")
+                    etree.SubElement(etree.SubElement(t1, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}")
 
             # 4. Optional Stage-1 attention scale cue (e.g., 1.04x -> 1.0x pulse)
             if act.scale_cue and not reduced_motion and abs(act.scale_cue - 1.0) > 1e-3:

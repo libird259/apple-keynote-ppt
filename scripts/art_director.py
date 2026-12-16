@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v2.3.0."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.0.0."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ class SlideInput:
     focus: tuple[float, float] = (0.5, 0.5)
     detail_zoom: float = 1.45
     metric_label: str = ""
+    text_motion: str = ""
 
     def series_text(self):
         return [f"{value} {self.unit}".strip() for _, value in self.series]
@@ -84,6 +85,7 @@ class SlidePlan:
     subjects: list[str] = field(default_factory=list)
     must_be_static: bool = False
     reading_weight: float = 1.0
+    text_motion: str = ""
 
 
 @dataclass
@@ -161,6 +163,7 @@ class ArtDirectionPlan:
                     "spatial_relation_prev": s.spatial_relation_prev,
                     "estimated_hold_sec": s.estimated_hold_sec,
                     "must_be_static": s.must_be_static,
+                    "text_motion": s.text_motion,
                     "subjects": s.subjects,
                 }
                 for s in self.slides

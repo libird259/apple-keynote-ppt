@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v2.3.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.0.0)
 
 [简体中文](./README.md) | English
 
@@ -8,6 +8,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-30D158)](./LICENSE)
 
 Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
+
+## Sona Dial · Editable motion and a studio dolly
+
+Watch the playhead turn 117 individual bars amber as it passes. Rebuild the shot with your own GLB, or open the native deck to edit the timing and type. [Production guide](./references/kinetics.md) · [60 fps film](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.mp4) · [PowerPoint](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.pptx) · [Native only](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona-native.pptx) · [GLB](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/dial.glb)
+
+[![Native PowerPoint motion study](./docs/previews/sona-native.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/sona.mp4)
+
+[Watch three directed examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/director.mp4) · [Download their decks and storyboards](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.0.0/director-examples.zip)
 
 ## Automatic direction
 
@@ -44,7 +52,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v2.3.0
+## Key Capabilities in v3.0.0
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -161,7 +169,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v2.3.0.zip` from [Release v2.3.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v2.3.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.0.0.zip` from [Release v3.0.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.0.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

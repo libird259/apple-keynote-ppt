@@ -1,7 +1,10 @@
 """Optional headless Blender 3D studio rendering & `.glb` showcase integration."""
+
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -31,6 +34,7 @@ class BlenderRenderResult:
     turntable_mp4: str | None = None
     blender_version: str = ""
     engine: str = ""
+    motion_mp4: str | None = None
 
 
 def detect_blender() -> str | None:
@@ -68,7 +72,7 @@ def detect_blender() -> str | None:
 def _build_worker_script(cfg: dict[str, Any]) -> str:
     """Generate a self-contained Blender Python script executed under `--factory-startup`."""
     cfg_json = json.dumps(cfg)
-    return f'''import json, math, os, sys
+    return f"""import json, math, os, sys
 from pathlib import Path
 import bpy
 from mathutils import Vector
@@ -114,10 +118,14 @@ scale_factor = 2.0 / max_dim
 
 pivot = bpy.data.objects.new("AKP_Studio_Pivot", None)
 scene.collection.objects.link(pivot)
+roots = set()
 for obj in mesh_objs:
-    if obj.parent is None:
-        obj.parent = pivot
-        obj.location = obj.location - center
+    while obj.parent is not None:
+        obj = obj.parent
+    roots.add(obj)
+for obj in roots:
+    obj.parent = pivot
+pivot.location = -center * scale_factor
 
 pivot.scale = (scale_factor, scale_factor, scale_factor)
 bpy.context.view_layer.update()
@@ -192,7 +200,11 @@ def aim_cam(loc, target=(0.0, 0.0, 0.0)):
 
 rendered = []
 
-if mode == "hero_float":
+if mode == "dolly":
+    import runpy
+    shoot = runpy.run_path(CFG["dolly_script"])["shoot"]
+    rendered = shoot(scene, cam, pivot, extent * scale_factor, add_area_light, CFG, out_dir)
+elif mode == "hero_float":
     aim_cam((2.75, -2.95, 1.45), (0, 0, 0))
     fp = out_dir / "hero_float.png"
     scene.render.filepath = str(fp)
@@ -249,13 +261,14 @@ else:
     raise ValueError(f"Unsupported render mode: {{mode}}")
 
 manifest = {{
+    "job_id": CFG["job_id"],
     "blender_version": bpy.app.version_string,
     "engine": scene.render.engine,
     "images": rendered,
 }}
 (out_dir / "render_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 print("AKP_BLENDER_DONE", json.dumps(manifest))
-'''
+"""
 
 
 def render_studio_shot(
@@ -269,18 +282,38 @@ def render_studio_shot(
     engine: str = "EEVEE",
     turntable_frames: int = 24,
     lens_mm: float = 55.0,
-    timeout_sec: int = 300,
+    timeout_sec: int | None = None,
+    motion_frames: int = 240,
+    fps: int = 60,
+    resume: bool = False,
 ) -> BlenderRenderResult:
     """Render a 3D model non-destructively using headless Blender studio lighting.
 
     Supports `.blend`, `.glb`, `.gltf`, `.obj`, and `.fbx` without modifying original files.
     """
+    if timeout_sec is None:
+        timeout_sec = max(600, motion_frames * 15) if mode == "dolly" else 300
     src = Path(model_path).resolve()
     if not src.is_file():
         raise InvalidParameterError(f"3D model file not found: {src}")
     if src.suffix.lower() not in SUPPORTED_3D_EXTENSIONS:
-        raise InvalidParameterError(f"Unsupported 3D format {src.suffix!r}; supported: {sorted(SUPPORTED_3D_EXTENSIONS)}")
-    if mode not in ("hero_float", "multi_angle", "macro", "turntable", "exploded"):
+        raise InvalidParameterError(
+            f"Unsupported 3D format {src.suffix!r}; supported: {sorted(SUPPORTED_3D_EXTENSIONS)}"
+        )
+    if resume and (mode != "dolly" or src.suffix.lower() != ".glb"):
+        raise InvalidParameterError("Resume requires a self-contained GLB dolly shot")
+    if mode == "dolly" and (
+        not all(type(x) is int for x in (fps, width, height, samples, motion_frames))
+        or not math.isfinite(lens_mm)
+        or engine.upper() not in {"CYCLES", "EEVEE"}
+        or fps < 1
+        or motion_frames < 2
+        or min(width, height, samples, lens_mm) <= 0
+        or width % 2
+        or height % 2
+    ):
+        raise InvalidParameterError("Dolly requires even dimensions, positive settings and at least two frames")
+    if mode not in ("dolly", "hero_float", "multi_angle", "macro", "turntable", "exploded"):
         raise InvalidParameterError(f"Unsupported studio render mode {mode!r}")
 
     blender_exe = detect_blender()
@@ -301,7 +334,43 @@ def render_studio_shot(
         "engine": engine.upper(),
         "turntable_frames": turntable_frames,
         "lens_mm": lens_mm,
+        "fps": fps,
+        "motion_frames": motion_frames,
+        "dolly_script": str(Path(__file__).with_name("studio_dolly.py").resolve()),
     }
+    if mode == "dolly" and src.suffix.lower() != ".glb" and (out_dir / ".dolly.sha256").exists():
+        raise InvalidParameterError("Existing GLB shot found. Choose a new output directory")
+    if mode == "dolly" and src.suffix.lower() == ".glb":
+        # Only reuse frames for an identical, self-contained source and camera rig.
+        from PIL import Image
+
+        digest = hashlib.sha256(_build_worker_script(cfg).encode())
+        for file in (src, Path(cfg["dolly_script"])):
+            with file.open("rb") as fp:
+                for chunk in iter(lambda: fp.read(1024**2), b""):
+                    digest.update(chunk)
+        stamp = out_dir / ".dolly.sha256"
+        same = stamp.is_file() and stamp.read_text().strip() == digest.hexdigest()
+        if resume and not same:
+            raise InvalidParameterError("No matching render. Use a fresh directory or disable resume")
+        cfg["reuse"] = []
+        if resume:
+            for i in range(motion_frames):
+                frame = out_dir / f"dolly_{i:04d}.png"
+                if not frame.exists():
+                    continue
+                try:
+                    with Image.open(frame) as im:
+                        if im.size != (width, height) or im.format != "PNG":
+                            continue
+                        im.verify()
+                    cfg["reuse"].append(i)
+                except (OSError, SyntaxError):
+                    continue
+        elif not same and any(out_dir.glob("dolly_*.png")):
+            raise InvalidParameterError("Different or unidentified shot found. Choose a new output directory")
+        stamp.write_text(digest.hexdigest())
+    cfg["job_id"] = os.urandom(16).hex()
     script_src = _build_worker_script(cfg)
 
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tf:
@@ -310,7 +379,16 @@ def render_studio_shot(
 
     try:
         proc = subprocess.run(
-            [blender_exe, "--background", "--factory-startup", "--python", str(script_path)],
+            [
+                blender_exe,
+                "--background",
+                "--factory-startup",
+                "--disable-autoexec",
+                "--python-exit-code",
+                "1",
+                "--python",
+                str(script_path),
+            ],
             capture_output=True,
             text=True,
             timeout=timeout_sec,
@@ -322,6 +400,12 @@ def render_studio_shot(
                 f"Blender render failed (rc={proc.returncode}):\n{proc.stderr[-1500:]}\n{proc.stdout[-1500:]}"
             )
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("job_id") != cfg["job_id"]:
+            raise RuntimeError("Blender did not write a fresh render manifest")
+        if mode == "dolly" and (
+            len(manifest["images"]) != motion_frames or not all(Path(f).is_file() for f in manifest["images"])
+        ):
+            raise RuntimeError("Incomplete dolly frame sequence")
     finally:
         script_path.unlink(missing_ok=True)
 
@@ -351,7 +435,43 @@ def render_studio_shot(
         if ff.returncode == 0 and mp4_out.is_file() and mp4_out.stat().st_size > 0:
             turntable_mp4 = str(mp4_out)
 
+    movie = None
+    if mode == "dolly" and shutil.which("ffmpeg"):
+        movie = str(out_dir / "dolly.mp4")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-framerate",
+                str(fps),
+                "-i",
+                str(out_dir / "dolly_%04d.png"),
+                "-frames:v",
+                str(motion_frames),
+                "-vf",
+                "scale=out_color_matrix=bt709,format=yuv420p",
+                "-colorspace",
+                "bt709",
+                "-color_primaries",
+                "bt709",
+                "-color_trc",
+                "bt709",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "fast",
+                "-crf",
+                "15",
+                "-movflags",
+                "+faststart",
+                movie,
+            ],
+            check=True,
+        )
     return BlenderRenderResult(
+        motion_mp4=movie,
         mode=mode,
         source_model=str(src),
         output_dir=str(out_dir),
@@ -370,7 +490,7 @@ def generate_procedural_demo_hub(out_glb: str | Path, timeout_sec: int = 120) ->
 
     dest = Path(out_glb).resolve()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    script = f'''import bpy, math
+    script = f"""import bpy, math
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 def make_mat(name, base_color, metallic=0.85, roughness=0.28, emission=None):
@@ -423,7 +543,7 @@ cap.data.materials.append(mat_glass)
 
 bpy.ops.export_scene.gltf(filepath={str(dest)!r}, export_format="GLB")
 print("GENERATED_GLB", {str(dest)!r})
-'''
+"""
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tf:
         tf.write(script)
         sp = Path(tf.name)
