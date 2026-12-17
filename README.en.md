@@ -1,6 +1,17 @@
-# NOCTURNE · Apple Keynote PPT
+# PRISM · Apple Keynote PPT
 
-**Development build 3.1.2.dev2** · [Camera guide](./references/nocturne.md) · [Reproducible example](./examples/directed/build_nocturne.py)
+**Development build 3.2.0.dev0** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+
+Follow an image from gallery to detail and expand a button into an editable menu. Generate live, reduced-motion and timed presentations. Check the moving subject in decoded video.
+
+```powershell
+python examples/prism/build_prism.py --out-dir build/prism
+python -m scripts.prism_pipeline build/prism/aura/story.json --export --check-live
+```
+
+The second command needs Windows PowerPoint and PyAV or FFmpeg. Use `--refresh` after changing fonts or Office versions. Aura is a fictional app.
+
+[NOCTURNE camera guide](./references/nocturne.md) · [Hardware example](./examples/directed/build_nocturne.py)
 
 Move from the rim to a dial, then pull back into editable title text. Choose left or right title space, manual paging or a reduced-motion still.
 

@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.1.2.dev2"
+  version: "3.2.0.dev0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.1.2.dev2 — NOCTURNE · 夜航
+# apple-keynote-ppt v3.2.0.dev0 — PRISM · 棱镜
 
 ## Purpose
 
@@ -37,6 +37,11 @@ Match the situation before generating anything.
 - **B — Real text/images/data provided**: `DeckBuilder.from_brief(brief,
   auto_advance=False)` for the manual deck (default); add
   `auto_advance=True` for a separate timed copy.
+  For software walkthroughs use [PRISM](./references/prism.md) with
+  `product_type="software"`, one `content_kind="interface"` capture per state.
+  Check the shared region at mid-transition. Use a matching `ui_panel` ID for
+  button-to-sheet motion. Generate live, calm and timed copies with
+  `python -m scripts.prism_pipeline story.json`.
   → [art_direction.md](./references/art_direction.md)
 - **C — Existing PPTX to upgrade**: open non-destructively —
   `DeckBuilder.from_existing(path)` (accepts `reduced_motion=True`), or the

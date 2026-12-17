@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.2.dev2."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.2.0.dev0."""
 
 from __future__ import annotations
 
@@ -34,6 +34,11 @@ class SlideInput:
     metric_label: str = ""
     text_motion: str = ""
     min_hold_sec: float = 0.0
+
+    ui_region: tuple[float, float, float, float] | None = None
+    ui_tap: tuple[float, float] | None = None
+    ui_input: dict[str, Any] | None = None
+    ui_panel: dict[str, Any] | None = None
 
     def series_text(self):
         return [f"{value} {self.unit}".strip() for _, value in self.series]
@@ -114,6 +119,8 @@ class ArtDirectionPlan:
     # stacked_copy), so diversity claims can cite rendered evidence.
     rendered_layouts: list[str] = field(default_factory=list)
     rendered_layout_diversity_score: float = 0.0
+    prism_matches: list[dict[str, Any]] = field(default_factory=list)
+    prism_enabled: bool = False
 
     def balance_timing(self) -> None:
         """Reserve time for actual transitions, then distribute the remaining dwell."""
@@ -162,6 +169,7 @@ class ArtDirectionPlan:
             "rhythm_summary": self.rhythm_summary,
             "open_canvas_ratio": round(self.open_canvas_ratio, 3),
             "layout_diversity_score": round(self.layout_diversity_score, 3),
+            "prism_matches": self.prism_matches,
             "rendered_layouts": list(self.rendered_layouts),
             "rendered_layout_diversity_score": round(self.rendered_layout_diversity_score, 3),
             "slides": [
@@ -363,6 +371,7 @@ class ArtDirector:
             "handoff": "picture_handoff",
             "feature": "feature_spotlight",
             "screen": "full_bleed",
+            "interface": "interface",
             "detail": "macro_detail",
             "metric": "giant_metric",
             "gallery": "gallery",
@@ -521,6 +530,7 @@ class ArtDirector:
         open_count = sum(1 for s in slides if s.layout in OPEN_CANVAS_LAYOUTS)
         unique_layouts = len({s.layout for s in slides})
         plan = ArtDirectionPlan(
+            prism_enabled=_profile(brief) == "software",
             theme=theme,
             copy_mode=copy_mode,
             motion_intensity=intensity,

@@ -9,6 +9,7 @@ from pathlib import Path
 from PIL import Image
 from pptx.util import Inches
 
+from . import prism
 from .crop_motion import classify, window
 from .exceptions import InvalidParameterError
 from .layout_evidence import stamp_layout
@@ -38,6 +39,7 @@ class _Stage:
         self.secondary = deck.theme.color("fg_secondary")
         self.accent = deck.theme.color("accent")
         self.values = content.value_names()
+        self.ui = None
         self.boxes = {}
         self.crops = {}
         self.wrapped_phrases = set()
@@ -116,7 +118,7 @@ class _Stage:
                 iw, ih = img.size
                 crop = None
                 independent = len(self.content.assets) == 1 or self.spec.layout in ("exploded_view", "picture_handoff")
-                if independent and "A" in img.getbands() and not frame:
+                if independent and self.ui is None and self.content.ui_panel is None and self.content.ui_input is None and self.content.ui_tap is None and "A" in img.getbands() and not frame:
                     crop = img.getchannel("A").getbbox()
             if crop:
                 lft, top, right, bottom = crop
@@ -137,6 +139,10 @@ class _Stage:
                     line="77869C",
                     lw=1,
                 )
+            self.screen_box = gate
+            if self.ui:
+                prism.split_picture(self, path, gate)
+                return
             pic = self.slide.shapes.add_picture(str(path), *(Inches(v) for v in gate))
             if crop:
                 pic.crop_left, pic.crop_top = lft / original[0], top / original[1]
@@ -176,11 +182,26 @@ class _Stage:
             layout == "closing_statement" and count == 1 and c.title and not (c.points or c.metrics or c.specs)
             and self.deck.motion_intensity.value in ("cinematic", "showcase")
         )
-        if self.deck.theme.mode == "dark" and layout != "full_bleed":
+        if self.deck.theme.mode == "dark" and layout not in ("full_bleed", "interface"):
             cx = {"feature_spotlight": 4, "exploded_view": 6.67, "macro_detail": 3.75}.get(layout, 9.25)
             self.deck.glow(self.slide, self.w / 2 if closing else cx, 4.7 if closing else 3.86,
                            5.65, self.accent, alpha=17, slot=1)
-        if layout == "picture_handoff":
+        if layout == "interface":
+            if any((c.title, c.summary, c.points, c.metrics, c.specs)):
+                with Image.open(c.assets[0]) as image:
+                    mobile = image.height > image.width
+                if mobile:
+                    self.copy(1.05, .6, 6.35, 6.3, size=49)
+                    self.photo(0, (7.65, .32, 4.7, self.h-.64))
+                    self.render_path = "ui_mobile"
+                else:
+                    self.copy(.76, .6, 4.45, 6.3, size=42)
+                    self.photo(0, (5.5, .36, 7.4, self.h-.72))
+                    self.render_path = "ui_desktop"
+            else:
+                self.photo(0, (0, 0, self.w, self.h))
+                self.render_path = "ui_canvas"
+        elif layout == "picture_handoff":
             # Keep the full product visible while the incoming close-up is introduced.
             self.copy(0.82, 0.46, 5.55, 2.22, size=37)
             self.photo(0, (6.78, 0.94, 5.96, 5.62))
@@ -317,6 +338,9 @@ def _validate(items):
     if not items:
         raise InvalidParameterError("Supply slides_input to render. Use ArtDirector.design for an outline.")
     for i, c in enumerate(items, 1):
+        prism.validate_ui(c)
+        if c.content_kind.lower().strip() == "interface" and (len(c.assets) != 1 or c.series):
+            raise InvalidParameterError("An interface slide needs exactly one screenshot")
         if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
             raise InvalidParameterError(f"Slide {i} has no content")
         if c.content_kind.lower().strip() == "handoff" and (
@@ -367,8 +391,13 @@ def render_brief(deck, items, plan, *, auto_advance):
                 for i in range(start, stop):
                     stages[i].framing = .72 + .28 * (i-start)/(stop-start-1)
             start = stop
+    if plan.prism_enabled:
+        prism.prepare(stages, plan)
     for stage in stages:
         stage.draw()
+        prism.draw_panel(stage)
+    if plan.prism_enabled:
+        prism.link_panels(stages, plan)
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
         if beat.transition_kind != "morph":
             continue
@@ -408,6 +437,9 @@ def render_brief(deck, items, plan, *, auto_advance):
                 k in left.wrapped_phrases or k in right.wrapped_phrases for k in beat.persisting_actors
             ) else "stationary"
     plan.balance_timing()
+    for entry in plan.prism_matches:
+        beat = plan.storyboard[entry["from_slide"] - 1]
+        entry.update(resolved=beat.transition_kind, reason=beat.reason)
     for i, stage in enumerate(stages):
         c = stage.content
         if c.text_motion:
@@ -433,6 +465,7 @@ def render_brief(deck, items, plan, *, auto_advance):
 
     # Record actual branches only after timed or reduced-motion title fallback.
     for stage in stages:
+        prism.cues(stage, auto_advance)
         stamp_layout(stage.slide, stage.render_path)
     plan.rendered_layouts = [stage.render_path for stage in stages]
     plan.rendered_layout_diversity_score = round(

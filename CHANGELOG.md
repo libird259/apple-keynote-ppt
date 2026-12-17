@@ -2,6 +2,12 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.2.0.dev0] PRISM · Unreleased
+
+- Extract a matched UI image into a separate picture across software screenshots and verify it against decoded video samples.
+- Add editable button-to-sheet transitions, staged text input, timed focus cues and a ten-state fictional app walkthrough.
+- Build timed, live and calm decks from one story with hash-checked reuse, optional PowerPoint export and live checks.
+
 ## [3.1.1] - 2026-12-17
 
 - Remove timed advance from live copies, including fallback branches. Preserve the original composition mode through import and save. Untagged documents report unknown origin.

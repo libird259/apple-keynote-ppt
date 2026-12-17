@@ -25,6 +25,41 @@ from .morph_engine import P_NS, inspect_transition
 from .video_alignment import compare_poses, sample_holds, visible_area
 
 
+def track_prism(frames, indices, left, right, slide_size):
+    """Search the saved path at arbitrary easing. Measure the subject itself, ignoring surrounding UI."""
+    prior = {s.name: s for s in left if s.is_picture and s.name.startswith("!!prism_")}
+    target = next((s for s in right if s.is_picture and s.name in prior), None)
+    if target is None:
+        return None
+    height, width = frames[indices[0]].shape[:2]
+    sw, sh = slide_size
+    scale = np.array([width / sw, height / sh] * 2)
+    def box(s):
+        return np.array([s.x, s.y, s.w, s.h]) * scale
+
+    a, b = box(prior[target.name]), box(target)
+    if min(*a[2:], *b[2:]) < 12:
+        return None
+    path = np.linspace(a, b, 81)
+    offsets = np.linspace(.12, .88, 21)
+    def sample(frame, boxes):
+        x, y, w, h = boxes.T[:, :, None]
+        xs = np.clip((x + w * offsets).astype(int), 0, width-1)
+        ys = np.clip((y + h * offsets).astype(int), 0, height-1)
+        return frame[ys[:, :, None], xs[:, None, :]].astype(np.float32)
+
+    first = sample(frames[indices[0]], path[:1])
+    last = sample(frames[indices[-1]], path[-1:])
+    if np.abs(first-last).mean() > 18:
+        return dict(actor=target.name, review=True, reason="endpoint_mismatch")
+    results = []
+    for idx in indices[1:-1]:
+        errors = np.abs(sample(frames[idx], path) - (first+last)*.5).mean(axis=(1,2,3))
+        results.append(dict(frame=int(idx), position=int(errors.argmin())/80, rgb_mae=round(float(errors.min()),2)))
+    peak = max(r["rgb_mae"] for r in results)
+    return dict(actor=target.name, samples=results, peak_rgb_mae=peak, review=peak>20)
+
+
 def _load_font(size: int = 14):
     for fp in (
         "C:/Windows/Fonts/msyh.ttc",
@@ -463,6 +498,18 @@ def audit_motion(
                 findings.append(AuditFinding(3,"DOUBLE_CONTOUR_SUSPECTED","warning","needs_visual_review",s_to,
                     f"Both endpoint contours remain visible near {stamp(sample)}s. Check the moving subject.",
                     details={"frame":sample, "timestamp_sec":stamp(sample),"retained_fraction":round(ghost,3)}))
+        prism_track = None
+        if tr_b.is_morph and span >= 6:
+            # Detected motion windows can start or end mid-ease. Use decoded, settled holds as references.
+            start = poses[s_from][0] if poses.get(s_from) else t0
+            end = poses[s_to][0] if poses.get(s_to) else t1
+            prism_track = track_prism(frames, (start,t25,t50,t75,end), slide_shapes[k], slide_shapes[k+1],
+                                       (prs.slide_width.inches, prs.slide_height.inches))
+            if prism_track and prism_track["review"]:
+                review_timestamps.append(stamp(t50))
+                findings.append(AuditFinding(3,"PRISM_SUBJECT_DRIFT","warning","needs_visual_review",s_to,
+                    "PRISM image differs along its path. Check for a double image or UI leaking into the moving tile.",
+                    details=prism_track))
         # Morph effectiveness check: verify continuous intermediate motion vs linear crossfade fallback
         mid_slice = mads[max(t0 + 1, t25) : min(n_frames, t75 + 1)]
         mid_motion = float(mid_slice.mean()) if mid_slice.size > 0 else 0.0
@@ -535,6 +582,7 @@ def audit_motion(
                 "end_sec": stamp(t1),
                 "duration_sec": round(stamp(t1)-stamp(t0), 4),
                 "keyframes": {lbl: {"frame": fidx, "sec": stamp(fidx)} for lbl, fidx in kf_pairs},
+                "prism_track": prism_track,
                 "double_contour_fraction": round(ghost, 3),
                 "mid_motion_mad": round(mid_motion, 3),
                 "midpoint_foreground_fraction": round(mid_area, 5),

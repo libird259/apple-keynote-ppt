@@ -1,6 +1,17 @@
-# NOCTURNE · Apple Keynote PPT
+# PRISM · Apple Keynote PPT
 
-**开发版 3.1.2.dev2** · [夜航镜头指南](./references/nocturne.md) · [可复现实例](./examples/directed/build_nocturne.py)
+**开发版 3.2.0.dev0** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+
+让同一张图片从图库进入详情页，让按钮展开成可编辑菜单。支持界面局部匹配、点击提示、分段输入和跨设备接力。自动输出现场版、减弱动态版和定时版，并在视频中抽查主体是否串图。
+
+```powershell
+python examples/prism/build_prism.py --out-dir build/prism
+python -m scripts.prism_pipeline build/prism/aura/story.json --export --check-live
+```
+
+第二条命令需要 Windows PowerPoint，视频检查需要 PyAV 或 FFmpeg。更换字体或 Office 版本后加 `--refresh`。样例中的应用为虚构原型。
+
+[NOCTURNE 夜航镜头指南](./references/nocturne.md) · [硬件示例](./examples/directed/build_nocturne.py)
 
 从金属边缘抬升到表盘，再拉远接入可编辑标题。支持左右留白、手动翻页和静态版。
 
