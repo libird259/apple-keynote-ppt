@@ -150,6 +150,7 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
         lines.extend([
             "## Verification coverage",
             "",
+            f"- PNG files supplied {coverage['png_count']} / {coverage['expected_png_count']} required. Movie boundaries awaiting a match {coverage['unmatched_movie_targets']}.",
             f"- Composition mode: `{coverage.get('composition_mode', 'unknown')}` (bespoke manual builds are not automatic-capability evidence)",
             f"- Tier 1 evidence: `{tier_levels.get('tier1', 'structural_xml')}` · Tier 2 evidence: `{tier_levels.get('tier2', 'unverified')}` · Tier 3 evidence: `{tier_levels.get('tier3', 'unverified')}`",
             f"- Continuity audit ran: `{'yes' if coverage.get('continuity_audit') else 'no'}` · Rendered PNG frames: `{'yes' if coverage.get('rendered_png_frames') else 'no'}` · Rendered MP4 video: `{'yes' if coverage.get('rendered_mp4_video') else 'no'}` · Human visual review: `{'yes' if coverage.get('human_visual_review') else 'no'}`",
@@ -262,6 +263,9 @@ def run_qa(
     t2 = audit_visual(current_pptx, png_dir=eff_png_dir, out_dir=odir)
     t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir, export_clips=export_clips)
 
+    # Human sign-off cannot replace a missing or incomplete evidence tier.
+    png_complete = t2.get("verification_level") == "rendered_png_frames" and t2.get("png_count") == t1["slides"]
+    video_decoded = t3.get("verification_level") == "rendered_mp4_video" and t3.get("frames", 0) >= 4
     t1_ok = bool(t1["passed"])
     t2_skip = bool(t2.get("skipped"))
     t3_skip = bool(t3.get("skipped"))
@@ -286,11 +290,17 @@ def run_qa(
     else:
         # The default QA route must not silently approve a timer-only cut either.
         needs_review |= any(not edge["intent"] for edge in t1.get("direct_entries", []))
+    # A reviewer can resolve heuristic flags but cannot supply absent movie evidence.
+    matched = set(continuity["metrics"]["matched_movie_targets"]) if continuity else set()
+    pending_movies = [
+        entry["to"] for entry in t1.get("direct_entries", [])
+        if entry["after_video"] and not entry["intent"] and entry["to"] not in matched
+    ]
     if has_error:
         status = "FAIL"
-    elif t2_skip or t3_skip:
+    elif t2_skip or t3_skip or not png_complete or not video_decoded:
         status = "PARTIAL" if t1_ok else "SKIPPED"
-    elif needs_review and not visual_reviewed:
+    elif pending_movies or (needs_review and not visual_reviewed):
         status = "NEEDS_VISUAL_REVIEW"
     else:
         status = "PASS"
@@ -308,8 +318,11 @@ def run_qa(
             "tier3": t3.get("verification_level", "unverified"),
         },
         "continuity_audit": continuity is not None,
-        "rendered_png_frames": not bool(t2.get("skipped")) and t2.get("verification_level") == "rendered_png_frames",
-        "rendered_mp4_video": not bool(t3.get("skipped")) and t3.get("verification_level") == "rendered_mp4_video",
+        "rendered_png_frames": not t2_skip and png_complete,
+        "png_count": t2.get("png_count", 0),
+        "expected_png_count": t1["slides"],
+        "rendered_mp4_video": not t3_skip and video_decoded,
+        "unmatched_movie_targets": pending_movies,
         "human_visual_review": bool(visual_reviewed),
     }
     report: dict[str, Any] = {

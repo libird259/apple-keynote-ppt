@@ -253,7 +253,7 @@ def test_gap4_render_brief_reports_rendered_layout_evidence(tmp_path):
         duration_min=0.4,
         slides_input=[
             SlideInput("Cover"),
-            SlideInput("Points", points=["a", "b"], min_hold_sec=3),
+            SlideInput("Points", content_kind="specs", points=["a", "b"], min_hold_sec=3),
             SlideInput("Device", assets=[str(art)], content_kind="device"),
             SlideInput("Macro", assets=[str(art)], content_kind="device", detail_zoom=1.8),
         ],

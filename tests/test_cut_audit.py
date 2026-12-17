@@ -121,10 +121,12 @@ def test_default_qa_requires_review_until_movie_is_matched(render, tmp_path, mon
     deck, mp4 = render
     # Isolate the QA decision from unrelated static checks and duration estimates on this 5-frame clip.
     passed = dict(passed=True, skipped=False, errors=0, warnings=0, findings=[])
-    monkeypatch.setattr("scripts.qa_runner.audit_visual", lambda *a, **kw: passed)
-    monkeypatch.setattr("scripts.qa_runner.audit_motion", lambda *a, **kw: passed)
+    monkeypatch.setattr("scripts.qa_runner.audit_visual", lambda *a, **kw: dict(passed, png_count=2, verification_level="rendered_png_frames"))
+    monkeypatch.setattr("scripts.qa_runner.audit_motion", lambda *a, **kw: dict(passed, frames=5, verification_level="rendered_mp4_video"))
     for index, status in [(None, "NEEDS_VISUAL_REVIEW"), (3, "PASS"), (4, "NEEDS_VISUAL_REVIEW")]:
         options = {} if index is None else {"movie_boundaries": {2: index}}
         rep = run_qa(deck, mp4_path=mp4, out_dir=tmp_path, **options)
         assert rep["status"] == status
         assert rep["tier1"]["direct_entries"] == [{"to": 2, "intent": None, "after_video": True}]
+        reviewed = run_qa(deck, mp4_path=mp4, out_dir=tmp_path, visual_reviewed=True, **options)
+        assert reviewed["status"] == status

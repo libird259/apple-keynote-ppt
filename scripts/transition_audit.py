@@ -1,4 +1,4 @@
-"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.1.0)."""
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.1.1)."""
 from __future__ import annotations
 
 import json
@@ -11,33 +11,12 @@ from pptx import Presentation
 
 from .audit_structure import EMU, flatten_slide_shapes
 from .continuity_engine import is_bridge_slide
+from .crop_motion import matched_crop
 from .morph_engine import inspect_transition, slide_has_video
 from .movie_handoff import verify_movie_handoffs
 from .trajectory import trajectory_conflicts
 
 DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
-
-
-def _crop_window(sh) -> tuple[float, float, float, float]:
-    """Normalized crop window (u, v, w, h) of a picture shape; full frame for others."""
-    if getattr(sh, "shape_type", None) != 13:
-        return 0.0, 0.0, 1.0, 1.0
-    cl = max(0.0, getattr(sh, "crop_left", 0.0) or 0.0)
-    cr = max(0.0, getattr(sh, "crop_right", 0.0) or 0.0)
-    ct = max(0.0, getattr(sh, "crop_top", 0.0) or 0.0)
-    cb = max(0.0, getattr(sh, "crop_bottom", 0.0) or 0.0)
-    return cl, ct, max(1e-6, 1.0 - cl - cr), max(1e-6, 1.0 - ct - cb)
-
-
-def _crop_is_camera_move(au, av, aw, ah, bu, bv, bw, bh) -> bool:
-    """A bounding-box-identical picture counts as camera motion only when the crop
-    window tightens (push-in) or pans at constant window size. A window expanding
-    toward the full frame on a static box is a reveal (e.g. split_gate), not motion."""
-    dw, dh = bw - aw, bh - ah
-    if dw <= -0.02 or dh <= -0.02:
-        return True
-    return (abs(bw - aw) < 0.02 and abs(bh - ah) < 0.02
-            and (abs(bu - au) >= 0.02 or abs(bv - av) >= 0.02))
 
 
 def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, str]:
@@ -61,11 +40,8 @@ def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, st
     # stationary when its crop window is also unchanged. A crop shift
     # (camera move delivered through crop change) is a real spatial move.
     if max(dx, dy) < 0.10 and max(dw, dh) < 0.10 and drot < 1.0:
-        if fa.is_picture and fb.is_picture and _crop_is_camera_move(
-            fa.crop_u, fa.crop_v, fa.crop_w, fa.crop_h,
-            fb.crop_u, fb.crop_v, fb.crop_w, fb.crop_h,
-        ):
-            return False, "crop_camera_move"
+        if motion := matched_crop(fa, fb):
+            return False, motion
         return True, "stationary"
     return False, "meaningful"
 
@@ -152,6 +128,12 @@ def audit_continuity(
         for nm in shared:
             fa, fb = fa_map[nm], fb_map[nm]
             excluded, reason = _is_decorative_or_stationary(fa, fb, sw, sh)
+            # The split_gate background starts hidden behind two shutters.
+            if nm.endswith("::inside") and all(
+                nm.removesuffix("inside") + gate in fa_map for gate in ("gate0", "gate1")
+            ):
+                pair_bg.append(nm)
+                continue
             if excluded:
                 if reason in ("entry", "exit"):
                     edge_only.append(nm)
@@ -167,7 +149,9 @@ def audit_continuity(
             drot = fb.rotation_deg - fa.rotation_deg
             dist = math.hypot(dx, dy)
             pair_travel += dist
-            if abs(drot) >= 3.0:
+            if reason != "meaningful":
+                pair_sigs.append(reason)
+            elif abs(drot) >= 3.0:
                 pair_sigs.append("rotate_orbit")
             elif (dw >= 0.8 or dh >= 0.8) and (fa.w * fa.h > 0.1) and (fb.w * fb.h) / max(0.01, fa.w * fa.h) >= 1.35:
                 pair_sigs.append("zoom_in")

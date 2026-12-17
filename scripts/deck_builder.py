@@ -164,6 +164,7 @@ class DeckBuilder:
             motion_intensity=self.motion_intensity.value,
             allow_bridge_slides=self.allow_bridge_slides,
             strict_slide_count=self.strict_slide_count,
+            composition_mode=existing_meta["composition_mode"] if self.source_pptx else "manual",
         )
         self.default_motion_level = (
             motion_level if isinstance(motion_level, MotionLevel) else MotionLevel(str(motion_level).lower())

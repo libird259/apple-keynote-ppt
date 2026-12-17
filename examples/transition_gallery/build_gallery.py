@@ -1,4 +1,4 @@
-"""36-Transition Standalone Gallery & Category Contact Sheet Builder (`apple-keynote-ppt` v3.1.0)."""
+"""36-Transition Standalone Gallery & Category Contact Sheet Builder (`apple-keynote-ppt` v3.1.1)."""
 from __future__ import annotations
 
 import argparse
@@ -83,7 +83,7 @@ def build_gallery(out_dir: Path, *, use_com: bool = False) -> dict[str, object]:
     previews_dir.mkdir(parents=True, exist_ok=True)
 
     manifest_items: list[dict[str, object]] = []
-    master = DeckBuilder("Apple Keynote PPT v3.1.0 — 36-Transition Gallery", theme="keynote_dark", motion_intensity=MotionIntensity.SHOWCASE, cache_dir=out_dir / ".cache")
+    master = DeckBuilder("Apple Keynote PPT v3.1.1 — 36-Transition Gallery", theme="keynote_dark", motion_intensity=MotionIntensity.SHOWCASE, cache_dir=out_dir / ".cache")
     com_ok = use_com and is_powerpoint_available()
 
     master_slide_spans: list[tuple[str, str, int, int]] = []

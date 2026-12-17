@@ -19,6 +19,7 @@ from pptx import Presentation
 
 from .audit_structure import AuditFinding, flatten_slide_shapes
 from .continuity_engine import is_bridge_slide
+from .crop_motion import matched_crop
 from .frame_scan import double_edges, iter_frames, scan
 from .morph_engine import P_NS, inspect_transition
 
@@ -421,6 +422,15 @@ def audit_motion(
                 clips.append(clip_path)
 
         ghost = 0.
+        # A dissolve between crops of the same image may duplicate its outlines.
+        if tr_b.kind == "fade" and not tr_b.through_black:
+            prior = {s.name: s for s in slide_shapes[k] if s.is_picture and s.name.startswith("!!")}
+            shifted = [s.name for s in slide_shapes[k+1] if s.name in prior and matched_crop(prior[s.name], s)]
+            if shifted:
+                review_timestamps.append(stamp(t50))
+                findings.append(AuditFinding(3, "CROP_DISSOLVE_RISK", "warning", "needs_visual_review", s_to,
+                    "A dissolve overlaps two views of the same artwork. Inspect the midpoint for doubling.",
+                    shapes=shifted, details={"timestamp_sec": stamp(t50)}))
         if tr_b.is_morph and span >= 6:
             ghost, sample = max((double_edges(frames[t0],frames[j],frames[t1]),j) for j in (t25,t50,t75))
             if ghost >= .53:

@@ -36,7 +36,7 @@ def _load_font(size: int = 16):
 
 def _natural_png_sort(png_dir: Path) -> list[Path]:
     return sorted(
-        png_dir.glob("*.png"),
+        (p for p in png_dir.iterdir() if p.is_file() and p.suffix.lower() == ".png"),
         key=lambda p: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", p.stem)],
     )
 
@@ -137,17 +137,40 @@ def audit_visual(
             "findings": [f.to_dict() for f in findings],
         }
 
-    if len(pngs) != len(prs.slides):
-        findings.append(
-            AuditFinding(
-                2,
-                "PNG_SLIDE_COUNT_MISMATCH",
-                "warning",
-                "deterministic",
-                None,
-                f"Expected {len(prs.slides)} PNGs matching PPTX slides, found {len(pngs)}.",
-            )
-        )
+    expected = len(prs.slides)
+    # Never pair slide N with the next available image after a missing export.
+    indices = [re.search(r"(\d+)$", path.stem) for path in pngs]
+    if len(pngs) != expected:
+        findings.append(AuditFinding(
+            2, "PNG_SLIDE_COUNT_MISMATCH", "error", "deterministic", None,
+            f"Expected {expected} PNGs matching PPTX slides, found {len(pngs)}.",
+        ))
+    elif any(indices) and [int(m[1]) if m else None for m in indices] != list(range(1, expected + 1)):
+        findings.append(AuditFinding(
+            2, "PNG_SLIDE_INDEX_MISMATCH", "error", "deterministic", None,
+            "Use a single numbered series starting at slide 1, without duplicates or gaps.",
+        ))
+    elif expected > 1 and not any(indices):
+        findings.append(AuditFinding(
+            2, "PNG_SLIDE_INDEX_MISSING", "error", "deterministic", None,
+            "Multiple images need final slide numbers so their order can be verified.",
+        ))
+    if not findings:
+        for i, path in enumerate(pngs, 1):
+            try:
+                with Image.open(path, formats=["PNG"]) as im:
+                    im.load()
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                findings.append(AuditFinding(
+                    2, "PNG_UNREADABLE", "error", "deterministic", i, f"Cannot decode {path.name}.",
+                ))
+    if findings:
+        return {
+            "pptx": str(p), "tier": 2, "verification_level": "unverified", "skipped": False,
+            "png_count": len(pngs), "expected_png_count": expected,
+            "errors": len(findings), "warnings": 0, "passed": False, "contact_sheets": [],
+            "findings": [f.to_dict() for f in findings],
+        }
 
     contact_sheets: list[str] = []
     crops_dir: Path | None = None

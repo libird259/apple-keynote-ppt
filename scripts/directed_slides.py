@@ -8,6 +8,7 @@ import unicodedata
 from PIL import Image
 from pptx.util import Inches
 
+from .crop_motion import classify, window
 from .exceptions import InvalidParameterError
 from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
@@ -34,6 +35,7 @@ class _Stage:
         self.accent = deck.theme.color("accent")
         self.values = content.value_names()
         self.boxes = {}
+        self.crops = {}
         self.framing = 1.0
         # G4: set by draw() / photos() to the actual renderer dispatch branch,
         # so plan.rendered_layouts carries verified evidence instead of proposals.
@@ -92,7 +94,7 @@ class _Stage:
             gate = (x + w*(1-scale)/2, y + h*(1-scale)/2, w*scale, h*scale)
             x, y, w, h = gate
         if zoom:
-            picture_cover(self.slide, path, key, gate, zoom=zoom, focus=self.content.focus)
+            pic = picture_cover(self.slide, path, key, gate, zoom=zoom, focus=self.content.focus)
         else:
             with Image.open(path) as img:
                 iw, ih = img.size
@@ -124,6 +126,7 @@ class _Stage:
                 pic.crop_left, pic.crop_top = lft / original[0], top / original[1]
                 pic.crop_right, pic.crop_bottom = 1 - right / original[0], 1 - bottom / original[1]
             pic.name = key
+        self.crops[key] = window(pic)
         self.boxes[key] = gate
 
     def chart(self):
@@ -200,11 +203,53 @@ class _Stage:
             self.photo(0, (5.98, 0.52, 6.93, 6.46), frame=layout == "device_showcase")
             self.render_path = "photo_device_showcase" if layout == "device_showcase" else "photo_hero_product"
 
+    def point_layout(self):
+        """Render short text sequences by role, keeping every supplied point editable."""
+        c = self.content
+        layout = self.spec.layout
+        n = len(c.points)
+        if not (2 <= n <= 4 and c.title) or c.specs or c.metrics:
+            return False
+        if any(len(t) > 48 or "\n" in t for t in [c.title, c.summary, *c.points]):
+            return False
+        if layout == "closing_statement":
+            self.copy(1.1, 0.75, 11.13, 6.0, center=True, size=54)
+            self.render_path = "centered_close"
+        elif layout == "feature_spotlight":
+            self.text((0.86, 1.15, 4.8, 5.2), c.title, 46, color=self.accent)
+            rows = ([c.summary] if c.summary else []) + list(c.points)
+            step = min(1.42, 5.9 / len(rows))
+            for i, line in enumerate(rows):
+                self.text((6.18, 3.75 + (i - len(rows)/2)*step, 6.3, step), line, 26, bold=False)
+            self.render_path = "split_feature"
+        elif layout in ("process_flow", "bento_grid"):
+            self.text((0.82, 0.58, 11.7, 1.2), c.title, 41)
+            self.text((0.84, 1.8, 11.6, 0.75), c.summary, 19, color=self.secondary, bold=False)
+            if layout == "process_flow":
+                width = 11.8 / n
+                for i, line in enumerate(c.points):
+                    x = 0.84 + i * width
+                    self.text((x, 2.85, width - 0.25, 1.3), f"{i+1:02d}", 54, color=self.accent)
+                    self.text((x, 4.22, width - 0.32, 2.12), line, 25, bold=False)
+                self.render_path = "numbered_steps"
+            else:
+                rows = math.ceil(n / 2)
+                stride = 4.22 / rows
+                for i, line in enumerate(c.points):
+                    x = 0.86 + (i % 2) * 6
+                    y = 2.73 + (i // 2) * stride
+                    width = 11.5 if n == 3 and i == 2 else 5.5
+                    self.deck.rect(self.slide, x, y, width, 0.025, fill=self.accent, radius=0)
+                    self.text((x, y+0.08, width, stride-0.22), line, 31)
+                self.render_path = "summary_grid"
+        else:
+            return False
+        return True
+
     def draw(self):
         c = self.content
         if c.text_motion:
             # A geometry-free title can be drawn after final dwell allocation.
-            self.render_path = "text_motion_deferred"
             return self
         if c.series:
             self.chart()
@@ -217,6 +262,8 @@ class _Stage:
             self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
             self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
             self.render_path = "giant_metric"
+        elif self.point_layout():
+            return self
         elif c.specs or c.points or c.metrics:
             self.copy(0.97, 0.48, 11.39, 6.54, size=39)
             self.render_path = "stacked_copy"
@@ -280,27 +327,26 @@ def render_brief(deck, items, plan, *, auto_advance):
         if beat.transition_kind != "morph":
             continue
         moving = []
+        crop_moves = {}
         for key in beat.persisting_actors:
             if key not in left.boxes or key not in right.boxes:
                 continue
             lb, rb = left.boxes[key], right.boxes[key]
-            # Bounding-box displacement or crop camera move (crop tighten or
-            # constant-window pan) both establish visible subject motion. A crop
-            # window expanding toward full frame is a reveal, not a camera move.
             if max(abs(a - b) for a, b in zip(lb, rb)) >= 0.10:
                 moving.append(key)
-                continue
-            from .transition_audit import _crop_is_camera_move, _crop_window
-            left_pics = {sh.name: sh for sh in left.slide.shapes if getattr(sh, "shape_type", None) == 13}
-            right_pics = {sh.name: sh for sh in right.slide.shapes if getattr(sh, "shape_type", None) == 13}
-            if key in left_pics and key in right_pics:
-                if _crop_is_camera_move(*_crop_window(left_pics[key]), *_crop_window(right_pics[key])):
+            elif key in left.crops and key in right.crops:
+                motion = classify(left.crops[key], right.crops[key])
+                if motion:
                     moving.append(key)
+                    crop_moves[key] = motion
         if moving:
             key = beat.handoff_actor if beat.handoff_actor in moving else moving[0]
             beat.handoff_actor = key
             beat.eye_path = f"{left.boxes[key]} -> {right.boxes[key]}"
-            if left.framing != right.framing and left.spec.layout == right.spec.layout:
+            if key in crop_moves:
+                beat.recommended_transition = crop_moves[key]
+                beat.eye_path = f"crop {left.crops[key]} -> {right.crops[key]}"
+            elif left.framing != right.framing and left.spec.layout == right.spec.layout:
                 beat.recommended_transition = "infinite_push_in"
                 beat.duration_ms = min(beat.duration_ms, 850)
         else:
@@ -309,13 +355,6 @@ def render_brief(deck, items, plan, *, auto_advance):
             beat.handoff_actor = ""
             beat.reason = "stationary"
     plan.balance_timing()
-    # G4: back-fill rendered layout evidence into the plan so to_dict() can expose
-    # actual renderer dispatch branches rather than proposed layout names.
-    plan.rendered_layouts = [st.render_path for st in stages]
-    unique_rendered = len({rp for rp in plan.rendered_layouts if rp not in ("pending", "text_motion_deferred")})
-    plan.rendered_layout_diversity_score = round(
-        unique_rendered / max(1, min(len(stages), 10)), 3
-    )
     for i, stage in enumerate(stages):
         c = stage.content
         if c.text_motion:
@@ -327,12 +366,20 @@ def render_brief(deck, items, plan, *, auto_advance):
                 or (auto_advance and round(stage.spec.estimated_hold_sec * 1000) < required_ms)
             ):
                 stage.copy(0.86, 0.8, 11.61, 5.9, center=True, size=56)
+                stage.render_path = "centered_title"
             else:
                 deck.kinetic_title(stage.slide, c.title, style=c.text_motion)
                 stage.spec.text_motion = c.text_motion
+                stage.render_path = f"kinetic_{c.text_motion}"
         if i and stage.spec.transition_kind != "none":
             deck.set_transition(stage.slide, kind=stage.spec.transition_kind, dur=plan.storyboard[i - 1].duration_ms)
         elif i and c.must_be_static:
             mark_cut_intent(stage.slide, "static")
         if auto_advance:
             set_slide_dwell(stage.slide, round(stage.spec.estimated_hold_sec * 1000))
+
+    # Record actual branches only after timed or reduced-motion title fallback.
+    plan.rendered_layouts = [stage.render_path for stage in stages]
+    plan.rendered_layout_diversity_score = round(
+        len(set(plan.rendered_layouts)) / max(1, len(stages)), 3
+    )

@@ -1,8 +1,9 @@
 # Three-Tier Quality Standards (`scripts/qa_runner.py`)
 
-Run full verification via:
+Run the structural tier first. Supply matching exports for the remaining tiers.
 ```bash
-python scripts/qa_runner.py path/to/deck.pptx --out-dir qa_out --auto-fix
+python -m scripts.qa_runner deck.pptx --out-dir structure
+python -m scripts.qa_runner deck.pptx --png-dir slides --mp4 film.mp4 --out-dir qa_out --continuity-profile standard
 ```
 
 ## Tier 1 — Structure & OOXML (`audit_structure.py`)
@@ -10,7 +11,7 @@ python scripts/qa_runner.py path/to/deck.pptx --out-dir qa_out --auto-fix
 - **Heuristic**: Rotated OBB & `<p:grpSp>` edge-straddling (with explicit `ExemptionPolicy` for glows/full-bleeds/occluded seeds), textbox overflow, unintended foreground overlap.
 
 ## Tier 2 — Static Visual (`audit_visual.py`)
-- Analyzes exported PNGs (via Windows PowerPoint COM or `--png-dir`):
+- Supply one decodable PNG per slide with sequential numeric suffixes beginning at 1. Omission skips the tier. Missing, duplicate or unreadable exports fail the audit. Counts and names alone cannot prove that a render belongs to the current revision. Re-export after edits.
 - **Deterministic**: WCAG 2.1 contrast ratio against sampled rendered perimeter pixels (`>= 4.5:1` normal, `>= 3.0:1` >= 18pt), minimum font size (`>= 9.5pt` body).
 - **Heuristic**: CJK orphan trailing character, edge clipping, visual density / near-blank slides, column alignment jitter.
 - Generates labeled `contact_sheet_*.png` and cropped inspection images.

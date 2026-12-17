@@ -64,7 +64,7 @@ def read_deck_meta(prs) -> dict[str, Any]:
         "motion_intensity": "balanced",
         "allow_bridge_slides": True,
         "strict_slide_count": False,
-        "composition_mode": "manual",
+        "composition_mode": "unknown",
     }
     root = prs._element
     ext_lst = root.find(qn("p:extLst"))
@@ -79,7 +79,7 @@ def read_deck_meta(prs) -> dict[str, Any]:
                     "motion_intensity": meta.get("motionIntensity", "balanced"),
                     "allow_bridge_slides": meta.get("allowBridgeSlides", "1") == "1",
                     "strict_slide_count": meta.get("strictSlideCount", "0") == "1",
-                    "composition_mode": meta.get("compositionMode", "manual"),
+                    "composition_mode": meta.get("compositionMode", "unknown"),
                 }
     return defaults
 

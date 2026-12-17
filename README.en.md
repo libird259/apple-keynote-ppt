@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v3.1.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.1.1)
 
 [简体中文](./README.md) | English
 
@@ -8,6 +8,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-30D158)](./LICENSE)
 
 Build editable product launches, demos and talks in PowerPoint with Codex, Claude Code or Antigravity.
+
+[v3.1.1 automated camera demo](./examples/directed/build_camera_demo.py) · [16-slide live deck](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.1/fan-live.pptx) · [Timed deck](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.1/fan.pptx) · [PowerPoint recording](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.1/fan.mp4)
 
 ## Sona Dial · Finding two bars in a live recording
 
@@ -58,7 +60,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v3.1.0
+## Key Capabilities in v3.1.1
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -175,7 +177,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v3.1.0.zip` from [Release v3.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.1.1.zip` from [Release v3.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

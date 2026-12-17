@@ -41,7 +41,7 @@ Pass PNG or JPEG paths in `SlideInput.assets`. Reuse exactly the same path for t
 
 ### Timing and verification
 
-The director respects explicit content roles and estimates reading time from text length, specifications and series length. It inserts a reading-pause fade only after a run of Morph transitions with no shared subject between the slides; there is no fixed consecutive-Morph cap in v3.1.0. A stationary subject gets a dissolve. Static pages have no entrance effect. The reduced-motion setting suppresses Morph. A timed deck writes automatic advance on every page including the first, the last and the fallback path on Morph pages.
+The director respects explicit content roles and estimates reading time from text length, specifications and series length. Shared artwork can carry multiple successive moves. Use the same source and change focus or zoom to pan, push in or pull out. A hidden split-gate plate is excluded from continuity counts. A stationary subject gets a dissolve. Static pages have no entrance effect. The reduced-motion setting suppresses Morph. A timed deck writes automatic advance on every page including the first, the last and the fallback path on Morph pages.
 
 The sum of holds and transitions matches the requested time rounded to milliseconds. Transitions use at most 35% of the plan. PowerPoint video export may round timings to frames. Check the actual recording for cues that must land on a precise frame. A live deck uses manual advance and reports the same holds as speaking guidance.
 

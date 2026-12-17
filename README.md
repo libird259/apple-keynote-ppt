@@ -1,4 +1,4 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v3.1.0)
+# Apple Keynote PPT (`apple-keynote-ppt` v3.1.1)
 
 简体中文 | [English](./README.en.md)
 
@@ -8,6 +8,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-30D158)](./LICENSE)
 
 用可编辑的 PowerPoint 对象制作产品发布会、演示和答辩。可在 Codex、Claude Code 和 Antigravity 中使用。
+
+[v3.1.1 自动编排实测](./examples/directed/build_camera_demo.py) · [16 页手动版](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.1/fan-live.pptx) · [定时版](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.1/fan.pptx) · [PowerPoint 实渲](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.1.1/fan.mp4)
 
 ## Sona Dial · 一段录音，两个小节
 
@@ -60,7 +62,7 @@
 
 演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-## v3.1.0 核心能力
+## v3.1.1 核心能力
 
 - **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
 - **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
@@ -182,7 +184,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v3.1.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.0) 下载 `apple-keynote-ppt-v3.1.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v3.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.1) 下载 `apple-keynote-ppt-v3.1.1.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 

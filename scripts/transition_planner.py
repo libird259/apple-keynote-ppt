@@ -110,7 +110,7 @@ class TransitionPlanner:
             elif self.intensity == MotionIntensity.MINIMAL:
                 action, ms, reason = "fade", 240, "reduced_motion"
             elif dest.layout == "closing_statement" and source.layout in ("macro_detail", "full_bleed") and not shared:
-                action, ms, reason = "none", 0, "clean_cut"
+                action, ms, reason = "fade", 450, "closing"
             elif dest.layout == "technical_specification":
                 action, ms, reason = "fade", 280, "reading"
             elif profile == "research" and dest.layout not in (

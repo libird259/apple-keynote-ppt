@@ -2,6 +2,14 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.1.1] - 2026-12-17
+
+- Remove timed advance from live copies, including fallback branches. Preserve the original composition mode through import and save. Untagged documents report unknown origin.
+- Recognize crop push-ins, pans and pull-outs on shared images. Flag dissolves that risk doubled detail. Preserve the split-gate exclusion.
+- Require complete numbered PNG exports for static verification. Missing movie matches cannot be signed off with a review flag.
+- Render distinct step, feature, summary and closing views for short lists. Report actual layouts after title fallback.
+- Reorganize the skill by task and include a [16-slide camera demo](./examples/directed/build_camera_demo.py).
+
 ## [3.1.0] - 2026-12-16
 
 - Follow recurring product artwork across cinematic slides and reserve minimum listening or reading time. Report scheduled dwell from the file and identify untimed pages.

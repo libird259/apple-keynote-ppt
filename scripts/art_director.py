@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.0."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.1."""
 
 from __future__ import annotations
 
@@ -502,7 +502,7 @@ class ArtDirector:
             slides=slides,
             storyboard=storyboard,
             open_canvas_ratio=open_count / max(1, n),
-            layout_diversity_score=unique_layouts / max(1, min(n, 10)),
+            layout_diversity_score=unique_layouts / max(1, n),
         )
         plan.balance_timing()
         return plan

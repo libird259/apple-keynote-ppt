@@ -1,4 +1,4 @@
-"""Tier 1 Structural & OOXML Auditor for apple-keynote-ppt v2.0.0."""
+"""Tier 1 Structural & OOXML Auditor for apple-keynote-ppt."""
 from __future__ import annotations
 
 import io
@@ -19,6 +19,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.oxml.ns import qn
 
+from .crop_motion import window
 from .morph_engine import (
     P_NS,
     are_composite_siblings,
@@ -156,15 +157,7 @@ def flatten_slide_shapes(slide) -> list[FlattenedShape]:
             is_cont = (st == 1 and not is_text and w >= 1.2 and h >= 0.55) or sh.name.endswith("::frame")
             # Capture picture crop as a normalized visible-window (u, v, cw, ch).
             # For non-pictures we leave the default (0, 0, 1, 1) = full frame.
-            crop_u, crop_v, crop_cw, crop_ch = 0.0, 0.0, 1.0, 1.0
-            if is_pic:
-                cl = max(0.0, getattr(sh, "crop_left",   0.0) or 0.0)
-                cr = max(0.0, getattr(sh, "crop_right",  0.0) or 0.0)
-                ct = max(0.0, getattr(sh, "crop_top",    0.0) or 0.0)
-                cb = max(0.0, getattr(sh, "crop_bottom", 0.0) or 0.0)
-                cw_ = max(1e-6, 1.0 - cl - cr)
-                ch_ = max(1e-6, 1.0 - ct - cb)
-                crop_u, crop_v, crop_cw, crop_ch = cl, ct, cw_, ch_
+            crop_u, crop_v, crop_cw, crop_ch = window(sh) if is_pic else (0, 0, 1, 1)
             result.append(
                 FlattenedShape(
                     shape=sh,
@@ -577,7 +570,7 @@ def audit_structure(
         "pptx": str(p),
         "tier": 1,
         "verification_level": "structural_xml",
-        "composition_mode": deck_meta.get("composition_mode", "manual"),
+        "composition_mode": deck_meta.get("composition_mode", "unknown"),
         "slides": len(prs.slides),
         "canvas_in": [round(sw, 3), round(sh, 3)],
         "fonts_used": sorted(fonts_used),
