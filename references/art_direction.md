@@ -65,7 +65,7 @@ can return to a list. Use one exact, unique match across the pair. Shared
 images and metrics have priority. Duplicate, numeric and ambiguous matches
 are skipped. If the phrase cannot fit on one line at 22 pt, the renderer
 uses a dissolve and records `phrase_reflow`. Check the saved plan and
-midpoint frames. Research and reduced-motion decks skip phrase matching.
+midpoint frames. A short relay title over two process steps can take center stage as `phrase_steps`. Research and reduced-motion decks skip phrase matching.
 
 Run `python examples/directed/build_relay_demo.py` to generate both playback
 editions and their plan under `build/relay_demo`. Slides 2–4 show the picture

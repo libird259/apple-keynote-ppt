@@ -147,9 +147,13 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
     coverage = rep.get("qa_coverage")
     if coverage:
         tier_levels = coverage.get("tiers", {})
+        layout = coverage.get("layout_evidence") or {}
+        alignment = coverage.get("video_alignment") or {}
         lines.extend([
             "## Verification coverage",
             "",
+            f"- Saved layout evidence — complete {layout.get('complete')}, changed pages {layout.get('changed_slides')}, missing pages {layout.get('missing_slides')}, diversity {layout.get('rendered_layout_diversity_score')}.",
+            f"- Video holds — matched pages {alignment.get('matched', [])}, unmatched pages {alignment.get('unmatched', [])}, scheduled duration consistent {coverage.get('duration_consistent')}.",
             f"- PNG files supplied {coverage['png_count']} / {coverage['expected_png_count']} required. Movie boundaries awaiting a match {coverage['unmatched_movie_targets']}.",
             f"- Composition mode: `{coverage.get('composition_mode', 'unknown')}` (bespoke manual builds are not automatic-capability evidence)",
             f"- Tier 1 evidence: `{tier_levels.get('tier1', 'structural_xml')}` · Tier 2 evidence: `{tier_levels.get('tier2', 'unverified')}` · Tier 3 evidence: `{tier_levels.get('tier3', 'unverified')}`",
@@ -261,11 +265,14 @@ def run_qa(
         eff_mp4_path = com_mp4
 
     t2 = audit_visual(current_pptx, png_dir=eff_png_dir, out_dir=odir)
-    t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir, export_clips=export_clips)
+    t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir, export_clips=export_clips,
+                      png_files=t2.get("png_files"))
 
     # Human sign-off cannot replace a missing or incomplete evidence tier.
     png_complete = t2.get("verification_level") == "rendered_png_frames" and t2.get("png_count") == t1["slides"]
     video_decoded = t3.get("verification_level") == "rendered_mp4_video" and t3.get("frames", 0) >= 4
+    alignment = t3.get("video_alignment")
+    video_consistent = t3.get("duration_consistent", True) and not (alignment and alignment["unmatched"])
     t1_ok = bool(t1["passed"])
     t2_skip = bool(t2.get("skipped"))
     t3_skip = bool(t3.get("skipped"))
@@ -300,7 +307,7 @@ def run_qa(
         status = "FAIL"
     elif t2_skip or t3_skip or not png_complete or not video_decoded:
         status = "PARTIAL" if t1_ok else "SKIPPED"
-    elif pending_movies or (needs_review and not visual_reviewed):
+    elif not video_consistent or pending_movies or (needs_review and not visual_reviewed):
         status = "NEEDS_VISUAL_REVIEW"
     else:
         status = "PASS"
@@ -324,6 +331,10 @@ def run_qa(
         "rendered_mp4_video": not t3_skip and video_decoded,
         "unmatched_movie_targets": pending_movies,
         "human_visual_review": bool(visual_reviewed),
+        "layout_evidence": t1.get("layout_evidence"),
+        "video_alignment": alignment,
+        "scheduled_duration_sec": t3.get("scheduled_duration_sec"),
+        "duration_consistent": t3.get("duration_consistent") if t3.get("scheduled_duration_sec") is not None else None,
     }
     report: dict[str, Any] = {
         "input_pptx": str(src),

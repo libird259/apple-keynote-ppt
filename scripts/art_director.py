@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.2.dev0."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.2.dev1."""
 
 from __future__ import annotations
 
@@ -222,7 +222,7 @@ def _link_phrases(inputs, slides):
         if len(candidates) != 1:
             continue
         phrase = candidates[0]
-        if not (2 <= len(phrase) <= 36 and phrase.strip() == phrase and "\n" not in phrase):
+        if not (2 <= len(phrase) <= 36 and phrase.strip() == phrase and len(phrase.splitlines()) == 1):
             continue
         if not any(c.isalpha() for c in phrase) or any(c.isdigit() for c in phrase):
             continue

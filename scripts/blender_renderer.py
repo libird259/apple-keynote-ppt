@@ -234,11 +234,32 @@ elif mode == "multi_angle":
         bpy.ops.render.render(write_still=True)
         rendered.append(str(fp))
 elif mode == "turntable":
-    n_frames = int(CFG.get("turntable_frames", 24))
-    aim_cam((0.0, -3.55, 1.15), (0, 0, 0))
+    n_frames = CFG["turntable_frames"]
+    scene.render.fps = CFG["fps"]
+    scene.render.fps_base = 1
+    scene.render.use_persistent_data = True
+    scene.frame_start, scene.frame_end = 0, n_frames - 1
+    if hasattr(scene.render, "use_motion_blur"):
+        scene.render.use_motion_blur = True
+        scene.render.motion_blur_shutter = 0.42
+    # Spin the centered rig, including its source-origin compensation.
+    spin = bpy.data.objects.new("AKP_Turntable", None)
+    scene.collection.objects.link(spin)
+    pivot.parent = spin
+    for i in range(-1, n_frames + 1):
+        spin.rotation_euler.z = 2.0 * math.pi * i / n_frames
+        spin.keyframe_insert(data_path="rotation_euler", index=2, frame=i)
+    # Keep even the diagonals of a non-square model inside the camera gate.
+    cam_data.sensor_fit = "HORIZONTAL"
+    radius = math.hypot(extent.x, extent.y) * scale_factor / 2
+    half_z = extent.z * scale_factor / 2
+    pitch = 0.31
+    depth = radius * math.cos(pitch) + half_z * math.sin(pitch)
+    rise = radius * math.sin(pitch) + half_z * math.cos(pitch)
+    fit = depth + max(radius, rise * res_x / res_y) * cam_data.lens / 18 * 1.08
+    aim_cam((0.0, -fit * math.cos(pitch), fit * math.sin(pitch)))
     for i in range(n_frames):
-        pivot.rotation_euler = (0.0, 0.0, 2.0 * math.pi * i / n_frames)
-        bpy.context.view_layer.update()
+        scene.frame_set(i)
         fp = out_dir / f"turn_{{i:03d}}.png"
         scene.render.filepath = str(fp)
         bpy.ops.render.render(write_still=True)
@@ -280,7 +301,7 @@ def render_studio_shot(
     height: int = 960,
     samples: int = 32,
     engine: str = "EEVEE",
-    turntable_frames: int = 24,
+    turntable_frames: int | None = None,
     lens_mm: float = 55.0,
     timeout_sec: int | None = None,
     motion_frames: int = 240,
@@ -291,8 +312,18 @@ def render_studio_shot(
 
     Supports `.blend`, `.glb`, `.gltf`, `.obj`, and `.fbx` without modifying original files.
     """
+    if mode == "turntable":
+        if type(fps) is not int or fps < 1:
+            raise InvalidParameterError("Turntable fps must be a positive integer")
+        if turntable_frames is None:
+            turntable_frames = 4 * fps
+        if type(turntable_frames) is not int or turntable_frames < 3:
+            raise InvalidParameterError("Turntable needs at least three frames")
+        if min(width, height, samples) <= 0 or width % 2 or height % 2:
+            raise InvalidParameterError("Turntable needs positive samples and even frame dimensions")
     if timeout_sec is None:
-        timeout_sec = max(600, motion_frames * 15) if mode == "dolly" else 300
+        count = turntable_frames if mode == "turntable" else motion_frames
+        timeout_sec = max(600, count * 15) if mode in ("dolly", "turntable") else 300
     src = Path(model_path).resolve()
     if not src.is_file():
         raise InvalidParameterError(f"3D model file not found: {src}")
@@ -402,10 +433,11 @@ def render_studio_shot(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if manifest.get("job_id") != cfg["job_id"]:
             raise RuntimeError("Blender did not write a fresh render manifest")
-        if mode == "dolly" and (
-            len(manifest["images"]) != motion_frames or not all(Path(f).is_file() for f in manifest["images"])
+        expected = turntable_frames if mode == "turntable" else motion_frames
+        if mode in ("dolly", "turntable") and (
+            len(manifest["images"]) != expected or not all(Path(f).is_file() for f in manifest["images"])
         ):
-            raise RuntimeError("Incomplete dolly frame sequence")
+            raise RuntimeError(f"Incomplete {mode} frame sequence")
     finally:
         script_path.unlink(missing_ok=True)
 
@@ -417,9 +449,13 @@ def render_studio_shot(
                 "ffmpeg",
                 "-y",
                 "-framerate",
-                "24",
+                str(fps),
                 "-i",
                 str(out_dir / "turn_%03d.png"),
+                "-frames:v",
+                str(turntable_frames),
+                "-crf",
+                "15",
                 "-vf",
                 "format=yuv420p",
                 "-c:v",
@@ -432,8 +468,9 @@ def render_studio_shot(
             text=True,
             check=False,
         )
-        if ff.returncode == 0 and mp4_out.is_file() and mp4_out.stat().st_size > 0:
-            turntable_mp4 = str(mp4_out)
+        if ff.returncode or not mp4_out.is_file() or not mp4_out.stat().st_size:
+            raise RuntimeError(f"Turntable encoding failed: {ff.stderr[-700:]}")
+        turntable_mp4 = str(mp4_out)
 
     movie = None
     if mode == "dolly" and shutil.which("ffmpeg"):

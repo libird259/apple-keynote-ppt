@@ -3,6 +3,18 @@
 import math
 
 
+def travel(t, ramp=0.24):
+    """Half-cosine acceleration and braking with a constant-speed center."""
+    if not 0 < ramp <= 0.5:
+        raise ValueError("ramp must be in (0, 0.5]")
+    t = min(1.0, max(0.0, t))
+    if t > 0.5:
+        return 1.0 - travel(1.0 - t, ramp)
+    if t < ramp:
+        return 0.5 * (t - ramp / math.pi * math.sin(math.pi * t / ramp)) / (1 - ramp)
+    return (t - ramp / 2) / (1 - ramp)
+
+
 def shoot(scene, cam, pivot, extent, lamp, cfg, out):
     import bpy
     from mathutils import Vector
@@ -63,7 +75,7 @@ def shoot(scene, cam, pivot, extent, lamp, cfg, out):
     fit = max(1.7, extent.x, extent.z * aspect, (extent.y * 0.68 + extent.z * 0.74) * aspect) * lens.lens / 36 * 1.72
     for i in range(-1, n + 1):
         t = max(0.0, min(1.0, i / (n - 1)))
-        p = t * t * t * (10 - 15 * t + 6 * t * t)
+        p = travel(t)
         yaw = -0.76 + 1.18 * p
         altitude = 0.24 + 0.51 * p
         near = max(1.7, extent.y * 0.5 + 0.67 * lens.lens / 55)

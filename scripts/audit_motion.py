@@ -22,6 +22,7 @@ from .continuity_engine import is_bridge_slide
 from .crop_motion import matched_crop
 from .frame_scan import double_edges, iter_frames, scan
 from .morph_engine import P_NS, inspect_transition
+from .video_alignment import compare_poses, sample_holds, visible_area
 
 
 def _load_font(size: int = 14):
@@ -174,6 +175,7 @@ def audit_motion(
     mp4_path: str | Path | None = None,
     out_dir: str | Path | None = None,
     export_clips: bool = False,
+    png_files: list[str] | None = None,
 ) -> dict[str, Any]:
     """Run Tier 3 dynamic MP4 video analysis and extract 10-frame transition inspection strips."""
     p = Path(pptx_path).resolve()
@@ -207,7 +209,16 @@ def audit_motion(
             "findings": [AuditFinding(3, "MP4_MISSING", "error", "deterministic", None, f"MP4 missing or empty: {mp4}").to_dict()],
         }
 
-    pts, lumas, stds, mads, dropouts = scan(mp4)
+    try:
+        pts, lumas, stds, mads, dropouts = scan(mp4)
+        if len(pts) >= 4 and (not np.isfinite(pts).all() or pts[-1] <= 0 or np.any(np.diff(pts) < 0)):
+            raise ValueError("Expected finite video timestamps in display order")
+    except (OSError, RuntimeError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        return {
+            "pptx": str(p), "tier": 3, "verification_level": "unverified", "skipped": False,
+            "errors": 1, "warnings": 0, "passed": False, "transition_strips": [],
+            "findings": [AuditFinding(3, "MP4_DECODE_FAILED", "error", "deterministic", None, str(exc)).to_dict()],
+        }
     n_frames = len(pts)
     if n_frames < 4:
         return {
@@ -222,8 +233,6 @@ def audit_motion(
             "findings": [AuditFinding(3, "MP4_TOO_SHORT", "error", "deterministic", None, f"Video has only {n_frames} frames.").to_dict()],
         }
 
-    if pts[-1] <= 0 or np.any(np.diff(pts) < 0):
-        raise ValueError("Expected video presentation timestamps in display order")
     fps = (n_frames-1)/pts[-1]
     def at(t):
         return min(n_frames-1, max(0, int(np.searchsorted(pts, t))))
@@ -267,6 +276,15 @@ def audit_motion(
         for sl, info in zip(prs.slides, tr_infos)
     ]
     total_sec = float(pts[-1] + np.median(np.diff(pts)))
+    scheduled = None
+    duration_ok = True
+    if tr_infos and all(tr.adv_tm_ms is not None for tr in tr_infos):
+        scheduled = sum(tr.adv_tm_ms + (tr.duration_ms or 0) for tr in tr_infos) / 1000
+        tolerance = max(0.35, scheduled * .035, 2 / fps)
+        duration_ok = scheduled <= 0 or abs(scheduled - total_sec) <= tolerance
+        if not duration_ok:
+            findings.append(AuditFinding(3, "MP4_TIMING_MISMATCH", "warning", "needs_visual_review", None,
+                f"Video is {total_sec:.2f}s for a scheduled {scheduled:.2f}s. Check the export and playback settings."))
     slide_durs = _estimate_slide_durations_sec(prs, total_sec)
     cum_ends: list[float] = []
     acc = 0.0
@@ -361,7 +379,10 @@ def audit_motion(
         ("t100", 1.00),
     ]
     # Second pass converts only the sample frames. All other pixels are released during the scan.
+    poses = sample_holds(cum_ends, tr_infos, bridge_flags, movie_flags, at) if png_files else {}
     wanted = {0}
+    for indices in poses.values():
+        wanted.update(indices)
     keyframes = []
     for k, (t0,t1) in enumerate(boundary_windows):
         keys = [(label, at(pts[t0]+frac*(pts[t1]-pts[t0]))) for label,frac in pct_points]
@@ -375,6 +396,10 @@ def audit_motion(
     frames = {i: image for i, _, image in iter_frames(mp4, 480, wanted)}
     if wanted.difference(frames):
         raise ValueError("Missing requested review frames during second decode")
+    alignment = compare_poses(png_files, poses, frames) if poses else None
+    if alignment and alignment["unmatched"]:
+        findings.append(AuditFinding(3, "MP4_POSE_MISMATCH", "warning", "needs_visual_review", None,
+            f'Static exports not found at expected holds on slides {alignment["unmatched"]}. Check file pairing and timing.'))
     for i,box,grid in dropouts:
         if not check[i]:
             continue
@@ -491,6 +516,11 @@ def audit_motion(
                 )
             )
 
+        mid_area = visible_area(frames[t50])
+        if tr_b.is_morph and mid_area < .009 and min(visible_area(frames[t0]), visible_area(frames[t1])) > mid_area * 3:
+            findings.append(AuditFinding(3, "SPARSE_MORPH_MIDPOINT", "info", "needs_visual_review", s_to,
+                f"Little foreground remains at {stamp(t50)}s. Check the handoff scale against both endpoints."))
+            review_timestamps.append(stamp(t50))
         timeline_entries.append(
             {
                 "from_slide": s_from,
@@ -507,6 +537,7 @@ def audit_motion(
                 "keyframes": {lbl: {"frame": fidx, "sec": stamp(fidx)} for lbl, fidx in kf_pairs},
                 "double_contour_fraction": round(ghost, 3),
                 "mid_motion_mad": round(mid_motion, 3),
+                "midpoint_foreground_fraction": round(mid_area, 5),
                 "net_change_mad": round(total_change, 3),
                 "blend_similarity_err": round(blend_err, 3),
                 "tail_shift_mad": round(micro_shift, 3),
@@ -640,6 +671,9 @@ def audit_motion(
         "mp4": str(mp4),
         "tier": 3,
         "verification_level": "rendered_mp4_video",
+        "scheduled_duration_sec": scheduled,
+        "duration_consistent": duration_ok,
+        "video_alignment": alignment,
         "skipped": False,
         "frames": n_frames,
         "fps": round(fps, 3),

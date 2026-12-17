@@ -300,6 +300,7 @@ def audit_visual(
         "verification_level": "rendered_png_frames",
         "skipped": False,
         "png_count": len(pngs),
+        "png_files": [str(path) for path in pngs],
         "contact_sheets": contact_sheets,
         "errors": errors,
         "warnings": warnings,

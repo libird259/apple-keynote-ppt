@@ -20,6 +20,7 @@ from pptx import Presentation
 from pptx.oxml.ns import qn
 
 from .crop_motion import window
+from .layout_evidence import layout_evidence
 from .morph_engine import (
     P_NS,
     are_composite_siblings,
@@ -571,6 +572,7 @@ def audit_structure(
         "tier": 1,
         "verification_level": "structural_xml",
         "composition_mode": deck_meta.get("composition_mode", "unknown"),
+        "layout_evidence": layout_evidence(prs),
         "slides": len(prs.slides),
         "canvas_in": [round(sw, 3), round(sh, 3)],
         "fonts_used": sorted(fonts_used),

@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.1.2.dev0"
+  version: "3.1.2.dev1"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.1.2.dev0 — Operational Guide
+# apple-keynote-ppt v3.1.2.dev1 — Operational Guide
 
 ## Purpose
 
@@ -180,7 +180,10 @@ python -m scripts.qa_runner deck.pptx --png-dir slides --mp4 film.mp4 --out-dir 
   the strips for doubling, flicker, abrupt cuts and readability. For a movie
   handoff add `--movie-boundary SLIDE FRAME` with the incoming slide (1-based)
   and its first decoded frame (0-based). This comparison needs PyAV.
-- Read `qa_report.json` and `qa_coverage`. Report missing tiers as unverified.
+- Read `qa_report.json` and `qa_coverage`. Check `duration_consistent` and
+  `video_alignment.unmatched` before sign-off. A decoded movie can belong to
+  a different deck. See [evidence checks](./references/quality_standards.md).
+  Report missing tiers as unverified.
   An exit code alone cannot certify playback. Review flagged transitions
   before signing off. Match cue timing against the actual sound.
 - Use `standard` for most talks. Reserve `showcase` for long demonstrations
@@ -198,8 +201,8 @@ python -m scripts.qa_runner deck.pptx --png-dir slides --mp4 film.mp4 --out-dir 
 
 ## Evidence limits
 
-- `rendered_layouts` records renderer choices. Inspect the actual slides for
-  repetition, legibility and alignment. A high score alone proves none of these.
+- Read `layout_evidence` on the saved file. Changed or unmarked slide XML
+  invalidates the deck-wide layout score. Inspect legibility separately.
 - `composition_mode` can be `from_brief`, `manual` or `unknown`. Reopening
   preserves the origin. It cannot certify the absence of subsequent edits.
 - The [Sona example](./examples/sona/build_sona.py) uses custom choreography.

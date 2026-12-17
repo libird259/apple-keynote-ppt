@@ -14,8 +14,13 @@ Blender integration is **completely optional**. When Blender is unavailable (or 
 4. **Render Modes**:
    - `hero_float`: Clean 3/4 floating studio hero PNG.
    - `multi_angle`: 4 consistent camera views (`front`, `three_quarter`, `side`, `top_angle`).
-   - `macro`: 85 mm shallow depth-of-field detail shot.
-   - `turntable`: 360° sequence (`turn_000.png..`) + optional FFmpeg `turntable.mp4`.
+   - `macro`: 75 mm shallow depth-of-field detail shot.
+   - `turntable` renders a centered revolution at constant angular velocity.
+     Default duration is four seconds at `fps=60`, or 240 individual poses.
+     Set `turntable_frames` for a different count. The final frame precedes
+     the first pose by one time step. FFmpeg encodes at the requested rate.
+   - `dolly` moves from macro to wide with an opaque studio floor. See
+     [camera settings](./kinetics.md).
    - `exploded`: In-memory radial/vertical separation of sub-meshes for hardware breakdowns.
 
 ## Native PowerPoint 3D `.glb` Orbits

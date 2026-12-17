@@ -51,7 +51,7 @@ Omit `--export` on machines without Windows desktop PowerPoint. The optional aud
 
 ## Photograph your own model
 
-Use a static, upright model with its materials and textures embedded. The dolly frames the combined mesh bounds. Inspect the initial macro, focus pull and final framing before a full run, especially for a tall or recessed subject. Use separate directories for tests and production. The original Sona demo is a fictional product. Its amber waveform is decorative.
+Use a static, upright model with its materials and textures embedded. The dolly frames the combined mesh bounds. Its path parameter accelerates over the first 24% and brakes over the final 24% with cosine ramps. Screen speed still varies with perspective. Inspect the initial macro, focus pull and final framing before a full run, especially for a tall or recessed subject. Use separate directories for tests and production. The original Sona demo is a fictional product. Its amber waveform is decorative.
 
 Run from the repository root with Blender 4.5 on PATH or substitute its full executable path. Skip the model generator to supply your own GLB.
 

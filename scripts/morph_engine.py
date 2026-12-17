@@ -31,7 +31,7 @@ def write_deck_meta(
     motion_intensity: str = "balanced",
     allow_bridge_slides: bool = True,
     strict_slide_count: bool = False,
-    composition_mode: str = "manual",
+    composition_mode: str | None = None,
 ) -> None:
     """Persist deck-level motion preferences inside `<p:presentation><p:extLst>`.
 
@@ -40,6 +40,10 @@ def write_deck_meta(
     :py:class:`DeckBuilder` construction leaves the default ``"manual"``.
     Inspect with :func:`read_deck_meta` or via ``audit_structure`` JSON output.
     """
+    if composition_mode is None:
+        composition_mode = read_deck_meta(prs)["composition_mode"]
+    if composition_mode not in ("manual", "from_brief", "unknown"):
+        raise InvalidParameterError("Unsupported composition mode")
     root = prs._element
     ext_lst = root.find(qn("p:extLst"))
     if ext_lst is None:
@@ -70,18 +74,22 @@ def read_deck_meta(prs) -> dict[str, Any]:
     ext_lst = root.find(qn("p:extLst"))
     if ext_lst is None:
         return defaults
-    for ext in ext_lst.findall(qn("p:ext")):
-        if ext.get("uri") == AKP_DECK_EXT_URI:
-            meta = ext.find(f"{{{AKP_DECK_NS}}}deckMeta")
-            if meta is not None:
-                return {
-                    "reduced_motion": meta.get("reducedMotion") == "1",
-                    "motion_intensity": meta.get("motionIntensity", "balanced"),
-                    "allow_bridge_slides": meta.get("allowBridgeSlides", "1") == "1",
-                    "strict_slide_count": meta.get("strictSlideCount", "0") == "1",
-                    "composition_mode": meta.get("compositionMode", "unknown"),
-                }
-    return defaults
+    records = [
+        meta for ext in ext_lst.findall(qn("p:ext")) if ext.get("uri") == AKP_DECK_EXT_URI
+        for meta in ext.findall(f"{{{AKP_DECK_NS}}}deckMeta")
+    ]
+    if not records:
+        return defaults
+    meta = records[0]
+    mode = meta.get("compositionMode") if len(records) == 1 else None
+    return {
+        "reduced_motion": meta.get("reducedMotion") == "1",
+        "motion_intensity": meta.get("motionIntensity", "balanced"),
+        "allow_bridge_slides": meta.get("allowBridgeSlides", "1") == "1",
+        "strict_slide_count": meta.get("strictSlideCount") == "1",
+        "composition_mode": mode if mode in ("manual", "from_brief") else "unknown",
+    }
+
 
 _LEGACY_COMPOSITE_PAIRS: set[frozenset[str]] = {
     frozenset({"f", "p"}),

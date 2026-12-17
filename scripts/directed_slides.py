@@ -11,6 +11,7 @@ from pptx.util import Inches
 
 from .crop_motion import classify, window
 from .exceptions import InvalidParameterError
+from .layout_evidence import stamp_layout
 from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
 
@@ -56,7 +57,7 @@ class _Stage:
                 self.wrapped_phrases.add(key)
             else:
                 heading = text == self.content.title
-                size = min(limit, max(size, 46 if heading else 32))
+                size = min(limit, max(size, 58 if heading else 40))
                 bold = True
                 if not heading:
                     color = self.accent
@@ -242,7 +243,16 @@ class _Stage:
             return False
         if any(len(t) > 48 or "\n" in t for t in [c.title, c.summary, *c.points]):
             return False
-        if layout == "closing_statement":
+        if (layout == "process_flow" and c.title in self.spec.phrase_actors
+                and n == 2 and not c.summary and len(c.title) <= 12):
+            # The title is the moving subject. Keep it large through the midpoint.
+            self.text((0.66, 1.05, 12.01, 3.25), c.title, 92, center=True)
+            for i, line in enumerate(c.points):
+                x = 1.08 + 5.95 * i
+                self.text((x, 4.68, 1.0, 1.4), f"{i + 1:02d}", 30, color=self.accent)
+                self.text((x + 1.17, 4.68, 4.16, 1.4), line, 26, bold=False)
+            self.render_path = "phrase_steps"
+        elif layout == "closing_statement":
             self.copy(1.1, 0.75, 11.13, 6.0, center=True, size=54)
             self.render_path = "centered_close"
         elif layout == "feature_spotlight":
@@ -422,6 +432,8 @@ def render_brief(deck, items, plan, *, auto_advance):
             set_slide_dwell(stage.slide, round(stage.spec.estimated_hold_sec * 1000))
 
     # Record actual branches only after timed or reduced-motion title fallback.
+    for stage in stages:
+        stamp_layout(stage.slide, stage.render_path)
     plan.rendered_layouts = [stage.render_path for stage in stages]
     plan.rendered_layout_diversity_score = round(
         len(set(plan.rendered_layouts)) / max(1, len(stages)), 3
