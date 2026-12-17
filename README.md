@@ -1,4 +1,8 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v3.1.1)
+# NOCTURNE · Apple Keynote PPT
+
+**开发版 3.1.2.dev2** · [夜航镜头指南](./references/nocturne.md) · [可复现实例](./examples/directed/build_nocturne.py)
+
+从金属边缘抬升到表盘，再拉远接入可编辑标题。支持左右留白、手动翻页和静态版。
 
 简体中文 | [English](./README.en.md)
 

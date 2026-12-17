@@ -50,7 +50,7 @@ jobs:
           assert desc and "<" not in desc and ">" not in desc and len(desc) <= 1024
 
           oa = yaml.safe_load(Path("agents/openai.yaml").read_text(encoding="utf-8"))
-          assert oa["interface"]["display_name"] == "Apple Keynote PPT"
+          assert oa["interface"]["display_name"] == "NOCTURNE · Apple Keynote PPT"
           assert len(oa["interface"]["short_description"]) <= 64
           assert Path(oa["interface"]["icon_small"].lstrip("./")).is_file()
           assert Path(oa["interface"]["icon_large"].lstrip("./")).is_file()

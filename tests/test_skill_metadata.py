@@ -33,7 +33,7 @@ def test_agents_openai_yaml_valid():
     cfg = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
     assert "interface" in cfg
     iface = cfg["interface"]
-    assert iface["display_name"] == "Apple Keynote PPT"
+    assert iface["display_name"] == "NOCTURNE · Apple Keynote PPT"
     assert len(iface["short_description"]) <= 64
     assert (REPO_ROOT / iface["icon_small"].lstrip("./")).is_file()
     assert (REPO_ROOT / iface["icon_large"].lstrip("./")).is_file()

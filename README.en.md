@@ -1,4 +1,8 @@
-# Apple Keynote PPT (`apple-keynote-ppt` v3.1.1)
+# NOCTURNE · Apple Keynote PPT
+
+**Development build 3.1.2.dev2** · [Camera guide](./references/nocturne.md) · [Reproducible example](./examples/directed/build_nocturne.py)
+
+Move from the rim to a dial, then pull back into editable title text. Choose left or right title space, manual paging or a reduced-motion still.
 
 [简体中文](./README.md) | English
 

@@ -286,6 +286,9 @@ manifest = {{
     "blender_version": bpy.app.version_string,
     "engine": scene.render.engine,
     "images": rendered,
+    "shot": CFG.get("shot", "classic") if mode == "dolly" else mode,
+    "fps": CFG["fps"],
+    "copy_side": CFG.get("copy_side", "left") if mode == "dolly" else None,
 }}
 (out_dir / "render_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 print("AKP_BLENDER_DONE", json.dumps(manifest))
@@ -307,11 +310,21 @@ def render_studio_shot(
     motion_frames: int = 240,
     fps: int = 60,
     resume: bool = False,
+    shot: str = "classic",
+    copy_side: str = "left",
 ) -> BlenderRenderResult:
     """Render a 3D model non-destructively using headless Blender studio lighting.
 
     Supports `.blend`, `.glb`, `.gltf`, `.obj`, and `.fbx` without modifying original files.
     """
+    from .studio_dolly import SHOT_RANGES
+
+    if shot not in ("classic", *SHOT_RANGES) or copy_side not in ("left", "right", "none"):
+        raise InvalidParameterError("Unknown shot or copy_side. Use classic, nocturne, umbra, zenith or afterglow")
+    if shot != "classic" and mode != "dolly":
+        raise InvalidParameterError("Named camera shots require mode='dolly'")
+    if shot == "classic" and copy_side != "left":
+        raise InvalidParameterError("copy_side requires a named camera shot")
     if mode == "turntable":
         if type(fps) is not int or fps < 1:
             raise InvalidParameterError("Turntable fps must be a positive integer")
@@ -369,6 +382,8 @@ def render_studio_shot(
         "motion_frames": motion_frames,
         "dolly_script": str(Path(__file__).with_name("studio_dolly.py").resolve()),
     }
+    if shot != "classic":
+        cfg.update(shot=shot, copy_side=copy_side)
     if mode == "dolly" and src.suffix.lower() != ".glb" and (out_dir / ".dolly.sha256").exists():
         raise InvalidParameterError("Existing GLB shot found. Choose a new output directory")
     if mode == "dolly" and src.suffix.lower() == ".glb":

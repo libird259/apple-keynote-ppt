@@ -725,6 +725,11 @@ class DeckBuilder:
     def rgb(hex6: str):
         return rgb(hex6)
 
+    def studio_reveal(self, folder, title, **options):
+        """Add a studio movie and a native title on its final pose, or one reduced-motion still."""
+        from .studio_reveal import studio_reveal
+        return studio_reveal(self, folder, title, **options)
+
     def kinetic_title(self, page, lines, **options):
         """Add an editable native title build on an otherwise untimed page."""
         from .kinetics import kinetic_title

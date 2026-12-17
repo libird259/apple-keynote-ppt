@@ -370,10 +370,21 @@ try {
           $ssInfo.errors += "goto: $($_.Exception.Message)"
         }
         try {
+          # Two Next calls would exit a two-slide show. Test a rapid round trip instead.
           $ssView.Next()
-          $ssView.Next()
-          Start-Sleep -Milliseconds 200
-          $ssInfo.rapid_click_ok = ($ssView.Slide.SlideIndex -ge 2)
+          if ($slideTotal -eq 2) {
+            Start-Sleep -Milliseconds 120
+            $forwardPage = $ssView.Slide.SlideIndex
+            $ssView.Previous()
+            Start-Sleep -Milliseconds 700
+            $backPage = $ssView.Slide.SlideIndex
+            $ssInfo.rapid_round_trip = @(1, $forwardPage, $backPage)
+            $ssInfo.rapid_click_ok = ($forwardPage -eq 2 -and $backPage -eq 1)
+          } else {
+            $ssView.Next()
+            Start-Sleep -Milliseconds 200
+            $ssInfo.rapid_click_ok = ($ssView.Slide.SlideIndex -ge 2)
+          }
         } catch {
           $ssInfo.errors += "rapid_click: $($_.Exception.Message)"
         }

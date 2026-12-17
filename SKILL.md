@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.1.2.dev1"
+  version: "3.1.2.dev2"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.1.2.dev1 — Operational Guide
+# apple-keynote-ppt v3.1.2.dev2 — NOCTURNE · 夜航
 
 ## Purpose
 
@@ -52,7 +52,9 @@ Match the situation before generating anything.
   [motion_choreography.md](./references/motion_choreography.md) ·
   [camera_language.md](./references/camera_language.md)
 - **E — 3D model supplied** (`.glb`/`.blend`/`.obj`/`.fbx`): render via
-  `scripts/blender_renderer.py`, or inject `.glb` through
+  `scripts/blender_renderer.py`. For a dark hardware reveal, use
+  [NOCTURNE](./references/nocturne.md) and `deck.studio_reveal` to carry
+  the final pose into an editable title. For interactive 3D inject `.glb` through
   `powerpoint_com.run_com_pipeline()` on Windows COM. Both optional.
   → [blender_workflow.md](./references/blender_workflow.md) ·
   [kinetics.md](./references/kinetics.md)
