@@ -50,6 +50,8 @@ class TransitionPlanner:
     # Pick an action that explains the relationship between the two layouts.
     # Generic pairs get a dissolve, not an unrelated product demonstration.
     PAIRS = {
+        ("hero_product", "picture_handoff"): ("hero_to_feature", 860),
+        ("picture_handoff", "macro_detail"): ("feature_to_detail", 960),
         ("hero_product", "feature_spotlight"): ("hero_to_feature", 840),
         ("hero_product", "exploded_view"): ("radial_explode", 1330),
         ("hero_product", "macro_detail"): ("infinite_push_in", 1150),
@@ -119,6 +121,12 @@ class TransitionPlanner:
                 "feature_spotlight",
             ):
                 action, ms, reason = "fade", 320, "research_reading"
+            elif shared and shared[0].startswith("!!phrase_"):
+                action = "object_to_object"
+                ms, reason = (820 if self.intensity == MotionIntensity.CINEMATIC else 940), "phrase_relay"
+            elif (shared and dest.layout == "closing_statement"
+                  and self.intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE)):
+                action, ms, reason = "object_to_object", 980, "closing_reframe"
             elif not outline and not shared:
                 action, ms, reason = "fade", min(490, ms), "new_subject"
             elif shared and action == "fade" and dest.layout not in ("closing_statement", "data_visualization"):

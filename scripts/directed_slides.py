@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import unicodedata
+from pathlib import Path
 
 from PIL import Image
 from pptx.util import Inches
@@ -14,11 +15,13 @@ from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
 
 
+def _line_units(text):
+    return sum(1.04 if unicodedata.east_asian_width(c) in "WF" else 0.61 for c in text)
+
+
 def _fit_size(text, width, height, size):
     """Reserve more room for full-width glyphs and explicitly broken lines."""
-    lengths = [
-        sum(1.04 if unicodedata.east_asian_width(c) in "WF" else 0.61 for c in line) for line in text.split("\n")
-    ]
+    lengths = [_line_units(line) for line in text.split("\n")]
     for pt in range(size, 11, -1):
         lines = sum(max(1, math.ceil(n * pt / (width * 70))) for n in lengths)
         if lines * pt * 1.4 <= height * 72:
@@ -36,6 +39,7 @@ class _Stage:
         self.values = content.value_names()
         self.boxes = {}
         self.crops = {}
+        self.wrapped_phrases = set()
         self.framing = 1.0
         # G4: set by draw() / photos() to the actual renderer dispatch branch,
         # so plan.rendered_layouts carries verified evidence instead of proposals.
@@ -45,6 +49,17 @@ class _Stage:
         if not text:
             return
         x, y, w, h = box
+        if not key and (key := self.spec.phrase_actors.get(text)):
+            # PowerPoint can reflow text during Morph. Allow a little spare width.
+            limit = min(int(w * 65 / _line_units(text)), int(h * 72 / 1.4))
+            if limit < 22:
+                self.wrapped_phrases.add(key)
+            else:
+                heading = text == self.content.title
+                size = min(limit, max(size, 46 if heading else 32))
+                bold = True
+                if not heading:
+                    color = self.accent
         if key:
             self.boxes[key] = box
         self.deck.text(
@@ -99,7 +114,7 @@ class _Stage:
             with Image.open(path) as img:
                 iw, ih = img.size
                 crop = None
-                independent = len(self.content.assets) == 1 or self.spec.layout == "exploded_view"
+                independent = len(self.content.assets) == 1 or self.spec.layout in ("exploded_view", "picture_handoff")
                 if independent and "A" in img.getbands() and not frame:
                     crop = img.getchannel("A").getbbox()
             if crop:
@@ -156,10 +171,21 @@ class _Stage:
         c = self.content
         layout = self.spec.layout
         count = len(c.assets)
+        closing = (
+            layout == "closing_statement" and count == 1 and c.title and not (c.points or c.metrics or c.specs)
+            and self.deck.motion_intensity.value in ("cinematic", "showcase")
+        )
         if self.deck.theme.mode == "dark" and layout != "full_bleed":
             cx = {"feature_spotlight": 4, "exploded_view": 6.67, "macro_detail": 3.75}.get(layout, 9.25)
-            self.deck.glow(self.slide, cx, 3.86, 5.65, self.accent, alpha=17, slot=1)
-        if count > 1 and c.content_kind.lower().strip() == "assembly":
+            self.deck.glow(self.slide, self.w / 2 if closing else cx, 4.7 if closing else 3.86,
+                           5.65, self.accent, alpha=17, slot=1)
+        if layout == "picture_handoff":
+            # Keep the full product visible while the incoming close-up is introduced.
+            self.copy(0.82, 0.46, 5.55, 2.22, size=37)
+            self.photo(0, (6.78, 0.94, 5.96, 5.62))
+            self.photo(1, (0.84, 2.92, 4.12, 4.10), zoom=1.0)
+            self.render_path = "photo_handoff"
+        elif count > 1 and c.content_kind.lower().strip() == "assembly":
             # Registered transparent plates under one camera, in supplied back-to-front order.
             self.copy(0.79, 0.6, 4.63, 6.22)
             for i in range(count):
@@ -180,6 +206,10 @@ class _Stage:
                 for i in range(count):
                     self.photo(i, (0.66 + (i % cols) * cw, 2.23 + (i // cols) * ch, cw - 0.13, ch - 0.12))
                 self.render_path = "photo_grid"
+        elif closing:
+            self.copy(0.76, 0.22, 11.81, 1.95, center=True, size=43)
+            self.photo(0, (1.2, 2.36, self.w - 2.4, 4.82))
+            self.render_path = "photo_close"
         elif layout == "full_bleed":
             if any([c.summary, c.points, c.metrics, c.specs]):
                 self.copy(0.72, 0.12, 11.9, 2.22, size=32)
@@ -279,6 +309,10 @@ def _validate(items):
     for i, c in enumerate(items, 1):
         if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
             raise InvalidParameterError(f"Slide {i} has no content")
+        if c.content_kind.lower().strip() == "handoff" and (
+            len(c.assets) != 2 or Path(c.assets[0]).resolve() == Path(c.assets[1]).resolve() or c.series
+        ):
+            raise InvalidParameterError(f"Slide {i}: handoff needs two distinct pictures in outgoing, incoming order")
         if c.text_motion and (
             c.text_motion not in ("cascade", "tracking", "spring")
             or not c.title.strip()
@@ -317,7 +351,9 @@ def render_brief(deck, items, plan, *, auto_advance):
                    and stages[stop].content.assets == head.content.assets
                    and plan.storyboard[stop-1].transition_kind == "morph"):
                 stop += 1
-            if stop - start >= 3:
+            if stop - start == 2:
+                head.framing = 0.86
+            elif stop - start >= 3:
                 for i in range(start, stop):
                     stages[i].framing = .72 + .28 * (i-start)/(stop-start-1)
             start = stop
@@ -329,6 +365,8 @@ def render_brief(deck, items, plan, *, auto_advance):
         moving = []
         crop_moves = {}
         for key in beat.persisting_actors:
+            if key in left.wrapped_phrases or key in right.wrapped_phrases:
+                continue
             if key not in left.boxes or key not in right.boxes:
                 continue
             lb, rb = left.boxes[key], right.boxes[key]
@@ -343,7 +381,10 @@ def render_brief(deck, items, plan, *, auto_advance):
             key = beat.handoff_actor if beat.handoff_actor in moving else moving[0]
             beat.handoff_actor = key
             beat.eye_path = f"{left.boxes[key]} -> {right.boxes[key]}"
-            if key in crop_moves:
+            if key.startswith("!!phrase_"):
+                promoted = right.spec.phrase_actors.get(right.content.title) == key
+                beat.recommended_transition = "object_to_typography" if promoted else "typography_to_object"
+            elif key in crop_moves:
                 beat.recommended_transition = crop_moves[key]
                 beat.eye_path = f"crop {left.crops[key]} -> {right.crops[key]}"
             elif left.framing != right.framing and left.spec.layout == right.spec.layout:
@@ -353,7 +394,9 @@ def render_brief(deck, items, plan, *, auto_advance):
             beat.transition_kind = beat.recommended_transition = "fade"
             beat.duration_ms = min(350, beat.duration_ms)
             beat.handoff_actor = ""
-            beat.reason = "stationary"
+            beat.reason = "phrase_reflow" if any(
+                k in left.wrapped_phrases or k in right.wrapped_phrases for k in beat.persisting_actors
+            ) else "stationary"
     plan.balance_timing()
     for i, stage in enumerate(stages):
         c = stage.content

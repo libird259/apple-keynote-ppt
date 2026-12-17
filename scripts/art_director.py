@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.1."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.1.2.dev0."""
 
 from __future__ import annotations
 
@@ -88,6 +88,7 @@ class SlidePlan:
     reading_weight: float = 1.0
     text_motion: str = ""
     min_hold_sec: float = 0.0
+    phrase_actors: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -207,6 +208,32 @@ def subject_names(values: list[str], kind: str) -> list[str]:
         seen[key] = seen.get(key, 0) + 1
         names.append(f"!!{kind}_{key}_{seen[key]}")
     return names
+
+
+def _link_phrases(inputs, slides):
+    """Link a unique point to its headline, in either direction, across one boundary."""
+    for i, (a, b) in enumerate(zip(inputs, inputs[1:])):
+        left, right = slides[i], slides[i + 1]
+        if any(s.must_be_static or s.text_motion or s.specs or s.series for s in (a, b)):
+            continue
+        if right.layout == "technical_specification" or set(left.subjects) & set(right.subjects):
+            continue
+        candidates = [s.title for s, t in ((a, b), (b, a)) if s.title in t.points]
+        if len(candidates) != 1:
+            continue
+        phrase = candidates[0]
+        if not (2 <= len(phrase) <= 36 and phrase.strip() == phrase and "\n" not in phrase):
+            continue
+        if not any(c.isalpha() for c in phrase) or any(c.isdigit() for c in phrase):
+            continue
+        if any([s.title, s.summary, *s.points, *s.metrics].count(phrase) != 1 for s in (a, b)):
+            continue
+        # Use a separate identity when a later, unrelated pair repeats the phrase.
+        key = left.phrase_actors.get(phrase) or subject_names([f"{i}\n{phrase}"], "phrase")[0]
+        for spec in (left, right):
+            spec.phrase_actors[phrase] = key
+            if key not in spec.subjects:
+                spec.subjects.append(key)
 
 
 def _profile(brief):
@@ -333,6 +360,7 @@ class ArtDirector:
             "problem": "cinematic_split",
             "product": "hero_product",
             "assembly": "hero_product",
+            "handoff": "picture_handoff",
             "feature": "feature_spotlight",
             "screen": "full_bleed",
             "detail": "macro_detail",
@@ -485,6 +513,9 @@ class ArtDirector:
                 )
             )
 
+        if (brief.slides_input and intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE)
+                and _profile(brief) != "research"):
+            _link_phrases(inputs, slides)
         planner = TransitionPlanner(intensity=intensity)
         storyboard = planner.build_storyboard(slides, profile=_profile(brief), outline=not brief.slides_input)
         open_count = sum(1 for s in slides if s.layout in OPEN_CANVAS_LAYOUTS)

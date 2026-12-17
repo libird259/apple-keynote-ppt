@@ -37,7 +37,39 @@ Pass PNG or JPEG paths in `SlideInput.assets`. Reuse exactly the same path for t
 | `product`, `feature` | Place the image opposite the copy. A single transparent picture can shed empty margins. |
 | `assembly`, `architecture` | Supply registered transparent layers back to front. They share a camera gate in the assembly and spread apart for inspection. |
 | `device`, `screen` | Show the screenshot with a bezel or give it the full canvas. Leave the screen title empty for an edge-to-edge 16∶9 screenshot. |
+| `handoff` | Supply exactly two distinct pictures in outgoing, incoming order. The second appears in a near-square crop around `focus`. |
 | `detail` | Crop around normalized `focus=(x,y)` with `detail_zoom` of at least 1. |
+
+### Carrying attention across slides
+
+Use an existing content slide to introduce the next image. For example, the first
+and second slides share a product shot. The second and third share a close-up.
+
+```python
+from scripts import SlideInput
+
+shots = [
+    SlideInput("Airflow", content_kind="product", assets=["fan.png"]),
+    SlideInput("Controls", content_kind="handoff", assets=["fan.png", "dial.png"]),
+    SlideInput("Dial", content_kind="detail", assets=["dial.png"], detail_zoom=1.1),
+]
+```
+
+The middle slide counts toward the requested length. Its close-up is cropped,
+so inspect the focal point before delivery. For two views of one file, use
+`detail` and vary the crop. A repeated single product, device or feature pose
+can push closer over two or more slides in cinematic and showcase modes.
+
+In those modes, a short point can move into the next headline, or a headline
+can return to a list. Use one exact, unique match across the pair. Shared
+images and metrics have priority. Duplicate, numeric and ambiguous matches
+are skipped. If the phrase cannot fit on one line at 22 pt, the renderer
+uses a dissolve and records `phrase_reflow`. Check the saved plan and
+midpoint frames. Research and reduced-motion decks skip phrase matching.
+
+Run `python examples/directed/build_relay_demo.py` to generate both playback
+editions and their plan under `build/relay_demo`. Slides 2–4 show the picture
+handoff. Slides 13–16 show both text directions.
 
 ### Timing and verification
 

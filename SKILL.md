@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.1.1"
+  version: "3.1.2.dev0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.1.1 — Operational Guide
+# apple-keynote-ppt v3.1.2.dev0 — Operational Guide
 
 ## Purpose
 
@@ -137,9 +137,11 @@ Match the situation before generating anything.
 - Reuse the exact image path for a continuing object. A chart value needs
   the same label, displayed value and unit. Change focus or zoom for a crop
   move. Check the subject at the beginning, midpoint and end.
-- For a reveal, place a detail in the prior frame, enlarge it into the next
-  composition and leave space for the next claim. Keep an assembly registered
-  to a shared camera and let the presenter control pauses.
+- For two different product photos use an explicit `handoff` slide with
+  `assets=[product, detail]` between those shots. In cinematic or showcase
+  mode a unique short point may become the next title verbatim, or return
+  to a list. Keep the original wording. See the [16-slide example](./examples/directed/build_relay_demo.py).
+- Keep assembly layers registered to one camera.
   → [art_direction.md](./references/art_direction.md) · [motion_review.md](./references/motion_review.md)
 - Pick the transition whose spatial meaning explains the pair (push, pull,
   explode, assemble, orbit). All 36 named transitions with categories,
