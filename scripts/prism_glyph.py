@@ -49,7 +49,12 @@ def glyph_box(path, target, scope, fonts=("msyhbd.ttc", "msyh.ttc", "seguisb.ttf
     if not data.size or data.size > 4_000_000:
         return None
     diff = abs(data - np.median(data, axis=1, keepdims=True))
-    fg = diff > max(44, float(np.percentile(diff, 99)) * 0.47)
+    # A small label may occupy less than 1% of the crop. Estimate contrast
+    # from the ink, using the same coverage cutoff as the rendered reference.
+    ink = diff[diff > 32]
+    if not ink.size:
+        return None
+    fg = diff > max(44, float(np.percentile(ink, 97)) * (110 / 255))
     matches = []
     exemplars = {}
     for a, b in _runs(fg.sum(axis=1) >= 2, 1):

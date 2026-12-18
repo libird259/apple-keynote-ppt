@@ -65,7 +65,8 @@ def test_local_motion_rejects_cut_and_uniform_dissolve():
     assert slider_progress(frames[::-1], args[0], args[2], args[1], args[3])["moving"]
 
 
-def test_glyph_fallback_needs_unique_shape(tmp_path):
+@pytest.mark.parametrize("canvas_width", [420, 1200])
+def test_glyph_fallback_needs_unique_shape(tmp_path, canvas_width):
     for name in ("msyhbd.ttc", "DejaVuSans.ttf", "arial.ttf"):
         try:
             font = ImageFont.truetype(name, 25)
@@ -74,7 +75,7 @@ def test_glyph_fallback_needs_unique_shape(tmp_path):
             continue
     else:
         pytest.skip("No test font installed")
-    image = Image.new("RGB", (420, 180), "#101011")
+    image = Image.new("RGB", (canvas_width, 180), "#101011")
     file = tmp_path / "text.png"
     scope = (0, 0, 1, 1)
     draw = ImageDraw.Draw(image)
