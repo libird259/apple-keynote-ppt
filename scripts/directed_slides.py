@@ -405,15 +405,33 @@ def render_brief(deck, items, plan, *, auto_advance):
     prism_glass.link_lenses(stages, plan, auto_advance)
     if plan.prism_enabled:
         prism.link_panels(stages, plan)
+    from .morph_engine import inspect_transition
+    from .relay_engine import check_actor_identity
+    from .transition_planner import motion_family_for
+
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
         if beat.transition_kind != "morph":
+            beat.resolved_path = beat.transition_kind
+            if not beat.fallback_reason:
+                beat.fallback_reason = beat.reason
             continue
         moving = []
         crop_moves = {}
+        rot3d_moves = {}
+        rot2d_moves = {}
+        text_moves = {}
+        rejected_reasons = {}
+        right_tr = inspect_transition(right.slide)
         for key in beat.persisting_actors:
             if key in left.wrapped_phrases or key in right.wrapped_phrases:
+                rejected_reasons[key] = "phrase_reflow"
                 continue
             if key not in left.boxes or key not in right.boxes:
+                rejected_reasons[key] = "missing_box"
+                continue
+            ident = check_actor_identity(left.slide, right.slide, key, sw=left.w, sh=left.h)
+            if not ident["verified"]:
+                rejected_reasons[key] = ident["fallback_reason"]
                 continue
             lb, rb = left.boxes[key], right.boxes[key]
             if max(abs(a - b) for a, b in zip(lb, rb)) >= 0.10:
@@ -423,9 +441,22 @@ def render_brief(deck, items, plan, *, auto_advance):
                 if motion:
                     moving.append(key)
                     crop_moves[key] = motion
+            elif ident.get("kind") == "picture" and ident.get("scene3d_rot_deg", 0.0) >= 1.0 and ident.get("same_sha1"):
+                moving.append(key)
+                rot3d_moves[key] = "camera_rotation_3d"
+            elif abs(ident["flat_a"].rotation_deg - ident["flat_b"].rotation_deg) >= 1.0:
+                moving.append(key)
+                rot2d_moves[key] = "rotate_orbit"
+            elif ident.get("kind") == "text" and ident.get("text_a") != ident.get("text_b") and (
+                key.startswith("!!phrase_") or right_tr.morph_option in ("byWord", "byChar")
+            ):
+                moving.append(key)
+                text_moves[key] = "type_relay"
         if moving:
             key = beat.handoff_actor if beat.handoff_actor in moving else moving[0]
             beat.handoff_actor = key
+            beat.lead_actor = key
+            beat.resolved_path = "morph"
             beat.eye_path = f"{left.boxes[key]} -> {right.boxes[key]}"
             if key.startswith("!!phrase_"):
                 promoted = right.spec.phrase_actors.get(right.content.title) == key
@@ -433,16 +464,34 @@ def render_brief(deck, items, plan, *, auto_advance):
             elif key in crop_moves:
                 beat.recommended_transition = crop_moves[key]
                 beat.eye_path = f"crop {left.crops[key]} -> {right.crops[key]}"
+            elif key in rot3d_moves:
+                beat.recommended_transition = "camera_rotation_3d"
+                beat.eye_path = f"scene3d {left.boxes[key]} -> {right.boxes[key]}"
+            elif key in rot2d_moves:
+                beat.recommended_transition = "rotate_orbit"
+                beat.eye_path = f"rotate {left.boxes[key]} -> {right.boxes[key]}"
+            elif key in text_moves:
+                beat.recommended_transition = "type_relay"
+                beat.eye_path = f"text {left.boxes[key]} -> {right.boxes[key]}"
             elif left.framing != right.framing and left.spec.layout == right.spec.layout:
                 beat.recommended_transition = "infinite_push_in"
                 beat.duration_ms = min(beat.duration_ms, 850)
+            beat.motion_family = motion_family_for(beat.recommended_transition)
         else:
             beat.transition_kind = beat.recommended_transition = "fade"
             beat.duration_ms = min(350, beat.duration_ms)
             beat.handoff_actor = ""
+            beat.lead_actor = ""
+            beat.motion_family = "cut_or_fade"
+            beat.resolved_path = "fade"
             beat.reason = "phrase_reflow" if any(
                 k in left.wrapped_phrases or k in right.wrapped_phrases for k in beat.persisting_actors
             ) else "stationary"
+            beat.fallback_reason = beat.reason
+            if rejected_reasons and beat.reason == "stationary":
+                first_reason = next(iter(rejected_reasons.values()))
+                if first_reason not in ("missing_box", "phrase_reflow"):
+                    beat.fallback_reason = first_reason
     if plan.prism_enabled:
         prism_focus.beat_timing(stages,plan)
     plan.balance_timing()

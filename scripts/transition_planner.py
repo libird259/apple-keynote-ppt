@@ -16,6 +16,62 @@ class MotionIntensity(str, Enum):
     SHOWCASE = "showcase"
 
 
+_FAMILY_MAP = {
+    "zoom_in": "zoom",
+    "zoom_out": "zoom",
+    "handoff_zoom_in": "zoom",
+    "handoff_zoom_out": "zoom",
+    "infinite_push_in": "zoom",
+    "infinite_pull_out": "zoom",
+    "portal_zoom": "zoom",
+    "shape_mask_expansion": "zoom",
+    "device_to_fullscreen": "zoom",
+    "fullscreen_to_device": "zoom",
+    "pan_horizontal": "pan_glide",
+    "pan_vertical": "pan_glide",
+    "continuous_horizontal_pan": "pan_glide",
+    "continuous_vertical_scroll": "pan_glide",
+    "diagonal_camera_travel": "pan_glide",
+    "multi_layer_parallax": "pan_glide",
+    "canvas_glide": "pan_glide",
+    "rotate_orbit": "rotate",
+    "camera_rotation_3d": "rotate",
+    "orbit_camera": "rotate",
+    "object_to_typography": "type_relay",
+    "typography_to_object": "type_relay",
+    "type_relay": "type_relay",
+    "optical_scan": "optical_scan",
+    "radial_explode": "choreography",
+    "magnetic_assembly": "choreography",
+    "magnetic_converge": "choreography",
+    "layer_separation": "choreography",
+    "multi_actor_reflow": "choreography",
+    "bento_magnetic_merge": "choreography",
+}
+
+
+def motion_family_for(pattern: str | None) -> str:
+    """Group concrete transition/pattern names into broad perceptual motion families."""
+    if not pattern:
+        return "none"
+    p = pattern.strip().lower()
+    if p in _FAMILY_MAP:
+        return _FAMILY_MAP[p]
+    if p.startswith("handoff_"):
+        inner = p.removeprefix("handoff_")
+        if inner in _FAMILY_MAP:
+            return _FAMILY_MAP[inner]
+    if "zoom" in p:
+        return "zoom"
+    if "pan" in p or "scroll" in p or "glide" in p:
+        return "pan_glide"
+    if "rotat" in p or "orbit" in p:
+        return "rotate"
+    if "fade" in p or "none" in p or "cut" in p:
+        return "cut_or_fade"
+    return "reposition"
+
+
 @dataclass
 class StoryboardBeat:
     """Explicit transition storyboard answering all 8 spatial continuity design questions."""
@@ -34,6 +90,14 @@ class StoryboardBeat:
     duration_ms: int = 950
     transition_kind: str = "morph"
     reason: str = ""
+    lead_actor: str = ""
+    local_anchor: tuple[float, float] | None = None
+    target_local_anchor: tuple[float, float] | None = None
+    motion_family: str = ""
+    secondary_effects: list[str] = field(default_factory=list)
+    intended_pace: str = ""
+    resolved_path: str = ""
+    fallback_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -155,13 +219,14 @@ class TransitionPlanner:
                     ms = min(ms, 640)
 
             kind = action if action in ("fade", "none") else "morph"
+            lead = shared[0] if shared and kind == "morph" else ""
             beats.append(
                 StoryboardBeat(
                     from_slide=source.slide_index,
                     to_slide=dest.slide_index,
                     prev_hero=source.visual_hero,
                     next_hero=dest.visual_hero,
-                    handoff_actor=shared[0] if shared and kind == "morph" else "",
+                    handoff_actor=lead,
                     persisting_actors=shared,
                     exiting_actors=[key for key in prev if key not in shared],
                     entering_actors=[key for key in following if key not in shared],
@@ -171,6 +236,10 @@ class TransitionPlanner:
                     duration_ms=ms,
                     transition_kind=kind,
                     reason=reason,
+                    lead_actor=lead,
+                    motion_family=motion_family_for(action),
+                    intended_pace=f"{self.intensity.value}:{ms}ms",
+                    resolved_path=kind,
                 )
             )
         return beats
