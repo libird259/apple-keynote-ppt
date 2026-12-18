@@ -50,6 +50,9 @@ Match the situation before generating anything.
   For a spatial page reveal, use [STRATA KINETIC](./references/strata_kinetic.md)
   (`Stage.live` native `<a:scene3d>` rotation Morph, `video_bridge` staggered
   depth, or 1080p60 `SpatialStage`), preview the oblique poses, then render.
+  For candidate cross-slide **RELAY** workflows (Optical Scan crop windows,
+  shared-space Canvas Glide, and editable Type Relay with slide-wide numeric/CJK
+  guards), see [RELAY](./references/relay.md) and `scripts/relay_engine.py`.
   Generate live, calm and timed copies with
   `python -m scripts.prism_pipeline story.json`.
   → [art_direction.md](./references/art_direction.md)

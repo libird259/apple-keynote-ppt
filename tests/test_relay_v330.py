@@ -1,6 +1,8 @@
 """Stage P0-P4 tests for apple-keynote-ppt v3.3.0 RELAY candidate."""
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -28,6 +30,12 @@ from scripts.relay_engine import (
     compute_scan_crop,
     resolve_anchor_to_slide,
     verify_saved_relay_pptx,
+)
+from scripts.relay_qa import (
+    build_editable_media_inventory,
+    check_duplicate_metric_residue,
+    check_live_deck_click_discipline,
+    measure_all_transitions_pts,
 )
 from scripts.strata_native import inject_scene3d
 
@@ -313,8 +321,95 @@ def test_p2_scale_cue_uses_from_to_settle_and_tactile_helpers(tmp_path):
     assert all(ctn.get("nodeType") != "clickEffect" for ctn in timing.iter(f"{{{P_NS}}}cTn"))
 
     # Toggleable sheen & quiet ambient glow respect enabled / reduced_motion
-    assert add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), enabled=True) is not None
+    sheen = add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), enabled=True)
+    assert sheen is not None
+    tags = [ch.tag.rsplit("}", 1)[-1] for ch in sheen._element.spPr]
+    assert "gradFill" in tags and "ln" in tags and tags.index("gradFill") < tags.index("ln")
     assert add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), enabled=False) is None
     assert add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), reduced_motion=True) is None
     assert add_quiet_ambient_glow(d, s, 4.0, 3.0, 3.0, "5AC8FA", reduced_motion=False) is not None
     assert add_quiet_ambient_glow(d, s, 4.0, 3.0, 3.0, "5AC8FA", reduced_motion=True) is None
+
+
+def test_p3_p4_relay_demos_and_qa_without_pyav(tmp_path):
+    from examples.motion_showcase.build_motion_showcase import _render_chart_card
+    from examples.relay.build_relay_demos import (
+        build_aerocore_6slide_cut,
+        build_aerocore_20slide_relay,
+        build_software_ui_relay_demo,
+    )
+
+    six = build_aerocore_6slide_cut(tmp_path / "out")
+    full = build_aerocore_20slide_relay(tmp_path / "out", recorded=False)
+    rec = build_aerocore_20slide_relay(tmp_path / "out", recorded=True)
+    soft = build_software_ui_relay_demo(tmp_path / "out")
+
+    for p in (six, full, soft):
+        clk = check_live_deck_click_discipline(p)
+        assert clk["passed"] is True, clk
+        aud = audit_continuity(p, profile="showcase" if p is full else "standard")
+        assert aud["passed"] is True
+        assert aud["advisories"] == []
+        assert aud["local_advisories"] == []
+
+    inv = build_editable_media_inventory(full)
+    assert inv["video_slides"] == []
+    assert inv["editable_text_count"] >= 35
+    rec_aud = audit_continuity(rec, profile="showcase")
+    assert rec_aud["metrics"]["8_static_reading_time_sec"] == 40.0
+
+    baked = _render_chart_card(tmp_path / "baked.png", omit_bar_indices=())
+    clean = _render_chart_card(tmp_path / "clean.png", omit_bar_indices=(2,))
+    assert check_duplicate_metric_residue(baked)["passed"] is False
+    assert check_duplicate_metric_residue(clean)["passed"] is True
+
+    # Verify native RELAY builders execute cleanly even when `av` (PyAV) is completely absent
+    code = (
+        "import sys; sys.modules['av'] = None; "
+        f"from pathlib import Path; "
+        f"from examples.relay.build_relay_demos import build_software_ui_relay_demo; "
+        f"p = build_software_ui_relay_demo(Path({repr(str(tmp_path / 'no_av'))})); "
+        "assert p.is_file()"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+
+    # Verify true black vs bright typography on obsidian black backdrop
+    import av
+    import numpy as np
+
+    dk_black = DeckBuilder(cache_dir=tmp_path)
+    dk_black.new_slide()
+    dk_black.new_slide()
+    set_morph(dk_black.prs.slides[1], dur=400)
+    bp = tmp_path / "btest.pptx"
+    dk_black.save(bp)
+
+    def _mk_vid(frames_arr: list[np.ndarray], out_p: Path) -> Path:
+        with av.open(str(out_p), mode="w") as c:
+            s = c.add_stream("libx264", rate=30)
+            s.width, s.height, s.pix_fmt = 320, 180, "yuv420p"
+            for fr in frames_arr:
+                for pkt in s.encode(av.VideoFrame.from_ndarray(fr, format="rgb24")):
+                    c.mux(pkt)
+            for pkt in s.encode(None):
+                c.mux(pkt)
+        return out_p
+
+    # Dark obsidian slide with bright 30x30 text box has low mean_luma (~3) but high p99 (~240): NOT black
+    obs = np.zeros((180, 320, 3), dtype=np.uint8)
+    obs[75:105, 130:190] = 240
+    obs2 = np.zeros((180, 320, 3), dtype=np.uint8)
+    obs2[75:105, 180:240] = 240
+    grad_dark = [obs] * 3 + [((1 - k / 5) * obs + (k / 5) * obs2).astype(np.uint8) for k in range(6)] + [obs2] * 3
+    v_ok = _mk_vid(grad_dark, tmp_path / "obs_ok.mp4")
+    r_ok = measure_all_transitions_pts(bp, v_ok, decode_width=320)
+    assert r_ok["black_frames"] == []
+    assert r_ok["passed"] is True
+
+    # Pure blackout middle frames: MUST be flagged
+    pure_blk = [obs] * 3 + [np.zeros((180, 320, 3), dtype=np.uint8)] * 4 + [obs2] * 3
+    v_blk = _mk_vid(pure_blk, tmp_path / "blk_fail.mp4")
+    r_blk = measure_all_transitions_pts(bp, v_blk, decode_width=320)
+    assert r_blk["black_frames"]
+    assert r_blk["passed"] is False
