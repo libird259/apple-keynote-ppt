@@ -18,6 +18,7 @@ from pptx.util import Inches, Pt
 from .audit_structure import EMU, FlattenedShape, flatten_slide_shapes
 from .crop_motion import classify as classify_crop
 from .morph_engine import inspect_transition, set_morph, slide_has_video
+from .motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
 
 DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
 
@@ -796,3 +797,107 @@ def apply_type_relay(
     info = analyze_type_relay(slide_a, slide_b, preferred_option=preferred_option, min_char_overlap=min_char_overlap)
     set_morph(slide_b, dur=int(dur_ms), option=info["selected_option"], mode="replace")
     return info
+
+
+# ---------------------------------------------------------------------------
+# P2 — Tactile Choreography, Scale-Cue Settle, Specular Sheen & Quiet Glow
+# ---------------------------------------------------------------------------
+
+
+def apply_relay_entrance(
+    slide: Any,
+    shape_ids: list[int],
+    *,
+    slide_index: int = 1,
+    delay_ms: int = 40,
+    dur_ms: int = 460,
+    distance_px: float = 16.0,
+    stagger_ms: int = 55,
+    scale_cue: float | None = None,
+    reduced_motion: bool = False,
+    mode: str = "preserve",
+) -> int:
+    """Attach a zero-click post-settle auto entrance (12-24 px glide, optional 0.98->1.00 scale cue)."""
+    valid_ids = [int(sid) for sid in shape_ids if sid is not None]
+    if not valid_ids:
+        return 0
+    dist_norm = 0.0 if reduced_motion else float(distance_px) / 1080.0
+    eff_delay = max(0, min(60, int(delay_ms))) if not reduced_motion else 0
+    eff_dur = min(260, int(dur_ms)) if reduced_motion else int(dur_ms)
+    tl = MotionTimeline(slide_index=slide_index)
+    for idx, sid in enumerate(valid_ids):
+        tl.add_action(
+            TimelineAction(
+                shape_id=sid,
+                stage=TimelineStage.CONTENT_ENTRANCE,
+                relation=TimingRelation.WITH_PREVIOUS if idx == 0 else TimingRelation.STAGGER,
+                duration=eff_dur,
+                delay=eff_delay if idx == 0 else 0,
+                stagger_interval=0 if reduced_motion else int(stagger_ms),
+                easing=EasingCurve.DECELERATED_GLIDE,
+                direction="none" if reduced_motion else "up",
+                distance=dist_norm,
+                trigger="auto",
+                scale_cue=None if reduced_motion else scale_cue,
+            )
+        )
+    return tl.apply_to_slide(slide, reduced_motion=reduced_motion, mode=mode)
+
+
+def add_specular_sheen(
+    slide: Any,
+    box: tuple[float, float, float, float],
+    *,
+    color: str = "FFFFFF",
+    alpha: int = 18,
+    angle_deg: float = 24.0,
+    enabled: bool = True,
+    reduced_motion: bool = False,
+    name: str = "!!relay_sheen",
+) -> Any | None:
+    """Add an optional restrained diagonal highlight constrained inside `box`; removable without breaking motion."""
+    if not enabled or reduced_motion:
+        return None
+    from lxml import etree
+
+    A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    x, y, w, h = [float(v) for v in box]
+    sp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    sp.name = name
+    sp.line.fill.background()
+    sp.shadow.inherit = False
+    if sp.adjustments:
+        sp.adjustments[0] = 0.08
+    spPr = sp._element.spPr
+    for tag in ("solidFill", "gradFill", "noFill"):
+        old = spPr.find(f"{{{A_NS}}}{tag}")
+        if old is not None:
+            spPr.remove(old)
+    gf = etree.SubElement(spPr, f"{{{A_NS}}}gradFill", flip="none", rotWithShape="1")
+    gs_lst = etree.SubElement(gf, f"{{{A_NS}}}gsLst")
+    rgb_hex = color.lstrip("#").upper()
+    alpha_val = str(max(2, min(40, int(alpha))) * 1000)
+    for pos, a_v in (("0", "0"), ("42000", "0"), ("50000", alpha_val), ("58000", "0"), ("100000", "0")):
+        gs = etree.SubElement(gs_lst, f"{{{A_NS}}}gs", pos=pos)
+        clr = etree.SubElement(gs, f"{{{A_NS}}}srgbClr", val=rgb_hex)
+        etree.SubElement(clr, f"{{{A_NS}}}alpha", val=a_v)
+    etree.SubElement(gf, f"{{{A_NS}}}lin", ang=str(int(round(angle_deg * 60000))), scaled="1")
+    return sp
+
+
+def add_quiet_ambient_glow(
+    deck: Any,
+    slide: Any,
+    cx: float,
+    cy: float,
+    size: float,
+    color: str,
+    *,
+    alpha: int = 14,
+    slot: int = 1,
+    reduced_motion: bool = False,
+) -> Any | None:
+    """Place a low-contrast static dark-field backdrop glow that never animates on live dwell."""
+    if reduced_motion or deck.theme.mode != "dark":
+        return None
+    return deck.glow(slide, cx, cy, size, color, alpha=max(6, min(28, int(alpha))), slot=slot)

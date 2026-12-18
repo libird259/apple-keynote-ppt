@@ -15,10 +15,14 @@ from scripts import (
 )
 from scripts.audit_structure import flatten_slide_shapes
 from scripts.morph_engine import set_morph
+from scripts.motion_timeline import P_NS
 from scripts.relay_engine import (
     add_canvas_glide_chapter,
     add_optical_scan_slide,
+    add_quiet_ambient_glow,
+    add_specular_sheen,
     analyze_type_relay,
+    apply_relay_entrance,
     apply_type_relay,
     check_actor_identity,
     compute_scan_crop,
@@ -287,3 +291,30 @@ def test_p1_type_relay_guards_all_multilingual_and_numeric_cases(tmp_path):
             continue
         res = apply_type_relay(sa, sb, preferred_option=pref)
         assert res["selected_option"] == expected_opt, (idx, ta, tb, res)
+
+
+def test_p2_scale_cue_uses_from_to_settle_and_tactile_helpers(tmp_path):
+    d = DeckBuilder(cache_dir=tmp_path)
+    s = d.new_slide()
+    box = d.rect(s, 2.0, 2.0, 4.0, 1.5, fill="182032", name="!!card")
+    n = apply_relay_entrance(s, [box.shape_id], delay_ms=45, dur_ms=480, distance_px=16, scale_cue=0.98)
+    assert n == 1
+    timing = s._element.find(f"{{{P_NS}}}timing")
+    assert timing is not None
+    # Verify <p:animScale> uses <p:from> -> <p:to 100000> instead of destructive <p:by>
+    scales = list(timing.iter(f"{{{P_NS}}}animScale"))
+    assert len(scales) == 1
+    assert scales[0].find(f"{{{P_NS}}}by") is None
+    fr = scales[0].find(f"{{{P_NS}}}from")
+    to = scales[0].find(f"{{{P_NS}}}to")
+    assert fr is not None and fr.get("x") == "98000" and fr.get("y") == "98000"
+    assert to is not None and to.get("x") == "100000" and to.get("y") == "100000"
+    # Zero clickEffect nodes on entrance
+    assert all(ctn.get("nodeType") != "clickEffect" for ctn in timing.iter(f"{{{P_NS}}}cTn"))
+
+    # Toggleable sheen & quiet ambient glow respect enabled / reduced_motion
+    assert add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), enabled=True) is not None
+    assert add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), enabled=False) is None
+    assert add_specular_sheen(s, (2.0, 2.0, 4.0, 1.5), reduced_motion=True) is None
+    assert add_quiet_ambient_glow(d, s, 4.0, 3.0, 3.0, "5AC8FA", reduced_motion=False) is not None
+    assert add_quiet_ambient_glow(d, s, 4.0, 3.0, 3.0, "5AC8FA", reduced_motion=True) is None

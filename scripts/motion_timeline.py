@@ -302,7 +302,7 @@ class MotionTimeline:
                     t1 = etree.SubElement(tav_lst, f"{{{P_NS}}}tav", tm="100000")
                     etree.SubElement(etree.SubElement(t1, f"{{{P_NS}}}val"), f"{{{P_NS}}}strVal", val=f"#{attr}")
 
-            # 4. Optional Stage-1 attention scale cue (e.g., 1.04x -> 1.0x pulse)
+            # 4. Optional Stage-1 attention scale cue (e.g., 0.98x -> 1.00x or 1.04x -> 1.00x settle)
             if act.scale_cue and not reduced_motion and abs(act.scale_cue - 1.0) > 1e-3:
                 sc = etree.SubElement(ch, f"{{{P_NS}}}animScale")
                 bh4 = etree.SubElement(sc, f"{{{P_NS}}}cBhvr")
@@ -311,7 +311,8 @@ class MotionTimeline:
                 cid += 1
                 etree.SubElement(etree.SubElement(bh4, f"{{{P_NS}}}tgtEl"), f"{{{P_NS}}}spTgt", spid=str(act.shape_id))
                 pct = int(round(act.scale_cue * 100000))
-                etree.SubElement(sc, f"{{{P_NS}}}by", x=str(pct), y=str(pct))
+                etree.SubElement(sc, f"{{{P_NS}}}from", x=str(pct), y=str(pct))
+                etree.SubElement(sc, f"{{{P_NS}}}to", x="100000", y="100000")
 
         # Insert in ECMA-376 order and write manifest extLst
         ext = sld.find(qn("p:extLst"))

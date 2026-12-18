@@ -430,11 +430,14 @@ def render_brief(deck, items, plan, *, auto_advance):
                 rejected_reasons[key] = "missing_box"
                 continue
             ident = check_actor_identity(left.slide, right.slide, key, sw=left.w, sh=left.h)
-            if not ident["verified"]:
+            lb, rb = left.boxes[key], right.boxes[key]
+            box_moved = max(abs(a - b) for a, b in zip(lb, rb)) >= 0.10
+            if not ident["verified"] and not (
+                box_moved and ident["fallback_reason"] == "picture_sha1_mismatch_without_native_3d"
+            ):
                 rejected_reasons[key] = ident["fallback_reason"]
                 continue
-            lb, rb = left.boxes[key], right.boxes[key]
-            if max(abs(a - b) for a, b in zip(lb, rb)) >= 0.10:
+            if box_moved:
                 moving.append(key)
             elif key in left.crops and key in right.crops:
                 motion = classify(left.crops[key], right.crops[key])
