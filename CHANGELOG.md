@@ -2,6 +2,12 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.2.0.dev1] PRISM · Unreleased
+
+- Resolve scoped UI targets from local Windows OCR or supplied layout nodes. Fail on missing or ambiguous matches.
+- Add interactive slide links, gesture-dependent timing, glass control poses and an optional 60 fps Fluid renderer with backdrop refraction.
+- Keep the software workspace visible through Morph and flag workspace loss in decoded video. Add a 12-state Vela demonstration.
+
 ## [3.2.0.dev0] PRISM · Unreleased
 
 - Extract a matched UI image into a separate picture across software screenshots and verify it against decoded video samples.

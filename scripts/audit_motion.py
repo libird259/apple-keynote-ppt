@@ -25,6 +25,18 @@ from .morph_engine import P_NS, inspect_transition
 from .video_alignment import compare_poses, sample_holds, visible_area
 
 
+def workspace_loss(first, last, samples):
+    """Return the worst loss of normally lit workspace pixels while a lens is in motion."""
+    a,b=first.astype(np.int16),last.astype(np.int16)
+    # Include regions which change hue but remain illuminated on both sides.
+    baseline=np.minimum(a.max(axis=2),b.max(axis=2))
+    mask=baseline>78
+    if mask.mean()<.025:
+        return None
+    losses=[float((frame.max(axis=2)[mask]<baseline[mask]*.47).mean()) for frame in samples]
+    return round(max(losses),4)
+
+
 def track_prism(frames, indices, left, right, slide_size):
     """Search the saved path at arbitrary easing. Measure the subject itself, ignoring surrounding UI."""
     prior = {s.name: s for s in left if s.is_picture and s.name.startswith("!!prism_")}
@@ -498,11 +510,20 @@ def audit_motion(
                 findings.append(AuditFinding(3,"DOUBLE_CONTOUR_SUSPECTED","warning","needs_visual_review",s_to,
                     f"Both endpoint contours remain visible near {stamp(sample)}s. Check the moving subject.",
                     details={"frame":sample, "timestamp_sec":stamp(sample),"retained_fraction":round(ghost,3)}))
+        workspace_drop = None
         prism_track = None
         if tr_b.is_morph and span >= 6:
             # Detected motion windows can start or end mid-ease. Use decoded, settled holds as references.
             start = poses[s_from][0] if poses.get(s_from) else t0
             end = poses[s_to][0] if poses.get(s_to) else t1
+            lenses = {s.name for s in slide_shapes[k] if s.name.startswith("!!lens_")}
+            if any(s.name in lenses for s in slide_shapes[k+1]):
+                workspace_drop = workspace_loss(frames[start], frames[end], [frames[j] for j in (t25,t50,t75)])
+                if workspace_drop is not None and workspace_drop>.46:
+                    review_timestamps.append(stamp(t50))
+                    findings.append(AuditFinding(3,"PRISM_WORKSPACE_LOSS","warning","needs_visual_review",s_to,
+                        "The workspace darkened behind a moving lens. Inspect the backdrop match.",
+                        details={"lost_fraction":workspace_drop}))
             prism_track = track_prism(frames, (start,t25,t50,t75,end), slide_shapes[k], slide_shapes[k+1],
                                        (prs.slide_width.inches, prs.slide_height.inches))
             if prism_track and prism_track["review"]:
@@ -582,6 +603,7 @@ def audit_motion(
                 "end_sec": stamp(t1),
                 "duration_sec": round(stamp(t1)-stamp(t0), 4),
                 "keyframes": {lbl: {"frame": fidx, "sec": stamp(fidx)} for lbl, fidx in kf_pairs},
+                "workspace_loss": workspace_drop,
                 "prism_track": prism_track,
                 "double_contour_fraction": round(ghost, 3),
                 "mid_motion_mad": round(mid_motion, 3),

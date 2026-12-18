@@ -91,14 +91,19 @@ def _previous(folder, key, required):
         return None
 
 
-def build(story, out_dir, *, export=False, check_live=False, refresh=False):
+def build(story, out_dir, *, export=False, check_live=False, refresh=False, fluid=False):
     story, folder = Path(story).resolve(), Path(out_dir).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     data, items, key = _read(story)
     modes = {"prism": (True, False), "prism-live": (False, False), "prism-calm": (False, True)}
     base = [name + ".pptx" for name in modes] + ["plan.json"]
     prev = None if refresh else _previous(folder, key, base)
-    if prev and (not export or "prism.mp4" in prev["files"]) and (not check_live or "live.json" in prev["files"]):
+    if (
+        prev
+        and (not export or "prism.mp4" in prev["files"])
+        and (not check_live or "live.json" in prev["files"])
+        and (not fluid or {"fluid.mp4", "fluid.pptx", "fluid.json"} <= set(prev["files"]))
+    ):
         return dict(prev, cached=True)
     run = Path(tempfile.mkdtemp(prefix=key[:10] + "-", dir=folder))
     if prev:
@@ -128,7 +133,8 @@ def build(story, out_dir, *, export=False, check_live=False, refresh=False):
                 _check_manual(path, calm)
     plan = json.loads((run / "plan.json").read_text(encoding="utf8"))
     matches = plan["prism_matches"]
-    print(f"PRISM {run} | {len(items)} slides | {len(matches)} matched pairs", flush=True)
+    lens_moves = sum(b["transition_kind"] == "morph" and b["reason"] == "prism_lens" for b in plan["storyboard"])
+    print(f"PRISM {run} | {len(items)} slides | {len(matches)} matched images | {lens_moves} lens moves", flush=True)
     if check_live and not (run / "live.json").exists():
         live = run_com_pipeline(run / "prism-live.pptx", verify_slideshow=True)
         _write(run / "live.json", live)
@@ -153,6 +159,11 @@ def build(story, out_dir, *, export=False, check_live=False, refresh=False):
                 use_timings=True,
             ),
         )
+    if fluid and not (run / "fluid.json").exists():
+        from .prism_fluid import render
+
+        print("Rendering fluid optics", flush=True)
+        _write(run / "fluid.json", render(run, items, plan))
     report = run_qa(
         run / "prism.pptx",
         out_dir=run / "qa",
@@ -162,6 +173,8 @@ def build(story, out_dir, *, export=False, check_live=False, refresh=False):
     )
     tracks = [t["prism_track"] for t in report["tier3"].get("timeline", []) if t.get("prism_track")]
     result = dict(
+        lens_moves=lens_moves,
+        workspace_reviews=sum((t.get("workspace_loss") or 0) > 0.46 for t in report["tier3"].get("timeline", [])),
         tracked=len(tracks),
         review_tracks=sum(t["review"] for t in tracks),
         key=key,
@@ -183,7 +196,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("story", type=Path)
     parser.add_argument("--out-dir", type=Path, default=Path("build/prism"))
-    for flag in ("export", "check-live", "refresh"):
+    for flag in ("export", "check-live", "refresh", "fluid"):
         parser.add_argument("--" + flag, action="store_true")
     result = build(**vars(parser.parse_args()))
     print({k: v for k, v in result.items() if k not in ("files", "key")})

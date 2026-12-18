@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image
 from pptx.util import Inches
 
-from . import prism
+from . import prism, prism_focus, prism_glass
 from .crop_motion import classify, window
 from .exceptions import InvalidParameterError
 from .layout_evidence import stamp_layout
@@ -118,7 +118,7 @@ class _Stage:
                 iw, ih = img.size
                 crop = None
                 independent = len(self.content.assets) == 1 or self.spec.layout in ("exploded_view", "picture_handoff")
-                if independent and self.ui is None and self.content.ui_panel is None and self.content.ui_input is None and self.content.ui_tap is None and "A" in img.getbands() and not frame:
+                if independent and self.ui is None and self.content.ui_lens is None and self.content.ui_panel is None and self.content.ui_input is None and self.content.ui_tap is None and "A" in img.getbands() and not frame:
                     crop = img.getchannel("A").getbbox()
             if crop:
                 lft, top, right, bottom = crop
@@ -147,6 +147,10 @@ class _Stage:
             if crop:
                 pic.crop_left, pic.crop_top = lft / original[0], top / original[1]
                 pic.crop_right, pic.crop_bottom = 1 - right / original[0], 1 - bottom / original[1]
+            if self.content.ui_lens:
+                # Different screenshots share a stable workspace through the move.
+                key="!!workspace_"+self.content.ui_lens.get("id","primary")+"::screen"
+                self.spec.subjects[0]=self.spec.visual_hero=key
             pic.name = key
         self.crops[key] = window(pic)
         self.boxes[key] = gate
@@ -371,6 +375,7 @@ def _validate(items):
 def render_brief(deck, items, plan, *, auto_advance):
     """Resolve proposed movement against the actual geometry before encoding timings."""
     _validate(items)
+    plan.prism_lenses = prism_focus.resolve(items)
     stages = [_Stage(deck, item, spec) for item, spec in zip(items, plan.slides)]
     # A run of repeated product poses can make a continuous push, without cropping the source.
     if plan.motion_intensity.value in ("cinematic", "showcase"):
@@ -396,6 +401,8 @@ def render_brief(deck, items, plan, *, auto_advance):
     for stage in stages:
         stage.draw()
         prism.draw_panel(stage)
+        prism_glass.draw_native(stage)
+    prism_glass.link_lenses(stages, plan, auto_advance)
     if plan.prism_enabled:
         prism.link_panels(stages, plan)
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
@@ -436,6 +443,8 @@ def render_brief(deck, items, plan, *, auto_advance):
             beat.reason = "phrase_reflow" if any(
                 k in left.wrapped_phrases or k in right.wrapped_phrases for k in beat.persisting_actors
             ) else "stationary"
+    if plan.prism_enabled:
+        prism_focus.beat_timing(stages,plan)
     plan.balance_timing()
     for entry in plan.prism_matches:
         beat = plan.storyboard[entry["from_slide"] - 1]

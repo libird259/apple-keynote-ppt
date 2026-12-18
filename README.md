@@ -1,6 +1,14 @@
 # PRISM · Apple Keynote PPT
 
-**开发版 3.2.0.dev0** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+**开发版 3.2.0.dev1** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+
+**Vela 交互样片**  ·  [示例代码](./examples/prism/build_vela.py)
+
+按界面文字定位，滑杆跟随拖动，开关快速回弹，导出按钮展开成玻璃菜单。原生版保留可点击跳转和可编辑的菜单文字，Fluid 版按每一帧的背景重新计算折射。示例使用 Windows 中文 OCR、微软雅黑和 PyAV。
+
+```powershell
+python examples/prism/build_vela.py --export --check-live --fluid
+```
 
 让同一张图片从图库进入详情页，让按钮展开成可编辑菜单。支持界面局部匹配、点击提示、分段输入和跨设备接力。自动输出现场版、减弱动态版和定时版，并在视频中抽查主体是否串图。
 

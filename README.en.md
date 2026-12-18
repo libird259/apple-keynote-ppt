@@ -1,6 +1,12 @@
 # PRISM · Apple Keynote PPT
 
-**Development build 3.2.0.dev0** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+**Development build 3.2.0.dev1** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+
+[Vela interaction demo](./examples/prism/build_vela.py) follows text targets, slider drags, switch feedback and a glass export menu. Native slides have editable captions and optional slide links. The Fluid movie recalculates backdrop refraction for every moving frame. The sample uses Windows Chinese OCR, Microsoft YaHei and PyAV.
+
+```powershell
+python examples/prism/build_vela.py --export --check-live --fluid
+```
 
 Follow an image from gallery to detail and expand a button into an editable menu. Generate live, reduced-motion and timed presentations. Check the moving subject in decoded video.
 

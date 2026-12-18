@@ -108,6 +108,8 @@ def prepare(stages, plan):
     cache = {}
     active = {}
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
+        if left.content.ui_lens or right.content.ui_lens:
+            continue
         if beat.reason != "new_subject" or any(s.content.must_be_static for s in (left, right)):
             continue
         if any(
@@ -205,6 +207,8 @@ def split_picture(stage, path, gate):
 
 
 def validate_ui(c):
+    if not isinstance(c.ui_pace, (int, float)) or not 0.5 <= c.ui_pace <= 2:
+        raise InvalidParameterError("ui_pace must be between 0.5 and 2")
     if c.ui_region is None and c.ui_tap is None and c.ui_input is None and c.ui_panel is None:
         return
     if len(c.assets) != 1 or c.content_kind.strip().lower() not in ("interface", "screen", "device"):
@@ -353,11 +357,23 @@ def cues(stage, timed):
             shape.text_frame.word_wrap = False
             timeline.add_action(
                 TimelineAction(
-                    shape.shape_id, delay=90 if i == 0 else 0, stagger_interval=115, direction="none", duration=180
+                    shape.shape_id,
+                    delay=75 if i == 0 else 0,
+                    stagger_interval=round(
+                        (
+                            85
+                            + min(115, weight * 21)
+                            + (80 if i and parts[i - 1].rstrip().endswith(("。", "，", ",", ".")) else 0)
+                        )
+                        / c.ui_pace
+                    ),
+                    direction="none",
+                    duration=round(165 / c.ui_pace),
                 )
             )
             left += width
-    if c.ui_tap is not None and animate and hold >= max(900, timeline.total_duration_ms() + 700):
+    pulse_ms = round(335 / c.ui_pace)
+    if c.ui_tap is not None and animate and hold >= max(650, timeline.total_duration_ms() + pulse_ms + 310):
         u, v = c.ui_tap
         diameter = min(0.34, w * 0.12, h * 0.12, 2 * w * min(u, 1 - u), 2 * h * min(v, 1 - v))
         pulse = deck.rect(
@@ -377,8 +393,8 @@ def cues(stage, timed):
             TimelineAction(
                 pulse.shape_id,
                 relation=TimingRelation.DELAYED_START,
-                delay=hold - 690,
-                duration=420,
+                delay=hold - pulse_ms - 160,
+                duration=pulse_ms,
                 easing=EasingCurve.SPRING,
                 direction="none",
                 scale_cue=1.18,

@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.2.0.dev0"
+  version: "3.2.0.dev1"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.2.0.dev0 — PRISM · 棱镜
+# apple-keynote-ppt v3.2.0.dev1 — PRISM · 棱镜
 
 ## Purpose
 
@@ -40,7 +40,10 @@ Match the situation before generating anything.
   For software walkthroughs use [PRISM](./references/prism.md) with
   `product_type="software"`, one `content_kind="interface"` capture per state.
   Check the shared region at mid-transition. Use a matching `ui_panel` ID for
-  button-to-sheet motion. Generate live, calm and timed copies with
+  button-to-sheet motion. For dense UI, use scoped `ui_lens` text anchors or
+  supplied element boxes. Vary `ui_pace` by gesture. Inspect mid-motion workspace
+  visibility. Use `--fluid` only for full-screen lens stories needing per-frame optics.
+  Generate live, calm and timed copies with
   `python -m scripts.prism_pipeline story.json`.
   → [art_direction.md](./references/art_direction.md)
 - **C — Existing PPTX to upgrade**: open non-destructively —
