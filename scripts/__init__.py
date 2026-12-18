@@ -46,6 +46,17 @@ from .morph_engine import (
 )
 from .motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
 from .narrative_engine import CopyMode, FactLedger, audit_grounding, distill_headline, extract_key_metrics
+from .relay_engine import (
+    add_canvas_glide_chapter,
+    add_optical_scan_slide,
+    analyze_type_relay,
+    apply_type_relay,
+    check_actor_identity,
+    compute_scan_crop,
+    measure_optical_scan_drift,
+    resolve_anchor_to_slide,
+    verify_saved_relay_pptx,
+)
 from .theme_engine import ThemeSpec, get_theme, list_themes, load_theme, register_theme, resolve_os_fonts
 from .transition_audit import audit_continuity
 from .transition_planner import MotionIntensity, StoryboardBeat, TransitionPlanner
@@ -133,4 +144,13 @@ __all__ = [
     "set_morph",
     "set_transition",
     "write_deck_meta",
+    "add_canvas_glide_chapter",
+    "add_optical_scan_slide",
+    "analyze_type_relay",
+    "apply_type_relay",
+    "check_actor_identity",
+    "compute_scan_crop",
+    "measure_optical_scan_drift",
+    "resolve_anchor_to_slide",
+    "verify_saved_relay_pptx",
 ]

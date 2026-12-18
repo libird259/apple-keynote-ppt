@@ -2,14 +2,22 @@
 from __future__ import annotations
 
 import math
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
 
 from .audit_structure import EMU, FlattenedShape, flatten_slide_shapes
 from .crop_motion import classify as classify_crop
-from .morph_engine import inspect_transition, slide_has_video
+from .morph_engine import inspect_transition, set_morph, slide_has_video
 
 DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
 
@@ -270,3 +278,521 @@ def verify_saved_relay_pptx(pptx_path: str | Path) -> dict[str, Any]:
         "slides": slides_info,
         "transitions": transitions,
     }
+
+
+# ---------------------------------------------------------------------------
+# P1.A — Optical Scan (registered cropped moving window + drift measurement)
+# ---------------------------------------------------------------------------
+
+
+def compute_scan_crop(
+    base_box: tuple[float, float, float, float],
+    window_box: tuple[float, float, float, float],
+    *,
+    base_crop: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
+    zoom: float = 1.0,
+) -> dict[str, float]:
+    """Compute exact normalized OOXML crop (`left, top, right, bottom`) for an optical scan window over `base_box`."""
+    bx, by, bw, bh = [float(v) for v in base_box]
+    wx, wy, ww, wh = [float(v) for v in window_box]
+    bu, bv, b_w, b_h = [float(v) for v in base_crop]
+    if bw <= 0 or bh <= 0 or ww <= 0 or wh <= 0 or b_w <= 0 or b_h <= 0 or zoom < 1.0:
+        raise ValueError("Invalid base/window geometry or zoom for compute_scan_crop")
+
+    fx = (wx - bx) / bw
+    fy = (wy - by) / bh
+    fw = ww / bw
+    fh = wh / bh
+
+    u0 = bu + fx * b_w
+    v0 = bv + fy * b_h
+    uw = fw * b_w
+    vh = fh * b_h
+
+    zw = uw / zoom
+    zh = vh / zoom
+    cl = u0 + (uw - zw) * 0.5
+    ct = v0 + (vh - zh) * 0.5
+    cr = 1.0 - (cl + zw)
+    cb = 1.0 - (ct + zh)
+    return {
+        "crop_left": float(cl),
+        "crop_top": float(ct),
+        "crop_right": float(cr),
+        "crop_bottom": float(cb),
+        "src_u": float(cl),
+        "src_v": float(ct),
+        "src_w": float(zw),
+        "src_h": float(zh),
+    }
+
+
+def add_optical_scan_slide(
+    slide: Any,
+    base_image: str | Path,
+    *,
+    base_box: tuple[float, float, float, float] = (0.0, 0.0, 13.333, 7.5),
+    scan_box: tuple[float, float, float, float] = (1.5, 1.5, 3.6, 3.6),
+    top_image: str | Path | None = None,
+    actor: str = "scan",
+    geometry: str = "ellipse",
+    zoom: float = 1.0,
+    base_crop: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
+    rim_color: str | None = "5AC8FA",
+    rim_pt: float = 2.5,
+    callout: tuple[float, float, float, float, str] | None = None,
+    deck: Any | None = None,
+) -> dict[str, Any]:
+    """Place registered base layer (`::base`), optical window (`::scan_win`), optional rim (`::scan_rim`) & callout."""
+    geom = "ellipse" if geometry == "ellipse" else "rect"
+    clean = actor.lstrip("!")
+    top_path = Path(top_image) if top_image is not None else Path(base_image)
+    base_path = Path(base_image)
+
+    base_pic = slide.shapes.add_picture(str(base_path), *(Inches(v) for v in base_box))
+    base_pic.name = f"!!{clean}::base"
+    if any(abs(a - b) > 1e-6 for a, b in zip(base_crop, (0.0, 0.0, 1.0, 1.0))):
+        bu, bv, bw, bh = base_crop
+        base_pic.crop_left = bu
+        base_pic.crop_top = bv
+        base_pic.crop_right = 1.0 - bu - bw
+        base_pic.crop_bottom = 1.0 - bv - bh
+
+    crop = compute_scan_crop(base_box, scan_box, base_crop=base_crop, zoom=zoom)
+    win_pic = slide.shapes.add_picture(str(top_path), *(Inches(v) for v in scan_box))
+    win_pic.name = f"!!{clean}::scan_win"
+    win_pic.crop_left = crop["crop_left"]
+    win_pic.crop_top = crop["crop_top"]
+    win_pic.crop_right = crop["crop_right"]
+    win_pic.crop_bottom = crop["crop_bottom"]
+    prst = win_pic._element.spPr.find(qn("a:prstGeom"))
+    if prst is not None:
+        prst.set("prst", geom)
+
+    rim_shape = None
+    if rim_color:
+        rim_type = MSO_SHAPE.OVAL if geom == "ellipse" else MSO_SHAPE.RECTANGLE
+        rim_shape = slide.shapes.add_shape(rim_type, *(Inches(v) for v in scan_box))
+        rim_shape.name = f"!!{clean}::scan_rim"
+        rim_shape.fill.background()
+        rim_shape.line.color.rgb = RGBColor.from_string(rim_color.lstrip("#"))
+        rim_shape.line.width = Pt(rim_pt)
+        rim_shape.shadow.inherit = False
+
+    callout_shape = None
+    if callout is not None and deck is not None:
+        cx, cy, cw, ch, label = callout
+        callout_shape = deck.text(
+            slide, cx, cy, cw, ch, label, size=14, bold=True, color="E8F4FF", name=f"!!{clean}::scan_callout"
+        )
+
+    return {
+        "base": base_pic,
+        "window": win_pic,
+        "rim": rim_shape,
+        "callout": callout_shape,
+        "crop": crop,
+        "geometry": geom,
+    }
+
+
+def _find_window_center(
+    frame: np.ndarray,
+    *,
+    bg_luma_ref: np.ndarray | None = None,
+) -> tuple[float, float] | None:
+    """Estimate center `(cx, cy)` of the bright optical scan window in pixel coordinates."""
+    gray = frame.astype(np.float32).mean(axis=2)
+    if bg_luma_ref is not None and bg_luma_ref.shape == gray.shape:
+        diff = gray - bg_luma_ref
+        mask = diff > 28.0
+    else:
+        mask = gray > np.percentile(gray, 82)
+    ys, xs = np.nonzero(mask)
+    if xs.size < 400:
+        return None
+    x0, x1 = float(xs.min()), float(xs.max())
+    y0, y1 = float(ys.min()), float(ys.max())
+    return (0.5 * (x0 + x1), 0.5 * (y0 + y1))
+
+
+def measure_optical_scan_drift(
+    mp4_path: str | Path,
+    reference_image: str | Path | Image.Image,
+    crosshair_points_px: list[tuple[int, int]],
+    *,
+    dim_base_image: str | Path | Image.Image | None = None,
+    window_radius_px: float = 259.0,
+    margin_px: float = 28.0,
+    patch_r: int = 12,
+    search_r: int = 10,
+) -> dict[str, Any]:
+    """Measure interior pixel registration drift of fixed landmarks seen inside a sweeping Optical Scan window."""
+    ref_im = (
+        reference_image.convert("RGB")
+        if isinstance(reference_image, Image.Image)
+        else Image.open(reference_image).convert("RGB")
+    )
+    ref_arr = np.asarray(ref_im, dtype=np.float32)
+    h, w = ref_arr.shape[:2]
+
+    dim_gray = None
+    if dim_base_image is not None:
+        dim_im = (
+            dim_base_image.convert("RGB")
+            if isinstance(dim_base_image, Image.Image)
+            else Image.open(dim_base_image).convert("RGB")
+        )
+        if dim_im.size != (w, h):
+            dim_im = dim_im.resize((w, h), Image.Resampling.BILINEAR)
+        dim_gray = np.asarray(dim_im, dtype=np.float32).mean(axis=2)
+
+    all_errors: list[float] = []
+    worst_error = 0.0
+    worst_frame = -1
+    worst_point: tuple[int, int] | None = None
+    samples_per_frame = 0
+    active_frames = 0
+    total_frames = 0
+    covered_points: set[tuple[int, int]] = set()
+    prev_center: tuple[float, float] | None = None
+
+    from .frame_scan import iter_frames
+
+    for fidx, _pts, rgb in iter_frames(Path(mp4_path), width=w):
+        total_frames += 1
+        if rgb.shape[0] != h or rgb.shape[1] != w:
+            rgb = np.asarray(Image.fromarray(rgb).resize((w, h), Image.Resampling.BILINEAR), dtype=np.uint8)
+        f_arr = rgb.astype(np.float32)
+        wc = _find_window_center(rgb, bg_luma_ref=dim_gray)
+        if wc is None:
+            continue
+        if prev_center is not None and math.hypot(wc[0] - prev_center[0], wc[1] - prev_center[1]) > 0.4:
+            active_frames += 1
+        prev_center = wc
+
+        inner_r = max(12.0, window_radius_px - margin_px)
+        frame_hits = 0
+        for cx, cy in crosshair_points_px:
+            if math.hypot(cx - wc[0], cy - wc[1]) > inner_r:
+                continue
+            if cx - patch_r - search_r < 0 or cy - patch_r - search_r < 0 or cx + patch_r + search_r >= w or cy + patch_r + search_r >= h:
+                continue
+            tmpl = ref_arr[cy - patch_r : cy + patch_r + 1, cx - patch_r : cx + patch_r + 1]
+            # Extract crosshair luminance channel relative to local mean to ignore mild compression gain
+            tmpl_zm = tmpl - tmpl.mean(axis=(0, 1), keepdims=True)
+            best_sad = float("inf")
+            best_dx = 0
+            best_dy = 0
+            for dy in range(-search_r, search_r + 1):
+                for dx in range(-search_r, search_r + 1):
+                    cand = f_arr[
+                        cy + dy - patch_r : cy + dy + patch_r + 1,
+                        cx + dx - patch_r : cx + dx + patch_r + 1,
+                    ]
+                    cand_zm = cand - cand.mean(axis=(0, 1), keepdims=True)
+                    sad = float(np.mean(np.abs(cand_zm - tmpl_zm)))
+                    if sad < best_sad:
+                        best_sad = sad
+                        best_dx = dx
+                        best_dy = dy
+            err = math.hypot(best_dx, best_dy)
+            all_errors.append(err)
+            covered_points.add((cx, cy))
+            frame_hits += 1
+            if err > worst_error:
+                worst_error = err
+                worst_frame = fidx
+                worst_point = (cx, cy)
+        samples_per_frame += frame_hits
+
+    mean_err = sum(all_errors) / len(all_errors) if all_errors else None
+    coverage = len(covered_points) / max(1, len(crosshair_points_px))
+    return {
+        "mp4": str(Path(mp4_path).resolve()),
+        "total_frames": total_frames,
+        "active_frames": active_frames,
+        "sample_count": len(all_errors),
+        "covered_crosshairs": len(covered_points),
+        "total_crosshairs": len(crosshair_points_px),
+        "sample_coverage": round(coverage, 3),
+        "mean_drift_px": round(mean_err, 3) if mean_err is not None else None,
+        "max_drift_px": round(worst_error, 3) if all_errors else None,
+        "worst_frame": worst_frame if all_errors else None,
+        "worst_point": worst_point,
+        "passed_2px": bool(all_errors and worst_error <= 2.0 and coverage >= 0.4),
+    }
+
+
+# ---------------------------------------------------------------------------
+# P1.B — Canvas Glide (shared-space panoramic crops + bounded tilt & parallax)
+# ---------------------------------------------------------------------------
+
+
+def add_canvas_glide_chapter(
+    deck: Any,
+    artwork: str | Path,
+    stops: list[dict[str, Any]],
+    *,
+    actor: str = "canvas",
+    overscan: float = 1.08,
+    parallax_artwork: str | Path | None = None,
+    parallax_factor: float = 1.18,
+    reduced_motion: bool = False,
+) -> list[Any]:
+    """Build 3-4 adjacent canvas stops sharing one image coordinate space with optional bounded graphic tilt."""
+    if not 2 <= len(stops) <= 6:
+        raise ValueError("Canvas Glide expects 2..6 stops")
+    clean = actor.lstrip("!")
+    sw, sh = deck.sw, deck.sh
+    slides: list[Any] = []
+    art_path = Path(artwork)
+    with Image.open(art_path) as im:
+        iw, ih = im.size
+
+    for idx, stop in enumerate(stops):
+        slide = deck.new_slide(notes=stop.get("notes", ""))
+        u, v = stop.get("focus", (0.5, 0.5))
+        zoom = max(1.0, float(stop.get("zoom", 1.35)))
+        tilt = 0.0 if (reduced_motion or stop.get("at_rest", False)) else float(stop.get("tilt_deg", 0.0))
+        tilt = max(-4.0, min(4.0, tilt))
+        box = stop.get("box")
+        if box is None:
+            # Overscan frame guarantees zero corner leak under +/- 4 deg tilt
+            pad_scale = overscan if abs(tilt) > 1e-3 else 1.0
+            bw, bh = sw * pad_scale, sh * pad_scale
+            box = ((sw - bw) * 0.5, (sh - bh) * 0.5, bw, bh)
+        x, y, w, h = box
+        pic = slide.shapes.add_picture(str(art_path), Inches(x), Inches(y), Inches(w), Inches(h))
+        pic.name = f"!!{clean}::canvas"
+        ratio = (w / h) / (iw / ih)
+        cw = min(1.0, ratio) / zoom
+        ch = min(1.0, 1.0 / ratio) / zoom
+        cu = min(1.0 - cw, max(0.0, u - cw * 0.5))
+        cv = min(1.0 - ch, max(0.0, v - ch * 0.5))
+        pic.crop_left = cu
+        pic.crop_right = 1.0 - (cu + cw)
+        pic.crop_top = cv
+        pic.crop_bottom = 1.0 - (cv + ch)
+        if abs(tilt) > 1e-3:
+            pic.rotation = tilt
+
+        if parallax_artwork is not None and stop.get("fg_box"):
+            fx, fy, fw, fh = stop["fg_box"]
+            shift_x = (0.5 - u) * (parallax_factor - 1.0) * 1.8
+            fg_pic = slide.shapes.add_picture(
+                str(parallax_artwork), Inches(fx + shift_x), Inches(fy), Inches(fw), Inches(fh)
+            )
+            fg_pic.name = f"!!{clean}::parallax_fg"
+
+        if stop.get("eyebrow") or stop.get("title"):
+            deck.rect(
+                slide,
+                0.0,
+                0.0,
+                sw,
+                1.78,
+                fill=deck.theme.color("bg"),
+                alpha=76,
+                radius=0,
+                name=f"!!{clean}_top_scrim",
+            )
+        if stop.get("eyebrow"):
+            deck.eyebrow(slide, stop["eyebrow"], y=0.45, x=0.85, w=11.4)
+        if stop.get("title"):
+            deck.text(
+                slide,
+                0.85,
+                0.82,
+                11.4,
+                0.82,
+                stop["title"],
+                size=32,
+                bold=True,
+                color=deck.theme.color("fg"),
+                name=f"!!{clean}_title_{idx + 1}",
+            )
+        if stop.get("caption"):
+            deck.rect(
+                slide,
+                0.0,
+                6.38,
+                sw,
+                sh - 6.38,
+                fill=deck.theme.color("bg"),
+                alpha=76,
+                radius=0,
+                name=f"!!{clean}_bot_scrim",
+            )
+            deck.text(
+                slide,
+                0.85,
+                6.55,
+                11.4,
+                0.55,
+                stop["caption"],
+                size=16,
+                bold=False,
+                color=deck.theme.color("fg_secondary"),
+                name=f"!!{clean}_cap_{idx + 1}",
+            )
+        if idx > 0:
+            dur = int(stop.get("duration_ms", 850))
+            if reduced_motion:
+                deck.set_transition(slide, kind="fade", dur=min(350, dur))
+            else:
+                set_morph(slide, dur=dur, option="byObject", mode="replace")
+        slides.append(slide)
+    return slides
+
+
+# ---------------------------------------------------------------------------
+# P1.C — Type Relay (slide-wide byObject / byWord / byChar safety classifier)
+# ---------------------------------------------------------------------------
+
+_NUMERIC_UNIT_RE = re.compile(r"\d+(?:[.,]\d+)?(?:\s*(?:dBA|dB|%|ms|Hz|kHz|mm|cm|W|°C|K|s|fps|px))?", re.I)
+_PRODUCT_CODE_RE = re.compile(r"\b[A-Za-z]{2,}[A-Za-z0-9]*(?:[-_\s]+[A-Za-z]*\d+[A-Za-z0-9]*|\d+)\b")
+
+
+def _has_combining_marks(text: str) -> bool:
+    return any(unicodedata.combining(ch) for ch in text)
+
+
+def _char_overlap_ratio(a: str, b: str) -> float:
+    sa = [ch for ch in a if not ch.isspace()]
+    sb = [ch for ch in b if not ch.isspace()]
+    if not sa or not sb:
+        return 0.0
+    from collections import Counter
+
+    ca, cb = Counter(sa), Counter(sb)
+    common = sum((ca & cb).values())
+    return common / max(1, max(len(sa), len(sb)))
+
+
+def _word_tokens(text: str) -> list[str]:
+    return re.findall(r"[\w.%+-]+|[\u4e00-\u9fff]", text)
+
+
+def analyze_type_relay(
+    slide_a: Any,
+    slide_b: Any,
+    *,
+    preferred_option: str = "byChar",
+    min_char_overlap: float = 0.50,
+) -> dict[str, Any]:
+    """Evaluate ALL matched text pairs across `slide_a -> slide_b` and pick safest slide-wide Morph option."""
+    fa = {f.name: f for f in flatten_slide_shapes(slide_a) if f.is_text}
+    fb = {f.name: f for f in flatten_slide_shapes(slide_b) if f.is_text}
+    shared_names = sorted(set(fa) & set(fb))
+
+    decisions: list[dict[str, Any]] = []
+    block_by_char_reasons: list[str] = []
+    block_by_word_reasons: list[str] = []
+
+    for nm in shared_names:
+        ta = (fa[nm].shape.text_frame.text or "").strip()
+        tb = (fb[nm].shape.text_frame.text or "").strip()
+        if ta == tb:
+            decisions.append({"actor": nm, "change": "identical", "allow_by_char": True, "allow_by_word": True})
+            continue
+
+        overlap = _char_overlap_ratio(ta, tb)
+        has_num_a, has_num_b = bool(_NUMERIC_UNIT_RE.search(ta)), bool(_NUMERIC_UNIT_RE.search(tb))
+        has_code = bool(_PRODUCT_CODE_RE.search(ta) or _PRODUCT_CODE_RE.search(tb))
+        multiline = ("\n" in ta) or ("\n" in tb)
+        combining = _has_combining_marks(ta) or _has_combining_marks(tb)
+        toks_a, toks_b = set(_word_tokens(ta)), set(_word_tokens(tb))
+        word_overlap = len(toks_a & toks_b) / max(1, max(len(toks_a), len(toks_b)))
+
+        reasons_char: list[str] = []
+        if has_num_a or has_num_b:
+            reasons_char.append(f"{nm}:numeric_decimal_unit")
+        if has_code:
+            reasons_char.append(f"{nm}:product_code")
+        if multiline:
+            reasons_char.append(f"{nm}:multiline_wrap")
+        if combining:
+            reasons_char.append(f"{nm}:combining_marks")
+        if overlap < min_char_overlap:
+            reasons_char.append(f"{nm}:low_char_overlap({overlap:.2f})")
+        if max(len(ta), len(tb)) > 28:
+            reasons_char.append(f"{nm}:long_text({max(len(ta), len(tb))})")
+
+        reasons_word: list[str] = []
+        if (has_num_a or has_num_b) and word_overlap < 0.25:
+            reasons_word.append(f"{nm}:disjoint_numeric")
+        if multiline and word_overlap < 0.20:
+            reasons_word.append(f"{nm}:disjoint_multiline")
+        if word_overlap == 0.0:
+            reasons_word.append(f"{nm}:zero_word_overlap")
+
+        block_by_char_reasons.extend(reasons_char)
+        block_by_word_reasons.extend(reasons_word)
+        decisions.append(
+            {
+                "actor": nm,
+                "text_a": ta,
+                "text_b": tb,
+                "char_overlap": round(overlap, 3),
+                "word_overlap": round(word_overlap, 3),
+                "allow_by_char": not reasons_char,
+                "allow_by_word": not reasons_word,
+                "char_blocks": reasons_char,
+                "word_blocks": reasons_word,
+            }
+        )
+
+    changed = [d for d in decisions if d.get("change") != "identical"]
+    if not changed:
+        selected = "byObject"
+        reason = "no_changed_matched_text"
+    elif preferred_option == "byChar" and not block_by_char_reasons:
+        selected = "byChar"
+        reason = "verified_short_shared_glyph_relay"
+    elif preferred_option in ("byChar", "byWord", "auto") and not block_by_word_reasons:
+        selected = "byWord"
+        reason = (
+            f"fallback_to_byWord:{block_by_char_reasons[0]}"
+            if (preferred_option == "byChar" and block_by_char_reasons)
+            else "verified_word_phrase_relay"
+        )
+    else:
+        selected = "byObject"
+        reason = f"fallback_to_byObject:{(block_by_word_reasons or block_by_char_reasons or ['object_safe'])[0]}"
+
+    return {
+        "preferred_option": preferred_option,
+        "selected_option": selected,
+        "fallback_applied": selected != preferred_option and preferred_option != "auto",
+        "reason": reason,
+        "changed_count": len(changed),
+        "block_by_char_reasons": block_by_char_reasons,
+        "block_by_word_reasons": block_by_word_reasons,
+        "decisions": decisions,
+    }
+
+
+def apply_type_relay(
+    slide_a: Any,
+    slide_b: Any,
+    *,
+    preferred_option: str = "byChar",
+    dur_ms: int = 850,
+    min_char_overlap: float = 0.50,
+    reduced_motion: bool = False,
+) -> dict[str, Any]:
+    """Analyze slide-wide text pairs and apply the safest editable Morph option to `slide_b`."""
+    if reduced_motion:
+        from .morph_engine import set_transition
+
+        set_transition(slide_b, kind="fade", dur=min(350, int(dur_ms)))
+        return {
+            "preferred_option": preferred_option,
+            "selected_option": "fade",
+            "fallback_applied": True,
+            "reason": "reduced_motion",
+        }
+    info = analyze_type_relay(slide_a, slide_b, preferred_option=preferred_option, min_char_overlap=min_char_overlap)
+    set_morph(slide_b, dur=int(dur_ms), option=info["selected_option"], mode="replace")
+    return info

@@ -16,7 +16,12 @@ from scripts import (
 from scripts.audit_structure import flatten_slide_shapes
 from scripts.morph_engine import set_morph
 from scripts.relay_engine import (
+    add_canvas_glide_chapter,
+    add_optical_scan_slide,
+    analyze_type_relay,
+    apply_type_relay,
     check_actor_identity,
+    compute_scan_crop,
     resolve_anchor_to_slide,
     verify_saved_relay_pptx,
 )
@@ -200,3 +205,85 @@ def test_p0_verify_saved_relay_pptx_counts_real_media_and_text(tmp_path):
     assert info["unique_image_sha1_count"] == 1
     assert info["transitions"][0]["morph_option"] == "byWord"
     assert set(info["transitions"][0]["verified_actors"]) == {"!!card", "!!label"}
+
+
+def test_p1_compute_scan_crop_with_and_without_base_crop():
+    c0 = compute_scan_crop((0.0, 0.0, 10.0, 5.0), (2.5, 1.0, 5.0, 2.5))
+    assert abs(c0["crop_left"] - 0.25) < 1e-6
+    assert abs(c0["crop_top"] - 0.20) < 1e-6
+    assert abs(c0["crop_right"] - 0.25) < 1e-6
+    assert abs(c0["crop_bottom"] - 0.30) < 1e-6
+
+    c1 = compute_scan_crop((0.0, 0.0, 10.0, 5.0), (2.5, 1.0, 5.0, 2.5), base_crop=(0.1, 0.1, 0.8, 0.8))
+    assert abs(c1["src_u"] - 0.30) < 1e-6
+    assert abs(c1["src_v"] - 0.26) < 1e-6
+    assert abs(c1["src_w"] - 0.40) < 1e-6
+    assert abs(c1["src_h"] - 0.40) < 1e-6
+
+
+def test_p1_optical_scan_and_canvas_glide_and_reduced_motion(tmp_path):
+    img = tmp_path / "bg.png"
+    top = tmp_path / "top.png"
+    Image.new("RGB", (640, 360), "navy").save(img)
+    Image.new("RGB", (640, 360), "teal").save(top)
+    d = DeckBuilder(cache_dir=tmp_path)
+    s1 = d.new_slide()
+    s2 = d.new_slide()
+    add_optical_scan_slide(s1, img, top_image=top, scan_box=(1.5, 1.5, 3.0, 3.0), geometry="ellipse", deck=d)
+    add_optical_scan_slide(s2, img, top_image=top, scan_box=(6.5, 1.5, 3.0, 3.0), geometry="ellipse", deck=d)
+    set_morph(s2, dur=900)
+    out = tmp_path / "scan.pptx"
+    d.save(out)
+    rep = verify_saved_relay_pptx(out)
+    assert "!!scan::scan_win" in rep["transitions"][0]["verified_actors"]
+
+    d2 = DeckBuilder(cache_dir=tmp_path)
+    slides = add_canvas_glide_chapter(
+        d2,
+        top,
+        [
+            {"focus": (0.3, 0.5), "tilt_deg": 0.0, "at_rest": True, "title": "Stop 1"},
+            {"focus": (0.5, 0.5), "tilt_deg": 3.0, "title": "Stop 2"},
+            {"focus": (0.7, 0.5), "tilt_deg": 0.0, "at_rest": True, "title": "Stop 3"},
+        ],
+    )
+    assert len(slides) == 3
+    p_mid = next(sh for sh in slides[1].shapes if sh.name == "!!canvas::canvas")
+    assert abs(p_mid.rotation - 3.0) < 1e-4
+    assert p_mid.width > d2.sw * 914400  # overscanned to prevent corner gaps
+
+    d3 = DeckBuilder(cache_dir=tmp_path)
+    rm = add_canvas_glide_chapter(
+        d3, top, [{"focus": (0.3, 0.5), "tilt_deg": 3.0}, {"focus": (0.7, 0.5), "tilt_deg": 3.0}], reduced_motion=True
+    )
+    p_rm = next(sh for sh in rm[1].shapes if sh.name == "!!canvas::canvas")
+    assert p_rm.rotation == 0.0
+
+
+def test_p1_type_relay_guards_all_multilingual_and_numeric_cases(tmp_path):
+    cases = [
+        ("Laminar Flow", "Minimal Flow", "byChar", "byChar"),
+        ("精准静音风道系统", "静音风道智能控制", "byChar", "byChar"),
+        ("AeroCore S1 静音架构", "AeroCore S1 声学核心", "byWord", "byWord"),
+        ("29.8 dBA", "21.4 dBA", "byChar", "byWord"),
+        ("First paragraph\nline two", "Second text\nline beta", "byChar", "byWord"),
+        ("Alpha one\ntwo three", "Gamma four\nfive six", "byChar", "byObject"),
+        ("Night Light Studio", "Quantum Telemetry Grid", "byChar", "byObject"),
+        ("AeroCore S1 M1", "AeroCore S1 Pro", "byChar", "byWord"),
+        ("Caf\u00e9", "Cafe\u0301!", "byChar", "byObject"),
+    ]
+    for idx, (ta, tb, pref, expected_opt) in enumerate(cases):
+        d = DeckBuilder(cache_dir=tmp_path)
+        sa = d.new_slide()
+        sb = d.new_slide()
+        d.text(sa, 1, 2, 10, 1.5, ta, size=36, name=f"!!txt_{idx}")
+        d.text(sb, 1, 2, 10, 1.5, tb, size=36, name=f"!!txt_{idx}")
+        if idx == 0:
+            # Also confirm sibling decimal on the same slide downgrades slide-wide byChar!
+            d.text(sa, 1, 5, 4, 1, "29.8 dBA", size=24, name="!!sibling")
+            d.text(sb, 1, 5, 4, 1, "21.4 dBA", size=24, name="!!sibling")
+            res = analyze_type_relay(sa, sb, preferred_option=pref)
+            assert res["selected_option"] == "byWord"
+            continue
+        res = apply_type_relay(sa, sb, preferred_option=pref)
+        assert res["selected_option"] == expected_opt, (idx, ta, tb, res)
