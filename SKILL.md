@@ -43,8 +43,9 @@ Match the situation before generating anything.
   button-to-sheet motion. For dense UI, use scoped `ui_lens` text anchors or
   supplied element boxes. Vary `ui_pace` by gesture. Inspect mid-motion workspace
   visibility. Use `--fluid` only for full-screen lens stories needing per-frame optics.
-  For a spatial page reveal, use [STRATA](./references/prism.md#strata) to
-  separate non-overlapping UI regions, preview the oblique poses, then render.
+  For a spatial page reveal, use [STRATA KINETIC](./references/strata_kinetic.md)
+  (`Stage.live` native `<a:scene3d>` rotation Morph, `video_bridge` staggered
+  depth, or 1080p60 `SpatialStage`), preview the oblique poses, then render.
   Generate live, calm and timed copies with
   `python -m scripts.prism_pipeline story.json`.
   → [art_direction.md](./references/art_direction.md)

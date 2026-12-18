@@ -72,9 +72,9 @@ PowerPoint stores native controls as separate visual layers, editable labels and
 
 `--fluid` additionally writes `fluid.mp4` at 1080p60, a single-slide embedded `fluid.pptx` and a timestamp-checked frame report. This option requires a full-screen 16:9 lens on each slide with no extra slide copy, taps, panels or input. Use the native versions for editable presentations. The renderer interpolates screen states and recalculates the lens from the current pixels, including edge refraction, tint, blur and directional highlights. It uses a damped response on switches and menus and a smooth acceleration profile on drags. The Fluid video is decoded separately from the native PowerPoint export. It does not acquire a human review status.
 
-## STRATA
+## STRATA KINETIC
 
-Use this for a short spatial reveal of a page, workspace or product configurator. Choose a visual hierarchy before choosing planes. Keep small type readable in the opening and closing pose. Use straight-on slides for dense reading.
+Use this for a short spatial reveal of a page, workspace or product configurator. See [STRATA KINETIC](./strata_kinetic.md) for the full 3D camera, asymmetric choreography, surface/lighting controls, PowerPoint empirical boundaries, and 10-check Motion QA reference.
 
 Provide a 16:9 PNG and a JSON file with one to eight disjoint foreground rectangles. Boxes are normalized. Height and offset are in 1600 × 900 design units. Place taller layers closer to the viewer. The optional backfill color covers the area exposed behind the lifted plane. Avoid complex underlying patterns or use a different capture. Never include personal information in the input.
 
@@ -83,22 +83,22 @@ Provide a 16:9 PNG and a JSON file with one to eight disjoint foreground rectang
   "image": "editor.png",
   "duration_sec": 8,
   "layers": [
-    {"box":[0.216,0.143,0.762,0.7],"height":158,"offset":[35,-7]},
-    {"box":[0.0175,0.138,0.1825,0.645],"height":264,"offset":[-9,-7]},
-    {"box":[0.204,0.864,0.77,0.1],"height":315,"offset":[-14,90]}
+    {"box":[0.216,0.143,0.762,0.7],"role":"main_canvas","height":158,"offset":[35,-7]},
+    {"box":[0.0175,0.138,0.1825,0.645],"role":"navigation_sidebar","height":264,"offset":[-9,-7]},
+    {"box":[0.204,0.864,0.77,0.1],"role":"floating_controls","height":315,"offset":[-14,90]}
   ]
 }
 ```
 
 ```powershell
 python -m scripts.prism_depth depth.json --preview --out-dir build/check
-python -m scripts.prism_depth depth.json --out-dir build/strata
+python -m scripts.prism_depth depth.json --out-dir build/strata --live-mode native_3d --choreography spatial_explode
 ```
 
 Use a fresh output directory. Inspect the three preview PNGs for clipped edges, occluded labels and empty seams. For the bundled demo use `python examples/prism/build_vela.py --fluid --depth`. The standalone camera takes 4–30 seconds of presentation time. Rendering requires PyAV with H.264 support.
 
-- `strata-live.pptx` has independent picture layers, editable placement and four native Morph transitions. Pixels inside each layer remain rasterized. PowerPoint interpolates between the projected poses.
-- `strata.mp4` and the single-slide `strata.pptx` use a continuous camera with perspective projection, staggered depth, edge lighting and cast shadows. The screen content is flat on each plane. A physical 3D device model is outside this route.
+- `strata-live.pptx` defaults to `native_3d` (pure-OOXML `<a:scene3d>` rotation Morph with shared image parts and fixed `z=0`, eliminating bitmap-swap crossfade ghosting). Pass `--live-mode video_bridge` when staggered multi-layer Z-separation is needed in a click-driven live deck (explicitly tagged `video_bridge` in `strataMeta`, never labeled as native Morph). Pass `--live-mode native_glb` on Windows COM for a thin-slab `KHR_materials_unlit` 3D model.
+- `strata.mp4` and the single-slide `strata.pptx` use a continuous unified 3D camera (`SpatialStage`) with shared pivot, asymmetric easing, staggered depth, matte/edge/shadow lighting (ablatable via `--no-lighting`), and 10-check Motion QA (`scripts/strata_qa.py`).
 - The slider audit records decoded fill positions in `slider_progress`. Only an ordered moving boundary can clear the low-global-motion warning. Static cuts and uniform dissolves still require review.
 
 ## Inspect the result

@@ -22,6 +22,8 @@ from .continuity_engine import is_bridge_slide
 from .crop_motion import matched_crop
 from .frame_scan import double_edges, iter_frames, scan
 from .morph_engine import P_NS, inspect_transition
+from .strata_native import read_strata_meta
+from .strata_qa import audit_spatial_transition
 from .video_alignment import compare_poses, sample_holds, visible_area
 
 
@@ -329,6 +331,10 @@ def audit_motion(
     n_slides = len(prs.slides)
     tr_infos = [inspect_transition(sl) for sl in prs.slides]
     slide_shapes = [flatten_slide_shapes(sl) for sl in prs.slides]
+    strata_meta = read_strata_meta(prs)
+    is_strata_deck = strata_meta.get("render_mode", "unknown") != "unknown" or any(
+        f.name.startswith("!!strata") for fs in slide_shapes for f in fs
+    )
 
     # Check transition durations sanity in PPTX
     for idx, tr in enumerate(tr_infos):
@@ -634,6 +640,48 @@ def audit_motion(
             findings.append(AuditFinding(3, "SPARSE_MORPH_MIDPOINT", "info", "needs_visual_review", s_to,
                 f"Little foreground remains at {stamp(t50)}s. Check the handoff scale against both endpoints."))
             review_timestamps.append(stamp(t50))
+
+        strata_res = None
+        if is_strata_deck and span >= 2:
+            strata_res = audit_spatial_transition(mp4, window=(t0, t1), expected_3d=tr_b.is_morph, decode_width=480)
+            if not strata_res["checks"].get("crossfade_detection", True) or not strata_res["checks"].get("ghosting_detection", True):
+                review_timestamps.append(stamp(t50))
+                findings.append(
+                    AuditFinding(
+                        3,
+                        "CROSSFADE_GHOSTING_DETECTED",
+                        "warning",
+                        "needs_visual_review",
+                        s_to,
+                        f"S{s_from:02d}->S{s_to:02d}: STRATA QA detected crossfade or interior ghosting.",
+                        details=strata_res["metrics"],
+                    )
+                )
+            if not strata_res["checks"].get("hard_cut_detection", True):
+                findings.append(
+                    AuditFinding(
+                        3,
+                        "HARD_CUT_DETECTED",
+                        "warning",
+                        "heuristic",
+                        s_to,
+                        f"S{s_from:02d}->S{s_to:02d}: STRATA QA detected hard cut / insufficient motion frames.",
+                        details=strata_res["metrics"],
+                    )
+                )
+            if not strata_res["checks"].get("perspective_consistency", True):
+                findings.append(
+                    AuditFinding(
+                        3,
+                        "PSEUDO_3D_SCALE_ONLY",
+                        "warning",
+                        "heuristic",
+                        s_to,
+                        f"S{s_from:02d}->S{s_to:02d}: STRATA QA detected 2D scale/squash without 3D keystone foreshortening.",
+                        details=strata_res["metrics"],
+                    )
+                )
+
         timeline_entries.append(
             {
                 "from_slide": s_from,
@@ -657,6 +705,7 @@ def audit_motion(
                 "net_change_mad": round(total_change, 3),
                 "blend_similarity_err": round(blend_err, 3),
                 "tail_shift_mad": round(micro_shift, 3),
+                "strata_qa": strata_res,
                 "strip": strips[-1] if strips else None,
                 "clip": clip_path,
             }

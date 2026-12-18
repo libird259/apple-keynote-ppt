@@ -556,6 +556,37 @@ def audit_structure(
                 )
 
         if tr_b.is_morph:
+            swapped_pics: list[str] = []
+            for nm in heroes:
+                sa_item, sb_item = fa[nm], fb[nm]
+                if not (sa_item.is_picture and sb_item.is_picture):
+                    continue
+                has_3d = (
+                    sa_item.shape._element.find(".//{*}scene3d") is not None
+                    or sb_item.shape._element.find(".//{*}scene3d") is not None
+                    or sa_item.shape._element.find(".//{*}model3d") is not None
+                    or sb_item.shape._element.find(".//{*}model3d") is not None
+                )
+                if has_3d:
+                    continue
+                try:
+                    if sa_item.shape.image.sha1 != sb_item.shape.image.sha1:
+                        swapped_pics.append(nm)
+                except Exception:
+                    pass
+            if swapped_pics:
+                findings.append(
+                    AuditFinding(
+                        1,
+                        "MORPH_IMAGE_ASSET_SWAP",
+                        "warning",
+                        "deterministic",
+                        idx + 2,
+                        f"Slide {idx + 1:02d}->{idx + 2:02d}: Morph-matched picture(s) {swapped_pics[:4]} changed underlying image asset without native <a:scene3d>/<am3d:model3d>, causing crossfade ghosting.",
+                        shapes=swapped_pics,
+                    )
+                )
+
             for group in trajectory_conflicts(fa, fb, heroes, sw, sh):
                 names = sorted({n for pair in group["pairs"] for n in pair["objects"]})
                 findings.append(AuditFinding(

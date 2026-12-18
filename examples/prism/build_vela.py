@@ -202,8 +202,12 @@ if __name__ == "__main__":
     for flag in ("export", "check-live", "refresh", "fluid"):
         p.add_argument("--" + flag, action="store_true")
     p.add_argument("--depth", action="store_true", help="Also render the STRATA camera and its live deck")
+    p.add_argument("--depth-mode", default="native_3d", choices=("auto", "native_3d", "native_glb", "video_bridge"))
+    p.add_argument("--choreography", default="spatial_explode", choices=("pure_rotation", "spatial_explode", "keynote_showcase"))
     opts = vars(p.parse_args())
     depth = opts.pop("depth")
+    depth_mode = opts.pop("depth_mode")
+    choreography = opts.pop("choreography")
     result = build(story(opts["out_dir"] / "sources"), **opts)
     if depth:
         from scripts.prism_depth import build as build_depth
@@ -215,15 +219,15 @@ if __name__ == "__main__":
                     image="workspace-2-82-1-base.png",
                     duration_sec=8,
                     layers=[
-                        dict(box=[0.216, 0.143, 0.762, 0.7], height=158, offset=[35, -7]),
-                        dict(box=[0.0175, 0.138, 0.1825, 0.645], height=264, offset=[-9, -7]),
-                        dict(box=[0.204, 0.864, 0.77, 0.1], height=315, offset=[-14, 90]),
+                        dict(box=[0.216, 0.143, 0.762, 0.7], role="main_canvas", height=158, offset=[35, -7]),
+                        dict(box=[0.0175, 0.138, 0.1825, 0.645], role="navigation_sidebar", height=264, offset=[-9, -7]),
+                        dict(box=[0.204, 0.864, 0.77, 0.1], role="floating_controls", height=315, offset=[-14, 90]),
                     ],
                 ),
                 indent=2,
             ),
             encoding="utf8",
         )
-        build_depth(manifest, opts["out_dir"] / "strata")
+        build_depth(manifest, opts["out_dir"] / "strata", live_mode=depth_mode, choreography=choreography)
     print({k: v for k, v in result.items() if k not in ("key", "files")})
     raise SystemExit(int(result["qa"] == "FAIL"))
