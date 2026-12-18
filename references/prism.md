@@ -98,7 +98,7 @@ python -m scripts.prism_depth depth.json --out-dir build/strata --live-mode nati
 Use a fresh output directory. Inspect the three preview PNGs for clipped edges, occluded labels and empty seams. For the bundled demo use `python examples/prism/build_vela.py --fluid --depth`. The standalone camera takes 4–30 seconds of presentation time. Rendering requires PyAV with H.264 support.
 
 - `strata-live.pptx` defaults to `native_3d` (pure-OOXML `<a:scene3d>` rotation Morph with shared image parts and fixed `z=0`, eliminating bitmap-swap crossfade ghosting). Pass `--live-mode video_bridge` when staggered multi-layer Z-separation is needed in a click-driven live deck (explicitly tagged `video_bridge` in `strataMeta`, never labeled as native Morph). Pass `--live-mode native_glb` on Windows COM for a thin-slab `KHR_materials_unlit` 3D model.
-- `strata.mp4` and the single-slide `strata.pptx` use a continuous unified 3D camera (`SpatialStage`) with shared pivot, asymmetric easing, staggered depth, matte/edge/shadow lighting (ablatable via `--no-lighting`), and 10-check Motion QA (`scripts/strata_qa.py`).
+- `strata.mp4` and the single-slide `strata.pptx` use a continuous unified 3D camera (`SpatialStage`) with shared pivot, asymmetric easing, staggered depth, matte/edge/shadow lighting (ablatable via `--no-lighting`), and perspective projection. Run `scripts.strata_qa.audit_spatial_transition` separately on the decoded movie.
 - The slider audit records decoded fill positions in `slider_progress`. Only an ordered moving boundary can clear the low-global-motion warning. Static cuts and uniform dissolves still require review.
 
 ## Inspect the result

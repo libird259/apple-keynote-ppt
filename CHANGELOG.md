@@ -2,6 +2,14 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.2.1] STRATA KINETIC · 2026-12-18
+
+- Reuse the same pictures and change the native PowerPoint 3D camera for rotation. Keep the layers flush in native slides.
+- Add an explicit video bridge for staged depth, plus continuous camera rendering with shared perspective, staggered motion and optional lighting.
+- Inspect Morph asset swaps and decoded transition frames. Reassemble tiles to check registration. Report missing reference checks separately.
+- Recognize native camera turns in continuity reports and flag repetitive movement or timing as nonblocking advice.
+- Preserve the optional video dependency for native builds. Fix edge-aligned tiles, eight-layer timing, camera framing and explicit option precedence.
+
 ## [3.2.0] PRISM · 2026-12-18
 
 - Add STRATA with independent screenshot planes, perspective camera motion, a grazing highlight, native five-pose Morph and continuous 1080p60 playback.

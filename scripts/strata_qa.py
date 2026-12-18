@@ -93,8 +93,8 @@ def _registered_ghost_metrics(
     b0 = _fg_bbox(_foreground_mask(f0, bg_ref))
     b50 = _fg_bbox(_foreground_mask(f50, bg_ref))
     b100 = _fg_bbox(_foreground_mask(f100, bg_ref))
-    if b0 is None or b50 is None or b100 is None:
-        return {"reg_double_edges": 0.0, "reg_blend_advantage": 0.0, "mid_sharpness_ratio": 1.0}
+    if not b0 or not b50 or not b100 or b50[2] - b50[0] < 8 or b50[3] - b50[1] < 8:
+        return {"reg_double_edges": 0.0, "reg_mix_ratio": 1.0, "reg_endpoint_diff": 0.0, "mid_sharpness_ratio": 1.0}
 
     w50 = max(8, b50[2] - b50[0])
     h50 = max(8, b50[3] - b50[1])
@@ -172,15 +172,21 @@ def audit_spatial_transition(
     decode_width: int = 640,
 ) -> dict[str, Any]:
     """Run all 10 STRATA KINETIC motion checks across 0/10/25/50/75/90/100% progress."""
+    offset = 0
+    if window is not None:
+        offset, last = window
+        if offset < 0 or last <= offset:
+            raise ValueError("Expected an inclusive frame range with 0 <= start < end")
     if isinstance(video_or_frames, (str, Path)):
-        frames = [rgb for _, _, rgb in iter_frames(Path(video_or_frames), width=decode_width)]
+        frames = [rgb for _, _, rgb in iter_frames(Path(video_or_frames), width=decode_width, wanted=range(offset, last + 1) if window else None)]
     else:
-        frames = [np.asarray(f, dtype=np.uint8) for f in video_or_frames]
+        frames = [np.asarray(f, dtype=np.uint8) for f in (video_or_frames[offset:last + 1] if window else video_or_frames)]
 
-    if len(frames) < 2:
+    if len(frames) < 2 or (window and len(frames) != last - offset + 1):
         return {
             "passed": False,
             "failed_checks": ["hard_cut_detection"],
+            "checks": {"hard_cut_detection": False}, "metrics": {},
             "reason": "Too few frames to evaluate transition",
             "manual_review": ["Verify playback length and timing."],
         }
@@ -200,7 +206,7 @@ def audit_spatial_transition(
 
     windows, mads = _find_windows(frames)
     if window is not None:
-        t0, t1 = max(0, window[0]), min(len(frames) - 1, window[1])
+        t0, t1 = 0, len(frames) - 1
         act_cnt = int((mads[t0 + 1 : t1 + 1] > 0.22).sum())
     elif windows:
         t0, t1, act_cnt = windows[0]
@@ -216,7 +222,7 @@ def audit_spatial_transition(
     # 1. Black-frame detection across all frames
     lumas = np.array([f.mean() for f in frames], dtype=np.float32)
     stds = np.array([f.std() for f in frames], dtype=np.float32)
-    black_frames = [int(i) for i in np.flatnonzero((lumas < 8.0) & (stds < 8.0))]
+    black_frames = [offset + int(i) for i in np.flatnonzero((lumas < 8.0) & (stds < 8.0))]
 
     # 2. Hard-cut detection
     win_mads = mads[t0 + 1 : t1 + 1] if t1 > t0 else np.array([0.0], dtype=np.float32)
@@ -224,7 +230,7 @@ def audit_spatial_transition(
     max_step_mad = float(win_mads.max()) if win_mads.size else 0.0
     total_change = float(np.mean(np.abs(f100.astype(np.float32) - f0.astype(np.float32))))
     hard_cut_ratio = max_step_mad / max(1e-4, total_mad_sum)
-    hard_cut = bool(total_change > 2.5 and (act_cnt < 4 or hard_cut_ratio > 0.65))
+    hard_cut = bool((expected_3d and act_cnt == 0) or (total_change > 2.5 and (act_cnt < 4 or hard_cut_ratio > 0.65)))
 
     # 3. Duplicate edge detection (static + registered + edge-splitting ghost metric)
     dc_25 = double_edges(f0, f25, f100)
@@ -265,7 +271,9 @@ def audit_spatial_transition(
         or (
             reg_50["reg_endpoint_diff"] > 8.0
             and (
-                reg_50["reg_mix_ratio"] < 0.45
+                # A low residual alone can also mean an eased turn near its
+                # endpoint. Require mixing to improve the single-pose fit.
+                (reg_50["reg_mix_ratio"] < 0.45 and reg_50["reg_mix_err"] < reg_50["reg_single_err"])
                 or reg_50["reg_double_edges"] >= 0.28
             )
         )
@@ -360,7 +368,15 @@ def audit_spatial_transition(
         "black_frame_detection": len(black_frames) == 0,
         "start_end_frame_matching": start_end_ok,
     }
-    failed = [k for k, ok in checks.items() if not ok]
+    skipped = []
+    if ref_flat_arr is None:
+        skipped.append("layer_registration")
+    if start_arr is None or end_arr is None:
+        skipped.append("start_end_frame_matching")
+    for name in skipped:
+        if checks[name]:
+            checks[name] = None
+    failed = [k for k, ok in checks.items() if ok is False]
 
     # Zoomed frame-by-frame audit on anomalous intervals
     anomalous_frames: list[dict[str, Any]] = []
@@ -368,7 +384,7 @@ def audit_spatial_transition(
         for fi in range(t0, t1 + 1):
             anomalous_frames.append(
                 {
-                    "frame": fi,
+                    "frame": offset + fi,
                     "mad": round(float(mads[fi]), 3),
                     "luma": round(float(lumas[fi]), 2),
                 }
@@ -384,9 +400,10 @@ def audit_spatial_transition(
         "passed": len(failed) == 0,
         "failed_checks": failed,
         "checks": checks,
-        "window": [t0, t1],
+        "unverified_checks": skipped,
+        "window": [offset + t0, offset + t1],
         "active_motion_frames": act_cnt,
-        "sample_frames": {f"{int(p*100)}%": idx for p, idx in zip(pcts, sample_idx)},
+        "sample_frames": {f"{int(p*100)}%": offset + idx for p, idx in zip(pcts, sample_idx)},
         "metrics": {
             "total_change_mae": round(total_change, 3),
             "static_blend_err_50": round(static_blend_err, 3),

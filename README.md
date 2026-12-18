@@ -1,12 +1,12 @@
 # PRISM · Apple Keynote PPT
 
-**正式版 3.2.0** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+**正式版 3.2.1** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
 
-**STRATA · 立体分层** 让一张界面截图沿深度方向展开。镜头从侧面绕到另一侧，工具条和侧栏先后落回画布。原生版有五个可手动翻页的视角，视频版保留连续的透视、投影与掠光。
+**[STRATA KINETIC · 空间旋转](./references/strata_kinetic.md)** 让同一张界面从正面转向侧面。五页手动稿使用原生三维 Morph，四个图层贴合旋转。需要侧栏和控制条浮起时，使用视频桥接稿或连续短片。
 
-[![STRATA 立体分层预览](./docs/previews/strata.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/strata.mp4)
+[![STRATA 立体分层预览](./docs/previews/strata.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.1/strata.mp4)
 
-[1080p60 样片](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/strata.mp4) · [五页分层 PPT](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/strata-live.pptx) · [Vela 交互 PPT](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/vela-live.pptx) · [全部下载](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.0)
+[三页纯旋转](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.1/rotation.pptx) · [五页原生旋转](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.1/strata-live.pptx) · [PowerPoint 实录](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.1/strata-powerpoint.mp4) · [分层桥接 PPT](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.1/strata-bridge.pptx) · [1080p60 分层视频](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.1/strata.mp4) · [全部下载](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.1)
 
 **Vela 交互样片**  ·  [示例代码](./examples/prism/build_vela.py)
 
@@ -91,7 +91,7 @@ python -m scripts.prism_pipeline build/prism/aura/story.json --export --check-li
 
 演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-## v3.2.0 核心能力
+## v3.2.1 核心能力
 
 - **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
 - **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
@@ -213,7 +213,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v3.2.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.0) 下载 `apple-keynote-ppt-v3.2.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v3.2.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.1) 下载 `apple-keynote-ppt-v3.2.1.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 
@@ -228,7 +228,7 @@ apple-keynote-ppt/
 ├── SKILL.md                          # AI 执行入口：九类任务路由、默认流程与质量验收
 ├── agents/openai.yaml                # Codex UI 配置
 ├── assets/themes/, materials/, presets/  # 8 主题、15 材质、20 版式与 transitions_36.json
-├── references/                       # 15 份按需加载设计/技术参考文档
+├── references/                       # 18 份按需加载设计/技术参考文档
 ├── scripts/                          # 连续性/编舞/时间线/材质/Blender/COM 与 3 层 QA 引擎
 ├── examples/                         # AeroCore 旗舰展示、36 转场库、链式 API、3 套官方 Demo
 ├── tests/                            # 101 项单元、负向、36 转场、COM/Blender 与回归测试

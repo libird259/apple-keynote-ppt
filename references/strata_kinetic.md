@@ -1,65 +1,51 @@
-# STRATA KINETIC — Spatial Rotation, Choreography, Surface & Motion QA
+# STRATA KINETIC
 
-## 1. Design & Platform Research (Official Sources)
+## Choose the playback format
 
-### Apple Spatial Design & Motion Principles
-- **WWDC23 · Principles of spatial design (10072)** & **Apple HIG — Designing for visionOS / Spatial layout**:
-  - Depth establishes visual hierarchy: foreground active surfaces, navigation sidebars, and floating controls separate along a shared Z-axis rather than scattering around independent pivots.
-  - Ergonomic depth cues require **consistent occlusion, perspective scaling, contact shadows, and restrained motion** so eyes can track any corner or control without disorientation or double images.
-- **Apple HIG — Motion & WWDC23/24 SwiftUI Animation (10151, 10158)**:
-  - Purposeful, velocity-continuous asymmetric motion: prompt perspective onset, continuous middle travel, unhurried deceleration settle, and clean reverse choreography (retract elevated layers before returning to rest).
-  - Dynamic materials and lighting react to viewing angle (`Directional Light`, subtle specular rim on polished edges, elevation-coupled soft shadows) without sacrificing text legibility.
+| Need | Mode | What stays editable |
+| --- | --- | --- |
+| Click through a turn and back | `native_3d`, `pure_rotation` | One panel picture with `single_panel=True`, otherwise flush picture layers |
+| Five manual poses | `native_3d`, `spatial_explode` | Background and picture layers. Layers turn together at zero spacing. |
+| Lift the sidebar and controls separately | `video_bridge` | One picture per hold on slides 1, 3 and 5. Slides 2 and 4 are timed movies. |
+| Continuous spatial film | `strata.mp4` and `strata.pptx` | One embedded movie in the PPTX |
+| Experimental textured model | `native_glb` | Windows desktop PowerPoint model. Check the result on the presentation machine. |
 
-### Microsoft PowerPoint 3D & Morph Specifications
-- **Microsoft Support — Morph transition tips and tricks**:
-  - Morph interpolates shared `!!`-named objects across slides when the underlying object identity and resource remain continuous (`byObject` option).
-- **DrawingML `<a:scene3d>` / `<a:sp3d>` & COM `ThreeDFormat` (MS-ODRAWXML / PowerPoint VBA Reference)**:
-  - `<a:scene3d>` defines `<a:camera prst="...">` + `<a:rot lat="..." lon="..." rev="..."/>` (in `1/60,000` degree units) and `<a:lightRig rig="..." dir="..."/>`.
-  - `<a:sp3d>` defines bevels, extrusion, `prstMaterial`, and `z` offset (in EMUs).
-- **Microsoft 3D Content Guidelines for Office (`.glb`)**:
-  - Native 3D models use glTF 2.0 binary `.glb` embedded via `<am3d:model3d>` (`Add3DModel` in COM).
-  - `KHR_materials_unlit` is officially supported to preserve exact UI/baked colors without over-brightening under Office's default 3-point light rig.
+The screenshot's text and controls are pixels. Keep the original UI file for content edits. On the bridge deck, advance from slide 1 or 3 and allow the video to finish. Going backwards can replay a clip. Use the native deck when the presenter needs unrestricted navigation.
 
----
+## Generate and check
 
-## 2. Local Empirical Findings (Windows PowerPoint 16.0 Build 20625)
+Start with the [manifest and CLI](./prism.md#strata-kinetic). The default live mode is `native_3d`. Explicit CLI flags override the manifest. With `auto`, multi-layer reveals select video bridging. A full build also renders the continuous video, so install the video extra. For just the native file use the Python API.
 
-All findings below were verified locally via real PowerPoint COM `CreateVideo` (1080p60) and `VerifySlideShow` playback:
+```python
+import json
+from pathlib import Path
+from PIL import Image
+from scripts.prism_depth import Stage
 
-1. **Root Cause of v3.2.0 Crossfade Ghosting**:
-   - `v3.2.0` `Stage.live()` pre-rendered 5 differently angled PNGs (`!!strata_0..3::screen`) with different bitmaps and changing `<a:xfrm>` boxes, with zero `<a:scene3d>` metadata. PowerPoint Morph therefore raster-crossfaded between replaced bitmaps, producing dual contours, ghosted text, and double switches at 50% transition progress.
-2. **Route A Pure-OOXML `<a:scene3d>` Single-Panel & Flush Multi-Layer (PASSED)**:
-   - When consecutive slides reuse the **exact same PNG `sha1`**, **exact same `<a:xfrm>` `(x, y, cx, cy)`**, **`z=0` (no `<a:sp3d z>`)**, and identical `<a:camera prst="perspectiveFront" fov="2700000">` + `<a:lightRig rig="flat" dir="b"/>` + `<a:sp3d prstMaterial="flat"/>`, changing only `<a:rot lat="..." lon="..." rev="..."/>` produces **100% continuous, ghost-free 3D perspective rotation** forward and reverse (`text_sharpness_100_vs_0 = 1.024`, `ratio_lr = 1.2319` at 30° yaw).
-   - Pure Python OOXML output matches PowerPoint COM authoring pixel-for-pixel.
-3. **COM `ThreeDFormat` Ordering & Axis Mapping**:
-   - Setting `PresetMaterial` after `SetPresetCamera` resets PowerPoint's camera to `legacyObliqueTopRight` (orthographic). Always set `PresetMaterial` and `PresetLighting` *before* `SetPresetCamera(48)` (`msoCameraPerspectiveFront`), or author directly in OOXML via `inject_scene3d()`.
-   - `ThreeDFormat.RotationX = yaw` maps to DrawingML `lon = (-yaw) % 360 * 60000`; `ThreeDFormat.RotationY = pitch` maps to `lat = pitch % 360 * 60000`.
-4. **PowerPoint `<p:pic>` Multi-Layer Z-Explode Limitation (CRITICAL)**:
-   - Changing `<a:sp3d z="...">` across slides (e.g., `0 -> 45/80/115 pt`) OR changing `<a:xfrm>` scale `(cx, cy)` on a `<a:scene3d>` picture triggers PowerPoint's Morph engine to **raster-crossfade mid-transition**, reintroducing ghosting on separated layers.
-   - Rotating all 4 pre-bled RGBA layers *flush* (`z=0`, identical `<a:xfrm>`) has zero ghosting, while **staggered multi-layer Z-explode in live PPTX requires `video_bridge` (Route C)**.
-5. **Route B `.glb` 3D Model (`KHR_materials_unlit` vs Standard PBR)**:
-   - Thin 16:9 `.glb` with `KHR_materials_unlit` rotates smoothly in 3D with a real side bevel and zero crossfade, preserving exact dark UI colors. Standard PBR (`roughness=0.92`) washes out dark UI backgrounds into grey under PowerPoint's bright default lighting. Note `Add3DModel` auto-shrinks the viewport unless resized after insert and requires Windows COM.
-6. **v3.2.0 Motion QA Blind Spot**:
-   - `frame_scan.double_edges()` only compares static pixel positions of `f0` and `f100`. When a bitmap swaps *and* moves simultaneously (as in v3.2.0), `double_edges()` scored `0.094` (passing `< 0.53`). `scripts/strata_qa.py` adds bounding-box-registered superposition & edge-contrast checks plus Tier 1 `MORPH_IMAGE_ASSET_SWAP`.
+manifest = Path("depth.json")
+cfg = json.loads(manifest.read_text(encoding="utf-8"))
+with Image.open(manifest.parent / cfg["image"]) as image:
+    stage = Stage(image, cfg["layers"], choreography="pure_rotation")
+assert stage.verify_zero_depth_registration()["exact_match"]
+stage.live("rotation.pptx", single_panel=True)
+```
 
----
+Use `spatial_explode` for rotation followed by depth separation and retraction. Use `keynote_showcase` for an extended orbit. Moving controls require a `frame_provider(t, interaction)` returning a distinct image for each changed state. A static screenshot supplies no interaction. Preview large heights and offsets before rendering. Use `lighting=False` to inspect geometry alone or select `matte_surface`, `minimal` or `layered_glass` for the film.
 
-## 3. STRATA KINETIC Architecture & API
+## Why the turn works
 
-### Render Modes (`scripts/strata_native.py`)
-- `native_3d`: Pure Python OOXML `<a:scene3d>` rotation Morph with shared image parts and fixed `z=0` (default for `Stage.live()` and Demo A; 100% editable and cross-platform).
-- `native_glb`: Windows COM `Add3DModel` thin-slab `.glb` (`KHR_materials_unlit`); automatically downgrades to `native_3d` with an explicit reason when COM is unavailable.
-- `video_bridge`: Route C click-triggered 1080p60 bridge clips with `0`-diff static editable start/hold/end slides (`cutIntent="static"`). Never mislabeled as native Morph; recorded explicitly in `strataMeta` (`read_strata_meta(prs)`).
-- `continuous_video`: Full 1920×1080 @ 60fps continuous camera render (`strata.mp4` + single-slide `strata.pptx`).
+In 3.2.0 each pose replaced the bitmap. The Windows PowerPoint export showed two switches and doubled text during the first transition. Keep the same image bytes, crop, bounds, lighting and material. Animate only the camera angles under `a:scene3d`. The shared picture canvas keeps every layer on the same pivot. In local experiments, changing picture depth or scaling the bounds during the turn could restore blending. Use the film for independent depth motion.
 
-### Unified Spatial Stage, Choreography & Lighting (`scripts/strata_stage.py`)
-- `SpatialCamera`: Shared 3D pivot `(800, 450, 0)` and pinhole projection (`fov_deg=38`).
-- `choreography` presets: `"pure_rotation"`, `"spatial_explode"` (4-phase forward: 0–15% immediate tilt → 15–65% primary rotation → 65–90% staggered Z-separation → 90–100% settle; reverse retracts layers first then returns flat), `"keynote_showcase"`.
-- `surface_style` & `lighting`: `"matte_surface"` (default), `"layered_glass"` (opt-in), `"minimal"`. Setting `lighting=False` disables all diffuse/rim/sheen/shadow effects while keeping 3D geometry intact.
+Windows PowerPoint desktop was tested for native and bridge playback. Other players may use a fallback transition. GLB authoring requires COM and may fall back to native pictures when COM is unavailable. Inspect `render_mode` in the return value. `continuous_video` labels the separate film and is not a live mode.
 
-### 10-Check Motion QA (`scripts/strata_qa.py`)
-`audit_spatial_transition()` verifies: `crossfade_detection`, `ghosting_detection`, `duplicate_edge_detection`, `hard_cut_detection`, `corner_trajectory_continuity`, `perspective_consistency`, `layer_registration`, `unexpected_opacity_change`, `black_frame_detection`, `start_end_frame_matching`, plus explicit `manual review` items.
+## Review rendered motion
 
-### Known Limitations
-- Windows PowerPoint Desktop `16.0 Build 20625` is the verified desktop renderer; macOS PowerPoint / Keynote / PowerPoint Online have not been tested in this environment.
-- Native `<p:pic>` Morph cannot animate per-layer Z-separation without crossfade ghosting; use `mode="video_bridge"` or `continuous_video` when staggered Z-explode is required.
+Run `audit_spatial_transition(path, window=(first, last))` from `scripts.strata_qa` with inclusive decoded frame indices for each turn. Without a range it examines the first detected motion interval. For a bridge check both embedded movies and inspect entry and exit frames in the actual export.
+
+- The audit samples seven poses, estimates foreground motion, tests blends and ghost edges, and checks brightness, cuts and perspective. Its bounding box is a proxy for corner motion. Inspect the actual edges at full size.
+- Supply `reference_bg` for complex backgrounds, `reference_flat` for registration and both `start_ref` and `end_ref` for pose matching. Missing references are listed in `unverified_checks`. A pass covers only the checks run.
+- Review the continuity report's optional `advisories` when four successive handoffs share one motion pattern or at least five timed handoffs span 80 ms or less. Preserve deliberate rhythmic repetition.
+
+## Design references
+
+Apple's [Principles of spatial design](https://developer.apple.com/videos/play/wwdc2023/10072/) informed the use of depth and occlusion. Microsoft's [Morph rotation example](https://support.microsoft.com/en-us/powerpoint/morph-transition-tips-and-tricks) informed the single-object turn. The bitmap, timing and layer choices above describe this implementation.

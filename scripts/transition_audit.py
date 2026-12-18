@@ -1,4 +1,4 @@
-"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.2.0)."""
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.2.1)."""
 from __future__ import annotations
 
 import json
@@ -40,6 +40,14 @@ def _is_decorative_or_stationary(fa, fb, sw: float, sh: float) -> tuple[bool, st
     # stationary when its crop window is also unchanged. A crop shift
     # (camera move delivered through crop change) is a real spatial move.
     if max(dx, dy) < 0.10 and max(dw, dh) < 0.10 and drot < 1.0:
+        if fa.is_picture and fb.is_picture:
+            a, b = (f.shape._element.find(".//{*}scene3d/{*}camera/{*}rot") for f in (fa, fb))
+            if a is not None and b is not None:
+                turn = 360 * 60000
+                for axis in ("lat", "lon", "rev"):
+                    delta = (int(a.get(axis, "0")) - int(b.get(axis, "0"))) % turn
+                    if min(delta, turn - delta) >= 60000 and fa.shape.image.sha1 == fb.shape.image.sha1:
+                        return False, "camera_rotation_3d"
         if motion := matched_crop(fa, fb):
             return False, motion
         return True, "stationary"
@@ -185,6 +193,8 @@ def audit_continuity(
             geo_pattern = "entry_exit_only" if edge_only else "no_visible_handoff"
         elif sb_num in bridge_indices:
             geo_pattern = "bridge_stage"
+        elif pair_sigs and set(pair_sigs) == {"camera_rotation_3d"}:
+            geo_pattern = "camera_rotation_3d"
         elif len(pair_meaningful) >= 4:
             # Distinguish outward spread vs inward convergence vs general reflow
             avg_span_a = sum(math.hypot(fa_map[n].center[0] - sw / 2, fa_map[n].center[1] - sh / 2) for n in pair_meaningful) / len(pair_meaningful)
@@ -296,7 +306,21 @@ def audit_continuity(
         }
         passed = all(showcase_checks.values())
 
+    advisories = []
+    streak = 0
+    previous = None
+    for pair in per_pair:
+        pattern = pair["motion_pattern"]
+        streak = (streak + 1 if previous == pattern else 1) if pair["meaningful_actors"] else 0
+        if streak == 4:
+            advisories.append({"code": "REPEATED_MOTION", "from": pair["from"] - 3,
+                               "to": pair["to"], "pattern": pattern})
+        previous = pattern
+    durations = [p["duration_ms"] for p in per_pair if p["meaningful_actors"] and p["duration_ms"]]
+    if len(durations) >= 5 and max(durations) - min(durations) <= 80:
+        advisories.append({"code": "UNIFORM_MORPH_TIMING", "spread_ms": max(durations) - min(durations)})
     report = {
+        "advisories": advisories,
         "pptx": str(p),
         "profile": profile,
         "passed": passed,

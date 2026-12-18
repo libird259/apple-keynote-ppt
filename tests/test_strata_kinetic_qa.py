@@ -271,3 +271,56 @@ def test_p4_real_powerpoint_renders_if_present():
     assert not res_bad["passed"], "v3.2.0 crossfade baseline MUST fail STRATA QA"
     res_good = audit_spatial_transition(v321_mp4, expected_3d=True)
     assert res_good["passed"], f"v3.2.1 Route A OOXML failed QA: {res_good['failed_checks']}"
+
+def test_registration_reassembles_actual_slices():
+    stage = _make_stage()
+    stage.layers[0]["tile"].paste("red", (0, 0, 20, 20))
+    assert not stage.verify_zero_depth_registration()["exact_match"]
+
+
+def test_qa_blank_and_window_boundaries():
+    black = np.zeros((90, 160, 3), dtype=np.uint8)
+    blank = black + 70
+    res = audit_spatial_transition([black, blank, blank, blank], window=(1, 3))
+    assert res["checks"]["black_frame_detection"]
+    assert res["checks"]["layer_registration"] is None
+    assert not res["passed"]
+    assert res["window"] == [1, 3]
+    assert not audit_spatial_transition([black, black])["checks"]["black_frame_detection"]
+    assert not audit_spatial_transition([black, blank], window=(0, 3))["passed"]
+
+
+def test_native_rotation_continuity_and_nonblocking_advice(tmp_path):
+    from scripts.transition_audit import audit_continuity
+
+    out = tmp_path / "native.pptx"
+    poses = [(a, 0, 0) for a in (0, 20, 0, -20, 0, 20)]
+    build_native_3d_deck(_make_stage(), out, mode="native_3d", poses=poses)
+    report = audit_continuity(out)
+    assert report["passed"]
+    assert all(p["motion_pattern"] == "camera_rotation_3d" for p in report["transitions"])
+    assert {a["code"] for a in report["advisories"]} == {"REPEATED_MOTION", "UNIFORM_MORPH_TIMING"}
+
+
+def test_eight_layers_complete_and_showcase_has_no_pan_cut():
+    from scripts.strata_stage import LayerSpec
+
+    specs = [LayerSpec.from_input({"box": [i / 8, 0, 0.1, 0.5]}, i) for i in range(8)]
+    for preset, beat in [("spatial_explode", 0.48), ("keynote_showcase", 0.33)]:
+        _, lifts, _, _ = choreography_state(beat - 1e-6, preset, specs)
+        assert min(lifts) > 0.999
+    for t in (0.21, 0.33, 0.63, 0.76):
+        a, b = [choreography_state(t + delta, "keynote_showcase", specs)[0] for delta in (-1e-6, 1e-6)]
+        assert np.allclose(a.pan, b.pan, atol=0.01)
+
+
+def test_native_tile_flush_at_origin(tmp_path):
+    from io import BytesIO
+
+    src = _synthetic_ui()
+    src.paste("#ff5500", (0, 0, 3, 3))
+    stage = SpatialStage(src, [{"box": [0, 0, 0.5, 0.5]}], width=640)
+    path = tmp_path / "edge.pptx"
+    build_native_3d_deck(stage, path, mode="native_3d", single_panel=False)
+    im = Image.open(BytesIO(Presentation(path).slides[0].shapes[-1].image.blob))
+    assert im.getpixel((3, 3))[:3] == src.getpixel((3, 3))

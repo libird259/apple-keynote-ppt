@@ -181,7 +181,7 @@ class LayerSpec:
         return cls(
             box=_box(raw["box"]),
             role=role,
-            height=float(raw.get("height", 140.0 + index * 42.0)),
+            height=float(raw.get("height", min(420.0, 140.0 + index * 42.0))),
             offset=(float(off[0]), float(off[1])),
             backfill=str(raw.get("backfill", "#101019")),
             radius=float(raw.get("radius", 22.0)),
@@ -242,7 +242,7 @@ def choreography_state(
             pitch_deg=8.0 * p,
             roll_deg=0.0,
             fov_deg=38.0,
-            zoom=1.0 - 0.14 * p,
+            zoom=1.0 - 0.27 * p,
             pan=(18.0 * p, 6.0 * p),
         )
         return cam, lifts, None, interaction
@@ -263,7 +263,7 @@ def choreography_state(
             rot_p = 0.94 * ease_decel_settle(min(1.0, u / 0.68)) + 0.06 * ease_quintic(max(0.0, (u - 0.65) / 0.35))
             # Staggered lift begins around 58%..65% and settles by 96%
             for i in range(n):
-                delay = 0.055 * rank[i]
+                delay = min(0.055, 0.14 / max(1, n - 1)) * rank[i]
                 lifts[i] = ease_decel_settle((u - 0.56 - delay) / 0.30)
         elif t <= 0.60:
             rot_p = 1.0
@@ -283,7 +283,7 @@ def choreography_state(
             pitch_deg=8.0 * rot_p,
             roll_deg=0.0,
             fov_deg=38.0,
-            zoom=1.0 - 0.17 * rot_p - 0.045 * max(lifts, default=0.0),
+            zoom=1.0 - 0.25 * rot_p - 0.022 * max(lifts, default=0.0),
             pan=(18.0 * rot_p, -6.0 * max(lifts, default=0.0)),
         )
         return cam, lifts, None, interaction
@@ -309,7 +309,7 @@ def choreography_state(
             u = ease_asymmetric((t - 0.08) / 0.13)
             yaw = 28.0 * u
             pitch = 7.5 * u
-            zoom = 1.0 - 0.15 * u
+            zoom = 1.0 - 0.26 * u
             pan = (16.0 * u, 6.0 * u)
             interaction["slider"] = 0.45
             interaction["glow"] = False
@@ -317,10 +317,10 @@ def choreography_state(
             u = (t - 0.21) / 0.12
             yaw = 28.0 + 2.0 * ease_quintic(u)
             pitch = 7.5 + 0.5 * ease_quintic(u)
-            zoom = 0.85 - 0.04 * ease_quintic(u)
+            zoom = 0.74 - 0.02 * ease_quintic(u)
             pan = (16.0, 6.0)
             for i in range(n):
-                lifts[i] = ease_decel_settle((u - 0.12 * rank[i]) / 0.72)
+                lifts[i] = ease_decel_settle((u - min(0.12, 0.28 / max(1, n - 1)) * rank[i]) / 0.72)
             interaction["slider"] = 0.45
             interaction["glow"] = False
         elif t < 0.63:
@@ -334,8 +334,10 @@ def choreography_state(
                 ou = ease_asymmetric((u - 0.55) / 0.45)
                 yaw = -20.0 + 42.0 * ou
                 pitch = 8.0
-            zoom = 0.81 + 0.05 * math.sin(math.pi * u)
-            pan = (14.0 * math.sin(math.radians(yaw)), 6.0)
+            zoom = 0.72 + 0.025 * math.sin(math.pi * u) ** 2
+            # Match the preceding and following beats in position and velocity.
+            blend = ease_quintic(u)
+            pan = (16.0 - 4.0 * blend + 14.0 * math.sin(math.radians(yaw - 30 + 8 * blend)), 6.0 - blend)
             lifts = [1.0] * n
             # Highlight active canvas/controls during interaction beat
             focus_candidates = [i for i, s in enumerate(specs) if s.role in ("main_canvas", "floating_controls", "active_element")]
@@ -349,10 +351,10 @@ def choreography_state(
             u = (t - 0.63) / 0.13
             for i in range(n):
                 rev_rank = (n - 1) - rank[i]
-                lifts[i] = 1.0 - ease_asymmetric((u - 0.12 * rev_rank) / 0.72)
+                lifts[i] = 1.0 - ease_asymmetric((u - min(0.12, 0.28 / max(1, n - 1)) * rev_rank) / 0.72)
             yaw = 22.0 + 4.0 * ease_quintic(u)
             pitch = 8.0 * (1.0 - 0.15 * ease_quintic(u))
-            zoom = 0.81 + 0.04 * ease_quintic(u)
+            zoom = 0.72 + 0.02 * ease_quintic(u)
             pan = (12.0 * (1.0 - 0.2 * u), 5.0)
             interaction["slider"] = 0.82
             interaction["glow"] = True
@@ -361,7 +363,7 @@ def choreography_state(
             lifts = [0.0] * n
             yaw = 26.0 * (1.0 - u)
             pitch = 6.8 * (1.0 - u)
-            zoom = 0.85 + 0.15 * u
+            zoom = 0.74 + 0.26 * u
             pan = (9.6 * (1.0 - u), 5.0 * (1.0 - u))
             interaction["slider"] = 0.82
             interaction["glow"] = True
@@ -408,7 +410,7 @@ class SpatialStage:
         self.choreography = choreography
         self.frame_provider = frame_provider
         self._mask_cache: dict[tuple[int, int, int], Image.Image] = {}
-        self._last_live_id: int | None = None
+        self._last_live_image: Image.Image | None = None
         self._last_slices: tuple[Image.Image, list[Image.Image]] | None = None
 
         self.specs: list[LayerSpec] = [LayerSpec.from_input(row, i) for i, row in enumerate(layers)]
@@ -468,8 +470,7 @@ class SpatialStage:
         live_img = self.frame_provider(t, interaction)
         if live_img is None:
             return self.base_padded, [row["padded"] for row in self.layers]
-        live_id = id(live_img)
-        if live_id == self._last_live_id and self._last_slices is not None:
+        if live_img is self._last_live_image and self._last_slices is not None:
             return self._last_slices
         live_rgb = live_img if live_img.size == self.size and live_img.mode == "RGB" else live_img.convert("RGB").resize(self.size, Image.Resampling.LANCZOS)
         base = live_rgb.copy()
@@ -479,7 +480,7 @@ class SpatialStage:
             padded_layers.append(_prebleed_tile(base.crop(crop), pad=6).convert("RGB"))
             base.paste(row["spec"].backfill, crop)
         res = (_prebleed_tile(base, pad=6).convert("RGB"), padded_layers)
-        self._last_live_id = live_id
+        self._last_live_image = live_img
         self._last_slices = res
         return res
 
@@ -738,7 +739,10 @@ class SpatialStage:
 
     def verify_zero_depth_registration(self) -> dict[str, Any]:
         """Verify flat zero-depth composition reproduces the original UI with zero seam error."""
-        flat = self.composite(0.0)
+        # composite(0) returns the original directly, which would mask misregistration.
+        flat = self.base_plate.copy()
+        for row in self.layers:
+            flat.paste(row["tile"], row["crop_px"][:2])
         diff = np.abs(np.asarray(flat, dtype=np.int16) - np.asarray(self.original, dtype=np.int16))
         return {
             "max_pixel_diff": int(diff.max()),

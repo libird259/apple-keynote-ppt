@@ -150,19 +150,19 @@ def build(
     out_dir,
     *,
     preview=False,
-    live_mode="native_3d",
-    choreography="spatial_explode",
-    surface_style="matte_surface",
-    lighting=True,
+    live_mode=None,
+    choreography=None,
+    surface_style=None,
+    lighting=None,
 ):
     manifest = Path(manifest)
     settings = json.loads(manifest.read_text(encoding="utf8"))
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    eff_choreo = settings.get("choreography", choreography)
-    eff_surface = settings.get("surface_style", surface_style)
-    eff_lighting = settings.get("lighting", lighting)
-    eff_live_mode = settings.get("live_mode", live_mode)
+    eff_choreo = settings.get("choreography", "spatial_explode") if choreography is None else choreography
+    eff_surface = settings.get("surface_style", "matte_surface") if surface_style is None else surface_style
+    eff_lighting = settings.get("lighting", True) if lighting is None else lighting
+    eff_live_mode = settings.get("live_mode", "native_3d") if live_mode is None else live_mode
     with Image.open(manifest.parent / settings["image"]) as img:
         stage = Stage(
             img,
@@ -183,7 +183,7 @@ def build(
 
     movie = out / "strata.mp4"
     poster = out / "cover.png"
-    stage.original.save(poster)
+    stage.composite(0.0).save(poster)
     live_meta = stage.live(out / "strata-live.pptx", mode=eff_live_mode, choreography=eff_choreo)
     count = round(duration * 60)
     with av.open(str(movie), "w") as container:
@@ -227,9 +227,9 @@ if __name__ == "__main__":
     parser.add_argument("manifest")
     parser.add_argument("--out-dir", default="build/strata")
     parser.add_argument("--preview", action="store_true")
-    parser.add_argument("--live-mode", default="native_3d", choices=("auto", "native_3d", "native_glb", "video_bridge"))
-    parser.add_argument("--choreography", default="spatial_explode", choices=("pure_rotation", "spatial_explode", "keynote_showcase"))
-    parser.add_argument("--surface-style", default="matte_surface", choices=("matte_surface", "layered_glass", "minimal"))
+    parser.add_argument("--live-mode", default=None, choices=("auto", "native_3d", "native_glb", "video_bridge"))
+    parser.add_argument("--choreography", default=None, choices=("pure_rotation", "spatial_explode", "keynote_showcase"))
+    parser.add_argument("--surface-style", default=None, choices=("matte_surface", "layered_glass", "minimal"))
     parser.add_argument("--no-lighting", action="store_true")
     ns = parser.parse_args()
     build(
@@ -239,5 +239,5 @@ if __name__ == "__main__":
         live_mode=ns.live_mode,
         choreography=ns.choreography,
         surface_style=ns.surface_style,
-        lighting=not ns.no_lighting,
+        lighting=False if ns.no_lighting else None,
     )

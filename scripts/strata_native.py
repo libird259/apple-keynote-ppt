@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
 
-import av
 from lxml import etree
 from PIL import Image
 from pptx.oxml.ns import qn
@@ -244,10 +243,10 @@ def select_render_mode(
 ) -> tuple[str, str]:
     """Select the concrete STRATA live render route and return (resolved_mode, reason)."""
     req = requested.strip().lower()
-    valid = ("auto", "native_3d", "native_glb", "video_bridge", "continuous_video")
+    valid = ("auto", "native_3d", "native_glb", "video_bridge")
     if req not in valid:
         raise InvalidParameterError(f"Unsupported render mode {requested!r}; expected one of {valid}")
-    if com_available is None:
+    if req == "native_glb" and com_available is None:
         com_available = is_powerpoint_available()
 
     if req == "auto":
@@ -266,9 +265,7 @@ def select_render_mode(
 
     if req == "native_3d":
         return ("native_3d", "Explicit native_3d OOXML <a:scene3d> rotation Morph.")
-    if req == "video_bridge":
-        return ("video_bridge", "Explicit click-triggered continuous video_bridge route.")
-    return ("continuous_video", "Explicit continuous full-film route.")
+    return ("video_bridge", "Explicit click-triggered continuous video_bridge route.")
 
 
 def _encode_png_bytes(img: Image.Image) -> bytes:
@@ -278,6 +275,8 @@ def _encode_png_bytes(img: Image.Image) -> bytes:
 
 
 def _render_clip(stage: SpatialStage, t_start: float, t_end: float, duration_sec: float, fps: int, out_mp4: Path) -> tuple[Path, Image.Image, Image.Image, int]:
+    import av
+
     count = max(8, round(duration_sec * fps))
     first_img: Image.Image | None = None
     last_img: Image.Image | None = None
@@ -319,10 +318,15 @@ def build_native_3d_deck(
     out.parent.mkdir(parents=True, exist_ok=True)
     resolved_mode, reason = select_render_mode(
         mode,
-        multi_layer=(choreography == "spatial_explode" and not single_panel),
+        multi_layer=(choreography != "pure_rotation" and not single_panel),
     )
 
     if resolved_mode == "video_bridge":
+        if stage.choreography != choreography:
+            from copy import copy
+
+            stage = copy(stage)
+            stage.choreography = choreography
         return _build_video_bridge_deck(
             stage,
             out,
@@ -339,9 +343,9 @@ def build_native_3d_deck(
     # animating only <a:scene3d>/<a:camera>/<a:rot>.
     deck = DeckBuilder("STRATA")
     sw_in, sh_in = deck.sw, deck.sh
-    # 80% centered 16:9 panel so 30 deg rotation stays generously within slide bounds
-    panel_w = sw_in * 0.80
-    panel_h = sh_in * 0.80
+    # 74% centered 16:9 panel so 30 deg rotation stays generously within slide bounds
+    panel_w = sw_in * 0.74
+    panel_h = sh_in * 0.74
     panel_x = (sw_in - panel_w) * 0.5
     panel_y = (sh_in - panel_h) * 0.5
 
@@ -351,13 +355,11 @@ def build_native_3d_deck(
     else:
         layer_assets = [("!!strata_0", _encode_png_bytes(stage.base_plate.convert("RGBA")))]
         for row in stage.layers:
-            full = Image.new("RGBA", stage.size, (16, 16, 25, 0))
             a, b, c, d = row["crop_px"]
-            full.paste(row["tile"].convert("RGBA"), (a, b))
-            # Pre-bleed margin around the cropped rectangle
             pre = _prebleed_tile(row["tile"], pad=4)
             layer_canvas = Image.new("RGBA", stage.size, (16, 16, 25, 0))
-            layer_canvas.paste(pre.crop((0, 0, pre.width, pre.height)), (max(0, a - 4), max(0, b - 4)))
+            # Pillow clips the bleed at the boundary without shifting the tile.
+            layer_canvas.paste(pre, (a - 4, b - 4))
             # Keep exact crop alpha=255 and zero outside
             alpha = Image.new("L", stage.size, 0)
             alpha.paste(255, (a, b, c, d))
@@ -423,6 +425,10 @@ def _build_native_glb_deck(
 
         shell = shutil.which("powershell") or shutil.which("pwsh")
         assert shell is not None
+        # Escape embedded apostrophes in PowerShell single-quoted path literals.
+        def literal(path):
+            return str(path.resolve()).replace("'", "''")
+
         ps_code = f"""
 $ErrorActionPreference = 'Stop'
 $existing = @(Get-Process -Name 'POWERPNT' -ErrorAction SilentlyContinue)
@@ -437,8 +443,8 @@ try {{
   $pres = $ppt.Presentations.Add(0)
   $pres.PageSetup.SlideWidth = 960; $pres.PageSetup.SlideHeight = 540
   $s1 = $pres.Slides.Add(1, 12)
-  $bg = $s1.Shapes.AddPicture('{bg_path}', 0, -1, 0, 0, 960, 540); $bg.Name = '!!studio::bg'
-  $m = $s1.Shapes.Add3DModel('{glb_path}', 0, -1, 96, 54, 768, 432)
+  $bg = $s1.Shapes.AddPicture('{literal(bg_path)}', 0, -1, 0, 0, 960, 540); $bg.Name = '!!studio::bg'
+  $m = $s1.Shapes.Add3DModel('{literal(glb_path)}', 0, -1, 96, 54, 768, 432)
   $m.Name = '!!strata_panel_3d'
   $m.Model3D.ResetModel(-1)
   $s2 = $s1.Duplicate().Item(1)
@@ -449,7 +455,7 @@ try {{
   $s3 = $s1.Duplicate().Item(1); $s3.MoveTo(3)
   $s3.SlideShowTransition.EntryEffect = 3954
   $s3.SlideShowTransition.Duration = {duration_ms / 1000.0}
-  $pres.SaveAs('{out.resolve()}')
+  $pres.SaveAs('{literal(out)}')
 }} finally {{
   if ($pres) {{ try {{ $pres.Close() }} catch {{}} }}
   if ($started -and $ppt -and $ppt.Presentations.Count -eq 0) {{ try {{ $ppt.Quit() }} catch {{}} }}
@@ -485,7 +491,7 @@ def _build_video_bridge_deck(
     fps: int,
     segment_sec: float,
 ) -> dict[str, Any]:
-    """Route C: click-triggered continuous 1080p60 bridge with exact 0-diff static holds."""
+    """Route C: click-triggered continuous 1080p60 bridge with matching source poses at static holds."""
     deck = DeckBuilder("STRATA")
     with tempfile.TemporaryDirectory(prefix="strata_bridge_") as td:
         td_path = Path(td)

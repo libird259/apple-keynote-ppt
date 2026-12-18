@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.2.0"
+  version: "3.2.1"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.2.0 — PRISM · 棱镜
+# apple-keynote-ppt v3.2.1 — PRISM · 棱镜
 
 ## Purpose
 
@@ -24,6 +24,10 @@ Create editable PowerPoint decks, preserve supplied facts and plan where
 the audience should look across each transition. Choose one content route
 (A–C), then combine it with the required style and playback routes (D–I).
 Start with the smallest working deck. Read the linked guides as needed.
+
+On non-Windows hosts, supply slide PNGs and the matching recording for Tier 2
+and Tier 3 checks. Mark missing evidence as unverified. Use Windows desktop
+PowerPoint for COM export and live navigation tests.
 
 ## Task routing
 

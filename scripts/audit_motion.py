@@ -482,6 +482,8 @@ def audit_motion(
         keyframes.append(keys)
         if any(s.name.startswith("!!level_slider_") for s in slide_shapes[k]):
             wanted.update(range(t0,t1+1,max(1,(t1-t0)//22)))
+        if is_strata_deck and tr_infos[k + 1].is_morph:
+            wanted.update(range(t0, t1 + 1))
         wanted.update((t0, t1))
         wanted.update(idx for _,idx in keys)
     for i, _, _ in dropouts:
@@ -642,8 +644,11 @@ def audit_motion(
             review_timestamps.append(stamp(t50))
 
         strata_res = None
-        if is_strata_deck and span >= 2:
-            strata_res = audit_spatial_transition(mp4, window=(t0, t1), expected_3d=tr_b.is_morph, decode_width=480)
+        if is_strata_deck and tr_b.is_morph and span >= 2:
+            strata_res = audit_spatial_transition(
+                [frames[i] for i in range(t0, t1 + 1)], window=(0, t1 - t0), expected_3d=True
+            )
+            strata_res["frame_origin"] = t0
             if not strata_res["checks"].get("crossfade_detection", True) or not strata_res["checks"].get("ghosting_detection", True):
                 review_timestamps.append(stamp(t50))
                 findings.append(
