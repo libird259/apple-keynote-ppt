@@ -1,32 +1,46 @@
-# RELAY (v3.3.0 Candidate)
+# RELAY · v3.3.0
 
-> Candidate extension over `v3.2.1 STRATA KINETIC`. Keep `SKILL.md` version at `3.2.1` until final release sign-off.
+Choose the object the audience should follow. Give it one stable name and a meaningful local anchor. Track the feature inside the picture, including crop and tilt. These are design coordinates. The toolkit does not measure eye movements.
 
-## Design principles
+## Start with a brief
 
-1. **Follow content, not container boxes**: assign explicit `lead_actor` and normalized `local_anchor` `(u, v)` resolved through crop, scale, rotation, and group transforms via `resolve_anchor_to_slide()`.
-2. **One click, one move (Live decks)**: live presenter decks contain `0` bridge slides, `0` auto-advance `advTm` timers, `0` embedded video bridges, and `0` `clickEffect` entrance/exit blockers, preserving `reverse_ok=True` in desktop PowerPoint SlideShow.
-3. **Never fabricate continuity**: `check_actor_identity()` rejects decorative prefixes (`!!glow`, `!!bg_`), missing/duplicate names, empty text boxes, and non-3D bitmap `sha1` swaps on stationary geometry.
-4. **Local monotony checks**: `audit_continuity()` preserves all 13 legacy metrics while emitting non-blocking `LOCAL_FAMILY_CLUSTER` (e.g. 4+ consecutive `zoom` family beats) and `LOCAL_PACING_FLATNESS` (`>= 5` timed transitions within `<= 100 ms` spread, unmasked by long closing tails), plus separating `declared_timing_summary` from `measured_timing_summary`.
+Use a single source image per slide and an optional title. The following uses a bundled board image. Run from the skill root.
 
-## Mainline RELAY capabilities (verified on Windows PowerPoint 16.0 Build 20625)
+```python
+from scripts import DeckBuilder, PresentationBrief, SlideInput, verify_saved_relay_pptx
 
-| Capability | Public Entrypoint | Verified Limits & Behavior |
-| :--- | :--- | :--- |
-| **Optical Scan** | `add_optical_scan_slide()`, `compute_scan_crop()`, `measure_optical_scan_drift()` | Dimmed base `::base` + aligned top crop `::scan_win` (`ellipse` default, `rect` fallback). Measured crosshair interior drift: `ellipse` `mean=0.729 px / max=1.414 px`; `rect` `mean=0.397 px / max=1.414 px` (`<= 2.0 px`, 100% coverage). |
-| **Canvas Glide** | `add_canvas_glide_chapter()` | 2–6 shared-canvas crop stops with translucent scrims and optional `±4°` overscanned (`1.08x`) graphic tilt that levels to `0°` at reading stops. Pair separately with `inject_scene3d()` (`same sha1`, fixed bounds, `z=0`) for 3D perspective turns. |
-| **Type Relay** | `analyze_type_relay()`, `apply_type_relay()` | Slide-wide `set_morph(option=...)` safety classifier inspecting **all** matched text shapes on both slides. Preserves decimals/units (`21.4 dBA`), product codes (`AeroCore S1`), combining marks, and line wraps (`byWord`/`byObject`); allows `byChar` only when safe slide-wide. |
-| **Tactile & Optical Layer** | `apply_relay_entrance()`, `add_specular_sheen()`, `add_quiet_ambient_glow()` | Fixed `TimelineAction.scale_cue` to emit `<p:from>/<p:to x="100000">` (`0 px` jump in COM A/B). Secondary entrances use `12–24 px` @ 1080p and `0–60 ms` post-settle delay; sheen/glow disable cleanly without breaking motion or under `reduced_motion=True`. |
+image = "assets/assembly/pcb_m1_chip.png"
+stops = [(0.10, 0.28, 0.30, 0.40), (0.55, 0.28, 0.30, 0.40)]
+brief = PresentationBrief("Board inspection", slides_input=[
+    SlideInput("Inspect the board", assets=[image], relay_scan=box) for box in stops
+])
+deck = DeckBuilder.from_brief(brief)
+deck.save("scan.pptx")
+print(deck.direction_plan.storyboard[0].to_dict())
+print(verify_saved_relay_pptx("scan.pptx")["transitions"])
+```
 
-## Experimental prototypes (isolated — NOT in default routes)
+- **Optical Scan** takes normalized `(left, top, width, height)` inside the image. Match the physical width and height for a circle. Use `add_optical_scan_slide` for explicit dim and bright layers or a rectangular window. Keep the layers registered. Check fixed landmarks throughout the move.
+- **Native turn** uses `relay_turn=(yaw, pitch)` in degrees in place of `relay_scan`. Try `(0, 0)` and `(26, 8)` with the same picture. Keep its bounds fixed. This rotates a flat picture in perspective. For separated layers see [STRATA KINETIC](./strata_kinetic.md).
+- **Canvas Glide** uses `add_canvas_glide_chapter` with 2–6 stops on one source. The default gate adds aspect-aware overscan for up to 4° of tilt. Set `at_rest=True` to level the image for reading. Check the corners yourself when providing a custom gate.
+- **Type Relay** uses `apply_type_relay` on two slides. Morph text matching affects the entire destination slide. Use `byObject` for a reading such as 21.4 dBA. Only try `byChar` for short related words. Inspect repeated letters, CJK, line breaks, units and all other captions at the midpoint.
+- **Secondary motion** can follow with `apply_relay_entrance`. Start with 12–24 px at 1080p and 0–60 ms delay. Test `scale_cue=0.98` only on larger cards. Keep sheen optional. A static halo can travel between slides and stays still during narration.
 
-- **Optical Rack Focus (`exp1_rack_focus`)**: swapping sharp and Gaussian-blurred PNGs across Morph causes mid-transition crossfade ghosting and grayed text contours. Rejected from default routes; use clean opacity/luminance step-down instead.
-- **6-Blade Mechanical Iris (`exp2_mechanical_iris`)**: keeps tracked center dial unmasked (`reverse_ok=True`, `min_center_luma=40.3`), but rectangular blade overlaps produce visible seam geometry quirks during arbitrary angles. Remains isolated under `examples/relay/run_p2_experiments.py`.
+## Build and check
 
-## QA & Post-save verification
+```powershell
+python examples/motion_showcase/build_motion_showcase.py --relay --no-blender --no-com --out-dir build/relay
+python examples/relay/build_relay_demos.py --no-blender --out-dir build/330-review/candidate --proof-dir build/330-review/proof
+```
 
-- `verify_saved_relay_pptx(path)` re-opens saved `.pptx` packages to verify real `sha1`, `<a:srcRect>`, `<a:scene3d>`, text runs, and `<p159:morph/@option>`.
-- `measure_all_transitions_pts(pptx, mp4)` measures **every** decoded transition window independently (including the final slide) by actual PTS and MAD.
-- `check_live_deck_click_discipline(pptx)` enforces 0 bridges, 0 timers, 0 video, and 0 `clickEffect` blockers on live decks.
-- `check_duplicate_metric_residue(chart_png)` catches baked numeric residue left inside charts after editable metric lift.
-- Untested platforms: macOS PowerPoint, Apple Keynote, PowerPoint Online, LibreOffice Impress.
+The first command writes four native decks using bundled images. The second requests Windows PowerPoint exports and slideshow checks when available. Add `--reduced-motion` for calm copies. Keep output folders separate. A missing COM report means playback remains unverified.
+
+1. Run `verify_saved_relay_pptx` and inspect actual crops, source hashes, camera angles and rejected actors. Check that each measurement is editable and disappears from the source when it moves. Ghost labels baked into bitmaps need a visual or region-specific check.
+2. Use `audit_continuity` with the showcase profile for the full 20 slides and the standard profile for short chapters. Review local repetition advisories separately. A moving glow alone cannot establish continuity.
+3. Run `scripts.relay_qa.check_live_deck_click_discipline` on manual decks. Check the click sequence, reverse and jump in Slide Show. An immediate second input may finish the current move. A reverse command after 120 ms sometimes stayed on page 2 of a two-page sample.
+4. Compare `measure_all_transitions_pts` with the actual PowerPoint export. The detector groups local and full-frame motion by timestamp. Missing or extra windows fail verification. Equal counts alone cannot establish slide identity. Inspect first, middle and final frames of every transition, especially subtle camera turns. Static PNGs cannot establish motion quality.
+5. For extended tests with PyAV and desktop PowerPoint, run the [scan calibration](../examples/relay/run_p1_calibration.py), [optical experiments](../examples/relay/run_p2_experiments.py), the second command above and the [proof builder](../examples/relay/build_p4_proof_pack.py). An optional older baseline pair is used only for comparison. The synthetic rotation control tests the detector separately from PowerPoint playback.
+
+## Scope
+
+The sample decks were checked on Windows desktop PowerPoint. macOS, PowerPoint for the web, Apple Keynote and LibreOffice were not tested. Native pictures and text remain separate objects. A bitmap's internal UI is still a bitmap. Rack focus can leave a double contour and the mechanical iris can show seams. Both remain experimental and are excluded from default routing.

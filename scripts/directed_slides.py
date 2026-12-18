@@ -311,12 +311,53 @@ class _Stage:
             return False
         return True
 
+    def relay_picture(self):
+        """Place a registered scan or a native turn at a stable contain-fit gate."""
+        from pptx.oxml.xmlchemy import OxmlElement
+
+        from .relay_engine import add_optical_scan_slide
+        from .strata_native import inject_scene3d
+
+        c = self.content
+        src, key = c.assets[0], self.spec.subjects[0]
+        with Image.open(src) as im:
+            iw, ih = im.size
+        scale = min(self.w / iw, (self.h - 1.45) / ih)
+        if c.relay_turn is not None:
+            scale *= 0.82
+        w, h = iw * scale, ih * scale
+        x, y = (self.w - w) / 2, (self.h + 1.2 - h) / 2
+        gate = (x, y, w, h)
+        self.text((0.65, 0.16, self.w - 1.30, 0.92), c.title, 32, center=True)
+        if c.relay_scan is not None:
+            u, v, du, dv = c.relay_scan
+            box = (x + u * w, y + v * h, du * w, dv * h)
+            scan = add_optical_scan_slide(self.slide, src, actor=key, base_box=gate, scan_box=box)
+            lum = OxmlElement("a:lum")
+            lum.set("bright", "-52000")
+            scan["base"]._element.blipFill.blip.append(lum)
+            pic = scan["window"]
+            key, gate = pic.name, box
+            self.spec.subjects[0] = self.spec.visual_hero = key
+            self.render_path = "optical_scan"
+        else:
+            pic = self.slide.shapes.add_picture(str(src), *(Inches(v) for v in gate))
+            pic.name = key
+            if not self.deck.reduced_motion and not c.must_be_static:
+                inject_scene3d(pic, yaw_deg=c.relay_turn[0], pitch_deg=c.relay_turn[1])
+                self.render_path = "native_camera_turn"
+            else:
+                self.render_path = "static_panel"
+        self.crops[key], self.boxes[key] = window(pic), gate
+
     def draw(self):
         c = self.content
         if c.text_motion:
             # A geometry-free title can be drawn after final dwell allocation.
             return self
-        if c.series:
+        if c.relay_scan is not None or c.relay_turn is not None:
+            self.relay_picture()
+        elif c.series:
             self.chart()
             self.render_path = "chart_bars"
         elif c.assets:
@@ -343,6 +384,20 @@ def _validate(items):
         raise InvalidParameterError("Supply slides_input to render. Use ArtDirector.design for an outline.")
     for i, c in enumerate(items, 1):
         prism.validate_ui(c)
+        if c.relay_scan is not None or c.relay_turn is not None:
+            if len(c.assets) != 1 or (c.relay_scan is not None and c.relay_turn is not None) or any((
+                c.series, c.summary, c.metrics, c.specs, c.points, c.ui_region, c.ui_lens, c.ui_panel,
+                c.ui_nodes, c.ui_tap, c.ui_input, c.text_motion,
+            )):
+                raise InvalidParameterError("RELAY takes one picture, an optional title and exactly one pose")
+            if c.relay_scan is not None:
+                if len(c.relay_scan) != 4 or not all(math.isfinite(v) for v in c.relay_scan):
+                    raise InvalidParameterError("relay_scan needs normalized x, y, width, height")
+                x, y, w, h = c.relay_scan
+                if min(x, y) < 0 or min(w, h) <= 0 or x + w > 1 or y + h > 1:
+                    raise InvalidParameterError("relay_scan must lie inside the picture")
+            if c.relay_turn is not None and (len(c.relay_turn) != 2 or not all(math.isfinite(v) for v in c.relay_turn)):
+                raise InvalidParameterError("relay_turn needs finite yaw and pitch angles")
         if c.content_kind.lower().strip() == "interface" and (len(c.assets) != 1 or c.series):
             raise InvalidParameterError("An interface slide needs exactly one screenshot")
         if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
@@ -410,6 +465,19 @@ def render_brief(deck, items, plan, *, auto_advance):
     from .transition_planner import motion_family_for
 
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
+        if any(s.content.relay_scan is not None or s.content.relay_turn is not None for s in (left, right)):
+            beat.prev_hero, beat.next_hero = left.spec.visual_hero, right.spec.visual_hero
+            beat.persisting_actors = [key for key in left.spec.subjects if key in right.spec.subjects]
+            beat.exiting_actors = [key for key in left.spec.subjects if key not in beat.persisting_actors]
+            beat.entering_actors = [key for key in right.spec.subjects if key not in beat.persisting_actors]
+            if (left.render_path == right.render_path and left.render_path in ("optical_scan", "native_camera_turn")
+                    and beat.prev_hero == beat.next_hero and not deck.reduced_motion
+                    and not left.content.must_be_static and not right.content.must_be_static):
+                beat.transition_kind = "morph"
+                beat.handoff_actor = beat.next_hero
+                beat.duration_ms = 820 if left.render_path == "optical_scan" else 1050
+                beat.reason, beat.fallback_reason = "explicit_relay", ""
+                beat.intended_pace = f"{plan.motion_intensity.value}:{beat.duration_ms}ms"
         if beat.transition_kind != "morph":
             beat.resolved_path = beat.transition_kind
             if not beat.fallback_reason:
@@ -433,17 +501,17 @@ def render_brief(deck, items, plan, *, auto_advance):
             lb, rb = left.boxes[key], right.boxes[key]
             box_moved = max(abs(a - b) for a, b in zip(lb, rb)) >= 0.10
             if not ident["verified"] and not (
-                box_moved and ident["fallback_reason"] == "picture_sha1_mismatch_without_native_3d"
+                box_moved and key.startswith(("!!prism_", "!!panel_", "!!lens_", "!!workspace_", "!!shell_"))
+                and ident["fallback_reason"] == "picture_sha1_mismatch_without_native_3d"
             ):
                 rejected_reasons[key] = ident["fallback_reason"]
                 continue
+            motion = classify(left.crops[key], right.crops[key]) if key in left.crops and key in right.crops else None
             if box_moved:
                 moving.append(key)
-            elif key in left.crops and key in right.crops:
-                motion = classify(left.crops[key], right.crops[key])
-                if motion:
-                    moving.append(key)
-                    crop_moves[key] = motion
+            elif motion:
+                moving.append(key)
+                crop_moves[key] = motion
             elif ident.get("kind") == "picture" and ident.get("scene3d_rot_deg", 0.0) >= 1.0 and ident.get("same_sha1"):
                 moving.append(key)
                 rot3d_moves[key] = "camera_rotation_3d"
@@ -461,7 +529,13 @@ def render_brief(deck, items, plan, *, auto_advance):
             beat.lead_actor = key
             beat.resolved_path = "morph"
             beat.eye_path = f"{left.boxes[key]} -> {right.boxes[key]}"
-            if key.startswith("!!phrase_"):
+            if key.endswith("::scan_win"):
+                beat.recommended_transition = "optical_scan"
+                u, v, w, h = left.crops[key]
+                beat.local_anchor = (u + w / 2, v + h / 2)
+                u, v, w, h = right.crops[key]
+                beat.target_local_anchor = (u + w / 2, v + h / 2)
+            elif key.startswith("!!phrase_"):
                 promoted = right.spec.phrase_actors.get(right.content.title) == key
                 beat.recommended_transition = "object_to_typography" if promoted else "typography_to_object"
             elif key in crop_moves:

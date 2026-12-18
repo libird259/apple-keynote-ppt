@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import zipfile
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -46,32 +47,66 @@ def measure_all_transitions_pts(
     expected_count = max(0, len(prs.slides) - 1)
 
     pts_list: list[float] = []
-    frames: list[np.ndarray] = []
-    lumas: list[float] = []
-    true_black_flags: list[bool] = []
-    for _, pts, rgb in iter_frames(Path(mp4_path), width=decode_width):
-        pts_list.append(float(pts))
-        frames.append(rgb)
-        mean_lu = float(rgb.mean())
-        p99_lu = float(np.percentile(rgb, 99.0))
-        lumas.append(mean_lu)
-        true_black_flags.append(bool(mean_lu < 4.0 and p99_lu < 18.0))
-
     mads: list[float] = []
-    for a, b in zip(frames, frames[1:]):
-        mads.append(float(np.mean(np.abs(b.astype(np.float32) - a.astype(np.float32)))))
+    activity: list[float] = []
+    lumas: list[float] = []
+    black_frames: list[int] = []
+    jump_frames: list[int] = []
+    # Keep only a rolling triple. A one-frame excursion is two large differences
+    # with a near return to the position *before* the spike, even mid-transition.
+    older = previous = None
+    recent: deque[tuple[float, np.ndarray]] = deque(maxlen=30)
+    for i, pts, rgb in iter_frames(Path(mp4_path), width=decode_width):
+        pts_list.append(float(pts))
+        mean_lu = float(rgb.mean())
+        lumas.append(mean_lu)
+        if mean_lu < 4.0 and np.percentile(rgb, 99.0) < 18.0:
+            black_frames.append(i)
+        current = rgb.astype(np.int16)
+        if previous is not None:
+            diff = np.abs(current - previous)
+            mad = float(diff.mean())
+            mads.append(mad)
+            # A small, slowly turning object can be invisible in a slide-wide
+            # average. Pool local evidence without changing cut/jump thresholds.
+            th, tw = diff.shape[0] // 3, diff.shape[1] // 3
+            score = mad
+            if th and tw and 0.10 <= mad <= 0.45:
+                tiles = diff[:th * 3, :tw * 3].reshape(3, th, 3, tw, 3)
+                score = max(mad, float(tiles.mean(axis=(1, 3, 4)).max()) / 3)
+            # Low-contrast camera turns can accumulate substantial movement
+            # over 100 ms even when no individual frame is conspicuous.
+            while recent and pts - recent[0][0] > 0.11:
+                recent.popleft()
+            if recent and pts - recent[0][0] >= 0.075 and 0.12 <= mad <= 0.45:
+                sustained = float(np.abs(current[::2, ::2] - recent[0][1]).mean())
+                score = max(score, sustained / 1.6)
+            activity.append(score)
+            if older is not None and min(mads[-2:]) >= 8.0:
+                if np.abs(current - older).mean() < 0.3 * min(mads[-2:]):
+                    jump_frames.append(i - 1)
+        recent.append((pts, current[::2, ::2].copy()))
+        older, previous = previous, current
 
-    # Also catch isolated single-frame hard-cut spikes >= 8.0 even if surrounding motion is 0
-    raw_islands = _motion_islands(mads, mad_thresh=0.45, merge_gap=8)
+    # Group short decelerations inside the same gesture by elapsed time.
+    raw_islands: list[tuple[int, int]] = []
+    for start, stop in _motion_islands(activity, merge_gap=0):
+        if raw_islands and pts_list[start] - pts_list[raw_islands[-1][1]] <= 0.32:
+            raw_islands[-1] = (raw_islands[-1][0], stop)
+        else:
+            raw_islands.append((start, stop))
     islands: list[tuple[int, int]] = []
     for a, b in raw_islands:
         seg = mads[a:b]
-        active_cnt = sum(1 for v in seg if v > 0.45)
+        active_cnt = sum(1 for v in activity[a:b] if v > 0.45)
         peak = max(seg) if seg else 0.0
         if active_cnt >= 3 or peak >= 8.0:
-            islands.append((a, min(len(frames) - 1, b)))
+            islands.append((a, min(len(pts_list) - 1, b)))
 
-    # If PowerPoint pause frames happen to split or miss none-transitions, report honestly
+    # Re-decode just the three samples needed for each contour estimate.
+    wanted = {i for a, b in islands for i in (a, (a + b) // 2, b)}
+    frames = {i: rgb for i, _, rgb in iter_frames(Path(mp4_path), width=decode_width, wanted=wanted)} if wanted else {}
+    aligned = len(islands) == expected_count
     window_reports: list[dict[str, Any]] = []
     for idx in range(expected_count):
         tr = transitions_meta[idx + 1]
@@ -83,18 +118,19 @@ def measure_all_transitions_pts(
             dur_ms = round((pts1 - pts0) * 1000.0, 1)
             peak_mad = round(max(seg_mads) if seg_mads else 0.0, 3)
             mean_mad = round(sum(seg_mads) / max(1, len(seg_mads)), 3)
-            active_f = sum(1 for v in seg_mads if v > 0.45)
+            active_f = sum(1 for v in activity[f0:f1] if v > 0.45)
             f_mid = (f0 + f1) // 2
             de_mid = round(double_edges(frames[f0], frames[f_mid], frames[f1]), 4) if f1 > f0 + 2 else 0.0
             post_pop = round(mads[f1], 3) if f1 < len(mads) else 0.0
             min_luma = round(min(lumas[f0 : f1 + 1]), 2)
-            hard_cut = bool(active_f <= 3 and peak_mad >= 8.0 and tr.cut_intent != "static")
-            single_frame_jump = bool(post_pop > 18.0 and peak_mad > 18.0 and active_f <= 2)
+            dominant = active_f <= 3 or peak_mad > 0.65 * sum(seg_mads)
+            hard_cut = bool(dominant and peak_mad >= 8.0 and tr.cut_intent != "static")
+            single_frame_jump = any(f0 < i < f1 for i in jump_frames)
             window_reports.append(
                 {
                     "from_slide": idx + 1,
                     "to_slide": idx + 2,
-                    "status": "measured",
+                    "status": "measured" if aligned else "unverified_window_assignment",
                     "declared_kind": tr.kind,
                     "declared_duration_ms": tr.duration_ms,
                     "start_frame": f0,
@@ -104,6 +140,7 @@ def measure_all_transitions_pts(
                     "measured_duration_ms": dur_ms,
                     "active_motion_frames": active_f,
                     "peak_mad": peak_mad,
+                    "peak_frame": f0 + int(np.argmax(seg_mads)) + 1,
                     "mean_mad": mean_mad,
                     "double_contour_mid": de_mid,
                     "post_transition_pop_mad": post_pop,
@@ -130,13 +167,14 @@ def measure_all_transitions_pts(
     if not last_cov:
         unverified.append("final_transition_window_unverified")
 
-    black_frames = [i for i, flag in enumerate(true_black_flags) if flag]
+    if not all(np.isfinite(pts_list)) or any(b <= a for a, b in zip(pts_list, pts_list[1:])):
+        unverified.append("invalid_presentation_timestamps")
     hard_cuts = [w["to_slide"] for w in window_reports if w.get("hard_cut_suspect")]
     jumps = [w["to_slide"] for w in window_reports if w.get("single_frame_jump")]
     return {
         "pptx": str(Path(pptx_path).resolve()),
         "mp4": str(Path(mp4_path).resolve()),
-        "total_frames": len(frames),
+        "total_frames": len(pts_list),
         "total_duration_sec": round(pts_list[-1] - pts_list[0], 3) if len(pts_list) >= 2 else 0.0,
         "expected_transitions": expected_count,
         "detected_motion_windows": len(islands),
@@ -144,8 +182,9 @@ def measure_all_transitions_pts(
         "black_frames": black_frames,
         "hard_cut_targets": hard_cuts,
         "single_frame_jumps": jumps,
+        "jump_frame_indices": jump_frames,
         "unverified_checks": unverified,
-        "passed": bool(last_cov and not black_frames and not hard_cuts and not jumps),
+        "passed": bool(not unverified and not black_frames and not hard_cuts and not jump_frames),
         "transitions": window_reports,
         "manual_review": [
             "manual review: Verify smoothness and zero subtle edge shimmer at 25%/50%/75% keyframe strips.",
@@ -159,6 +198,7 @@ def check_live_deck_click_discipline(pptx_path: str | Path) -> dict[str, Any]:
     prs = Presentation(str(pptx_path))
     bridges: list[int] = []
     timers: list[int] = []
+    disabled_click: list[int] = []
     videos: list[int] = []
     extra_clicks: list[int] = []
     unplanned_cuts: list[int] = []
@@ -169,6 +209,8 @@ def check_live_deck_click_discipline(pptx_path: str | Path) -> dict[str, Any]:
         tr = inspect_transition(slide)
         if tr.adv_tm_ms is not None:
             timers.append(idx)
+        if tr.adv_click is False:
+            disabled_click.append(idx)
         if slide_has_video(slide):
             videos.append(idx)
         if idx > 1 and not tr.has_visual_effect and tr.cut_intent != "static":
@@ -179,12 +221,13 @@ def check_live_deck_click_discipline(pptx_path: str | Path) -> dict[str, Any]:
             if clicks:
                 extra_clicks.append(idx)
 
-    passed = not (bridges or timers or videos or extra_clicks or unplanned_cuts)
+    passed = not (bridges or timers or disabled_click or videos or extra_clicks or unplanned_cuts)
     return {
         "pptx": str(Path(pptx_path).resolve()),
         "slide_count": len(prs.slides),
         "bridge_slides": bridges,
         "timed_auto_advance_slides": timers,
+        "disabled_advance_slides": disabled_click,
         "embedded_video_slides": videos,
         "extra_click_effect_slides": extra_clicks,
         "unplanned_hard_cut_slides": unplanned_cuts,

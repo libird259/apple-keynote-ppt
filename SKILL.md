@@ -12,11 +12,11 @@ description: >-
   请求制作苹果发布会风格 PPT、流畅空间转场、产品展示或连续运镜时使用本技能。
 license: MIT
 metadata:
-  version: "3.2.1"
+  version: "3.3.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
-# apple-keynote-ppt v3.2.1 — PRISM · 棱镜
+# apple-keynote-ppt v3.3.0 — RELAY · 接力
 
 ## Purpose
 
@@ -50,9 +50,10 @@ Match the situation before generating anything.
   For a spatial page reveal, use [STRATA KINETIC](./references/strata_kinetic.md)
   (`Stage.live` native `<a:scene3d>` rotation Morph, `video_bridge` staggered
   depth, or 1080p60 `SpatialStage`), preview the oblique poses, then render.
-  For candidate cross-slide **RELAY** workflows (Optical Scan crop windows,
-  shared-space Canvas Glide, and editable Type Relay with slide-wide numeric/CJK
-  guards), see [RELAY](./references/relay.md) and `scripts/relay_engine.py`.
+  For [RELAY](./references/relay.md), use `SlideInput.relay_scan` to inspect one
+  image or `relay_turn` to rotate a fixed panel. Use Canvas Glide for a shared
+  workspace. Keep values editable and use whole-object Morph if word matching
+  pulls unrelated labels into the move. Check the midpoint and final transition.
   Generate live, calm and timed copies with
   `python -m scripts.prism_pipeline story.json`.
   → [art_direction.md](./references/art_direction.md)

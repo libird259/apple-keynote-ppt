@@ -50,7 +50,7 @@ def _font(pt: int):
     return ImageFont.load_default()
 
 
-def _render_companion_ui(path: Path) -> Path:
+def _render_companion_ui(path: Path, *, relay: bool = False) -> Path:
     im = Image.new("RGB", (540, 960), (11, 14, 22))
     d = ImageDraw.Draw(im)
     d.text((38, 48), "AeroCore App", fill=(242, 245, 250), font=_font(30))
@@ -58,8 +58,8 @@ def _render_companion_ui(path: Path) -> Path:
     cx, cy = 270, 290
     d.ellipse([cx - 140, cy - 140, cx + 140, cy + 140], outline=(38, 175, 255), width=12)
     d.ellipse([cx - 120, cy - 120, cx + 120, cy + 120], fill=(20, 25, 38))
-    d.text((cx - 82, cy - 50), "21.4", fill=(245, 247, 252), font=_font(68))
-    d.text((cx - 32, cy + 36), "dBA", fill=(90, 200, 250), font=_font(24))
+    d.text((cx - 82, cy - 50), "48%" if relay else "21.4", fill=(245, 247, 252), font=_font(68))
+    d.text((cx - 32, cy + 36), "Flow" if relay else "dBA", fill=(90, 200, 250), font=_font(24))
     for idx, (lbl, val, col) in enumerate(
         [
             ("Laminar Target", "48% Quiet Mode", (90, 200, 250)),
@@ -67,6 +67,9 @@ def _render_companion_ui(path: Path) -> Path:
             ("M1 Power Draw", "4.2 W Idle", (168, 148, 255)),
         ]
     ):
+        if relay and idx < 2:
+            # The editable slide owns the single telemetry card covering this slot.
+            continue
         y0 = 490 + idx * 138
         d.rounded_rectangle([32, y0, 508, y0 + 114], radius=24, fill=(24, 29, 44), outline=(58, 72, 102), width=2)
         d.text((58, y0 + 20), lbl, fill=(160, 170, 192), font=_font(19))
@@ -76,12 +79,12 @@ def _render_companion_ui(path: Path) -> Path:
     return path
 
 
-def _render_widget_card(path: Path) -> Path:
+def _render_widget_card(path: Path, *, relay: bool = False) -> Path:
     im = Image.new("RGBA", (620, 320), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle([8, 8, 612, 312], radius=34, fill=(20, 27, 42, 255), outline=(66, 185, 255, 235), width=4)
     d.text((42, 34), "LAMINAR FLOW TELEMETRY (DEMO)", fill=(96, 204, 255, 255), font=_font(22))
-    d.text((42, 84), "48% Velocity  •  21.4 dBA", fill=(245, 248, 255, 255), font=_font(44))
+    d.text((42, 84), "Quiet mode" if relay else "48% Velocity  •  21.4 dBA", fill=(245, 248, 255, 255), font=_font(44))
     d.text((42, 154), "Active Stator Phase Cancellation", fill=(165, 175, 195, 255), font=_font(24))
     pts = [(42 + i * 48, 260 - int(22 * ((i * 7 % 5) / 4.0))) for i in range(11)]
     d.line(pts, fill=(52, 211, 153, 255), width=6)
@@ -542,7 +545,7 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument("--no-com", action="store_true")
     ap.add_argument("--no-blender", action="store_true")
-    ap.add_argument("--relay", action="store_true", help="Build RELAY v3.3.0 candidate live/recorded/6-slide decks into out_dir")
+    ap.add_argument("--relay", action="store_true", help="Build RELAY v3.3.0 live/recorded/6-slide decks into out_dir")
     ap.add_argument("--reduced-motion", action="store_true")
     args = ap.parse_args()
     if args.relay:

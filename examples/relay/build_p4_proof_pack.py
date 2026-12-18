@@ -24,6 +24,7 @@ from scripts import (
     audit_continuity,
     check_actor_identity,
     measure_optical_scan_drift,
+    verify_saved_relay_pptx,
 )
 from scripts.frame_scan import iter_frames
 from scripts.morph_engine import set_morph
@@ -77,43 +78,57 @@ def _build_side_by_side_comparison(
     right_pts_range: tuple[float, float] = (0.0, 14.0),
 ) -> None:
     """Assemble clean PIL+PyAV 1920x1080 side-by-side 1x and 0.5x comparison videos without ffmpeg drawtext."""
-    l_frames = [
-        rgb for _, pts, rgb in iter_frames(left_mp4, width=960)
-        if left_pts_range[0] <= pts <= left_pts_range[1]
-    ]
-    r_frames = [
-        rgb for _, pts, rgb in iter_frames(right_mp4, width=960)
-        if right_pts_range[0] <= pts <= right_pts_range[1]
-    ]
-    if not l_frames or not r_frames:
-        return
-    # Match equal length sampled linearly at target duration (~10s @ 30fps or 60fps -> downsample to 300-480 frames cleanly)
-    n = min(max(len(l_frames), len(r_frames)), 480)
-    f_hdr = _font(24)
-    comp_frames: list[np.ndarray] = []
-    canvas_w, canvas_h = 1920, 1080
-    panel_w, panel_h = 944, 531
-    y_top = 280
-    for i in range(n):
-        li = min(len(l_frames) - 1, int(i * len(l_frames) / n))
-        ri = min(len(r_frames) - 1, int(i * len(r_frames) / n))
-        bg = Image.new("RGB", (canvas_w, canvas_h), (10, 12, 18))
-        d = ImageDraw.Draw(bg)
-        l_im = Image.fromarray(l_frames[li]).resize((panel_w, panel_h), Image.Resampling.BILINEAR)
-        r_im = Image.fromarray(r_frames[ri]).resize((panel_w, panel_h), Image.Resampling.BILINEAR)
-        bg.paste(l_im, (12, y_top))
-        bg.paste(r_im, (canvas_w - panel_w - 12, y_top))
-        d.text((20, y_top - 42), left_label, fill=(255, 168, 120), font=f_hdr)
-        d.text((canvas_w - panel_w - 4, y_top - 42), right_label, fill=(110, 225, 255), font=f_hdr)
-        d.text((20, 60), "v3.2.1 Baseline vs. v3.3.0 RELAY Candidate — Beats 12->17", fill=(235, 240, 250), font=_font(30))
-        comp_frames.append(np.asarray(bg, dtype=np.uint8))
+    def samples(path, interval):
+        first, last = interval
+        prev = None
+        n = 0
+        for _, pts, rgb in iter_frames(path, width=960):
+            if pts < first:
+                prev = rgb
+                continue
+            while first + n / 60 < min(pts, last):
+                yield prev if prev is not None else rgb
+                n += 1
+            if pts >= last:
+                return
+            prev = rgb
+        if prev is not None and first + n / 60 <= min(pts, last):
+            yield prev
 
-    _write_mp4_from_frames(comp_frames, out_1x, fps=60)
-    slow_frames = []
-    for cf in comp_frames:
-        slow_frames.append(cf)
-        slow_frames.append(cf)
-    _write_mp4_from_frames(slow_frames, out_05x, fps=60)
+    # Preserve each source's elapsed time. Hold the shorter film on its
+    # last frame. The second stream uses the same samples at half the rate.
+    from itertools import zip_longest
+
+    out_1x.parent.mkdir(parents=True, exist_ok=True)
+    out_05x.parent.mkdir(parents=True, exist_ok=True)
+    title = Image.new("RGB", (1920, 1080), (10, 12, 18))
+    d = ImageDraw.Draw(title)
+    d.text((20, 238), left_label, fill=(255, 168, 120), font=_font(24))
+    d.text((972, 238), right_label, fill=(110, 225, 255), font=_font(24))
+    d.text((20, 60), "v3.2.1 Baseline vs. v3.3.0 RELAY | Slides 12-17", fill=(235, 240, 250), font=_font(30))
+    with av.open(str(out_1x), mode="w") as normal, av.open(str(out_05x), mode="w") as slow:
+        streams = [(target, target.add_stream("libx264", rate=rate)) for target, rate in ((normal, 60), (slow, 30))]
+        for _, stream in streams:
+            stream.width, stream.height, stream.pix_fmt = 1920, 1080, "yuv420p"
+            stream.options = {"crf": "18", "preset": "veryfast"}
+        left, right = samples(left_mp4, left_pts_range), samples(right_mp4, right_pts_range)
+        count = 0
+        for pair in zip_longest(left, right):
+            if count == 0 and any(im is None for im in pair):
+                raise ValueError("No frames in comparison interval")
+            for x, im in zip((12, 964), pair):
+                if im is not None:
+                    title.paste(Image.fromarray(im).resize((944, 531), Image.Resampling.BILINEAR), (x, 280))
+            frame = np.asarray(title)
+            for target, stream in streams:
+                for packet in stream.encode(av.VideoFrame.from_ndarray(frame, format="rgb24")):
+                    target.mux(packet)
+            count += 1
+        if not count:
+            raise ValueError("Empty comparison")
+        for target, stream in streams:
+            for packet in stream.encode(None):
+                target.mux(packet)
 
 
 def _save_transition_strips_and_worst_crop(
@@ -122,44 +137,38 @@ def _save_transition_strips_and_worst_crop(
     strips_dir: Path,
     prefix: str,
 ) -> list[dict[str, Any]]:
-    frames = [rgb for _, _, rgb in iter_frames(mp4_path, width=960)]
     strips_dir.mkdir(parents=True, exist_ok=True)
     saved: list[dict[str, Any]] = []
-    # Pick representative measured windows: first, middle chapter, and final transition!
     measured = [w for w in pts_report["transitions"] if w["status"] == "measured"]
     if not measured:
         return saved
-    picks = []
+    pcts = [0.0, 0.10, 0.25, 0.50, 0.75, 0.90, 1.0]
+    wanted = {round(w["start_frame"] + p * (w["end_frame"] - w["start_frame"])) for w in measured for p in pcts}
+    wanted.update(w["peak_frame"] for w in measured)
+    frames = {i: rgb for i, _, rgb in iter_frames(mp4_path, width=960, wanted=wanted)}
     for w in measured:
-        if w["from_slide"] in (1, 12, 13, 14, 15, 16) or w is measured[-1]:
-            picks.append(w)
-    seen = set()
-    for w in picks:
-        key = (w["from_slide"], w["to_slide"])
-        if key in seen:
-            continue
-        seen.add(key)
-        f0, f1 = min(len(frames) - 1, w["start_frame"]), min(len(frames) - 1, w["end_frame"])
-        pcts = [0.0, 0.10, 0.25, 0.50, 0.75, 0.90, 1.0]
+        f0, f1 = w["start_frame"], w["end_frame"]
         tw, th = 320, 180
         strip = Image.new("RGB", (tw * 7, th + 38), (12, 14, 20))
         d = ImageDraw.Draw(strip)
         f = _font(14)
         d.text((10, 8), f"{prefix} S{w['from_slide']:02d}->S{w['to_slide']:02d} ({w['measured_duration_ms']}ms)", fill=(235, 240, 250), font=f)
         for idx, p in enumerate(pcts):
-            fi = min(len(frames) - 1, max(0, round(f0 + p * (f1 - f0))))
+            fi = round(f0 + p * (f1 - f0))
             strip.paste(Image.fromarray(frames[fi]).resize((tw, th), Image.Resampling.BILINEAR), (idx * tw, 36))
             d.text((idx * tw + 8, 42), f"{int(p*100)}% (f{fi})", fill=(255, 224, 90), font=f)
         sp = strips_dir / f"{prefix}_s{w['from_slide']:02d}_to_s{w['to_slide']:02d}_strip.png"
         strip.save(sp)
 
-        # Save worst-frame (midpoint 50%) 1:1 center detail crop
-        f50 = min(len(frames) - 1, (f0 + f1) // 2)
+        # Peak inter-frame change is a review cue, not necessarily a defect.
+        f50 = round(f0 + 0.5 * (f1 - f0))
+        peak = strips_dir / f"{prefix}_s{w['to_slide']:02d}_peak.png"
+        Image.fromarray(frames[w["peak_frame"]]).save(peak)
         h, ww = frames[f50].shape[:2]
         crop = Image.fromarray(frames[f50][h // 6 : (5 * h) // 6, ww // 6 : (5 * ww) // 6])
         cp = strips_dir / f"{prefix}_s{w['from_slide']:02d}_to_s{w['to_slide']:02d}_mid_crop.png"
         crop.save(cp)
-        saved.append({"transition": f"{w['from_slide']}->{w['to_slide']}", "strip": str(sp), "mid_crop": str(cp)})
+        saved.append({"transition": f"{w['from_slide']}->{w['to_slide']}", "strip": str(sp), "mid_crop": str(cp), "peak": str(peak)})
     return saved
 
 
@@ -239,7 +248,7 @@ def run_8_neg_6_pos_calibration(review_root: Path) -> dict[str, Any]:
 
     # N6: Single-frame jump
     jump_mp4 = _write_mp4_from_frames(
-        [np.asarray(flat_img)] * 8 + [np.asarray(shift_img)] * 2 + [np.asarray(flat_img)] * 8,
+        [np.asarray(flat_img)] * 8 + [np.asarray(shift_img)] + [np.asarray(flat_img)] * 8,
         tmp_cal / "neg6_jump.mp4",
         fps=30,
     )
@@ -250,7 +259,7 @@ def run_8_neg_6_pos_calibration(review_root: Path) -> dict[str, Any]:
     jp_pptx = tmp_cal / "neg6.pptx"
     dk_jump.save(jp_pptx)
     pts6 = measure_all_transitions_pts(jp_pptx, jump_mp4, decode_width=320)
-    neg["neg_6_single_frame_jump"] = {"passed": pts6["passed"], "hard_cuts": pts6["hard_cut_targets"], "jumps": pts6["single_frame_jumps"]}
+    neg["neg_6_single_frame_jump"] = {"passed": not bool(pts6["single_frame_jumps"]), "hard_cuts": pts6["hard_cut_targets"], "jumps": pts6["single_frame_jumps"]}
 
     # N7: Local pacing monotony masked by long ending
     dk_plat = DeckBuilder(cache_dir=tmp_cal)
@@ -281,13 +290,16 @@ def run_8_neg_6_pos_calibration(review_root: Path) -> dict[str, Any]:
     neg["neg_8_extra_click_live"] = {"passed": clk_res["passed"], "extra_click_slides": clk_res["extra_click_effect_slides"]}
 
     # --- 6 POSITIVES ---
-    # P1: Stable 3D native turn (Demo A from v3.2.1 review if present, else synthetic continuous 3D turn)
-    demo_a_mp4 = REPO_ROOT / "build" / "321-review" / "native" / "demo_a_pure_rotation_ppt.mp4"
-    if demo_a_mp4.is_file():
-        p1_res = audit_spatial_transition(demo_a_mp4, expected_3d=True, decode_width=480)
-        pos["pos_1_stable_rotation"] = {"passed": p1_res["passed"], "failed": p1_res["failed_checks"], "source": str(demo_a_mp4)}
-    else:
-        pos["pos_1_stable_rotation"] = {"passed": False, "unverified": "demo_a_pure_rotation_ppt.mp4_missing"}
+    # P1 is a deterministic synthetic control. Native playback is checked separately.
+    from scripts.strata_stage import SpatialStage
+
+    stage = SpatialStage(flat_img, [{"box": [0.21, 0.18, 0.59, 0.64], "role": "main_canvas", "height": 135}],
+                         width=640, choreography="pure_rotation")
+    turn = [np.asarray(stage.composite(t), dtype=np.uint8) for t in np.linspace(0.08, 0.48, 28)]
+    p1_res = audit_spatial_transition(turn, reference_bg=stage.background, expected_3d=True)
+    pos["pos_1_stable_rotation"] = {
+        "passed": p1_res["passed"], "failed": p1_res["failed_checks"], "source": "synthetic_pure_rotation",
+    }
 
     # P2: Controlled micro-motion (scale_cue=0.98->1.00 A/B verified)
     ab_json = review_root / "proof" / "experiments" / "p2_experiments_verdict.json"
@@ -351,7 +363,9 @@ def main(*, skip_video_compare: bool = False) -> None:
     proof = review_root / "proof"
     reports = review_root / "reports"
 
+    reports.mkdir(parents=True, exist_ok=True)
     pts_reports = {}
+    mode_log = {}
     inventories = {}
     click_discipline = {}
     strips_index = {}
@@ -364,6 +378,14 @@ def main(*, skip_video_compare: bool = False) -> None:
         ("software_demo", cand / "software_relay_demo.pptx", proof / "software_relay_demo_ppt.mp4"),
     ]
     for label, pptx_p, mp4_p in targets:
+        if label == "baseline_20_live" and not pptx_p.is_file():
+            continue
+        actual = verify_saved_relay_pptx(pptx_p)
+        mode_log[pptx_p.stem] = {
+            "transitions": actual["transitions"],
+            "timers": sum(sl["adv_tm_ms"] is not None for sl in actual["slides"]),
+            "videos": sum(sl["has_video"] for sl in actual["slides"]),
+        }
         if mp4_p.is_file():
             rep = measure_all_transitions_pts(pptx_p, mp4_p, decode_width=480)
             pts_reports[label] = rep
@@ -379,9 +401,10 @@ def main(*, skip_video_compare: bool = False) -> None:
 
     # Side-by-side 1x & 0.5x Baseline (beats 12->17) vs Candidate 6-slide RELAY
     base_mp4 = review_root / "baseline" / "aerocore_s1_live_ppt.mp4"
-    if not skip_video_compare and base_mp4.is_file() and six_mp4.is_file():
+    if (not skip_video_compare and pts_reports.get("baseline_20_live", {}).get("covers_last_transition")
+            and pts_reports.get("candidate_6slide_live", {}).get("covers_last_transition")):
         base_12_17 = [w for w in pts_reports["baseline_20_live"]["transitions"] if w["from_slide"] in (12, 16)]
-        b_start = max(0.0, base_12_17[0]["start_pts_sec"] - 0.8) if base_12_17 else 18.0
+        b_start = max(0.0, base_12_17[0]["start_pts_sec"] - pts_reports["candidate_6slide_live"]["transitions"][0]["start_pts_sec"]) if base_12_17 else 18.0
         b_end = (base_12_17[-1]["end_pts_sec"] + 1.5) if len(base_12_17) >= 2 else 36.0
         _build_side_by_side_comparison(
             base_mp4,
@@ -389,19 +412,12 @@ def main(*, skip_video_compare: bool = False) -> None:
             proof / "compare_baseline_vs_candidate_12_17_1x.mp4",
             proof / "compare_baseline_vs_candidate_12_17_0.5x.mp4",
             left_label="Baseline v3.2.1 (Slides 12->17)",
-            right_label="Candidate v3.3.0 RELAY (Beats 12->17)",
+            right_label="v3.3.0 RELAY (Beats 12->17)",
             left_pts_range=(b_start, b_end),
             right_pts_range=(0.0, 20.0),
         )
 
     calib = run_8_neg_6_pos_calibration(review_root)
-
-    mode_log = {
-        "aerocore_s1_6slide_relay_live": {"mode": "native_morph + optical_type_relay + specular_sheen", "bridges": 0, "videos": 0, "timers": 0, "fallback_reason": None},
-        "aerocore_s1_relay_live": {"mode": "native_morph + optical_scan(ellipse) + type_relay(byWord) + strata_native(scene3d)", "bridges": 0, "videos": 0, "timers": 0, "fallback_reason": None},
-        "aerocore_s1_relay_recorded": {"mode": "timed_native_morph + optical_scan(ellipse) + type_relay(byWord) + strata_native(scene3d)", "bridges": 0, "videos": 0, "timers": 20, "fallback_reason": "recorded_hold_timings_enabled"},
-        "software_relay_demo": {"mode": "native_morph + optical_scan(ellipse) + canvas_glide(tilt_2.8deg) + type_relay(byWord)", "bridges": 0, "videos": 0, "timers": 0, "fallback_reason": None},
-    }
 
     (reports / "per_transition_pts_report.json").write_text(json.dumps(pts_reports, indent=2, ensure_ascii=False), encoding="utf-8")
     (reports / "editable_media_inventory.json").write_text(json.dumps(inventories, indent=2, ensure_ascii=False), encoding="utf-8")

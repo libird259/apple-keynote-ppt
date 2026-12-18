@@ -108,6 +108,8 @@ def prepare(stages, plan):
     cache = {}
     active = {}
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
+        if any(s.content.relay_scan is not None or s.content.relay_turn is not None for s in (left, right)):
+            continue
         if left.content.ui_lens or right.content.ui_lens:
             continue
         if beat.reason != "new_subject" or any(s.content.must_be_static for s in (left, right)):

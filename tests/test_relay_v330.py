@@ -1,4 +1,4 @@
-"""Stage P0-P4 tests for apple-keynote-ppt v3.3.0 RELAY candidate."""
+"""Stage P0-P4 tests for apple-keynote-ppt v3.3.0 RELAY."""
 from __future__ import annotations
 
 import subprocess
@@ -413,3 +413,111 @@ def test_p3_p4_relay_demos_and_qa_without_pyav(tmp_path):
     r_blk = measure_all_transitions_pts(bp, v_blk, decode_width=320)
     assert r_blk["black_frames"]
     assert r_blk["passed"] is False
+
+
+def test_relay_public_brief_uses_actual_poses_and_preserves_static(tmp_path):
+    img = tmp_path / "ui.png"
+    Image.new("RGB", (640, 360), "teal").save(img)
+    for field, poses, expected in [
+        ("relay_scan", [(0.1, 0.25, 0.2, 0.35), (0.6, 0.25, 0.2, 0.35)], "optical_scan"),
+        ("relay_turn", [(0, 0), (26, 8)], "camera_rotation_3d"),
+    ]:
+        for reduced in [False, True]:
+            items = [SlideInput("UI", assets=[img], **{field: pose}) for pose in poses]
+            brief = PresentationBrief("Demo", slides_input=items, reduced_motion=reduced)
+            d = DeckBuilder.from_brief(brief, cache_dir=tmp_path)
+            out = tmp_path / f"{field}_{reduced}.pptx"
+            d.save(out)
+            beat = d.direction_plan.storyboard[0]
+            if reduced:
+                assert beat.transition_kind != "morph"
+                assert "scene3d" not in d.prs.slides[1]._element.xml
+                continue
+            assert beat.recommended_transition == expected
+            assert beat.lead_actor in verify_saved_relay_pptx(out)["transitions"][0]["verified_actors"]
+            if field == "relay_scan":
+                assert round(beat.local_anchor[0], 5) == 0.2 and round(beat.target_local_anchor[0], 5) == 0.7
+
+
+def test_relay_qa_rejects_click_blocked_swaps_and_stale_time_budget(tmp_path):
+    from scripts.art_director import ArtDirector
+
+    dk = DeckBuilder(cache_dir=tmp_path)
+    a, b = dk.new_slide(), dk.new_slide()
+    for i, sl in enumerate((a, b)):
+        img = tmp_path / f"{i}.png"
+        Image.new("RGB", (160, 90), ("red", "blue")[i]).save(img)
+        pic = sl.shapes.add_picture(str(img), Inches(1), Inches(1))
+        pic.name = "!!turn"
+        inject_scene3d(pic, yaw_deg=i * 20)
+    assert not check_actor_identity(a, b, "!!turn")["verified"]
+    set_morph(b, adv_click=False)
+    out = tmp_path / "click_blocked.pptx"
+    dk.save(out)
+    assert check_live_deck_click_discipline(out)["disabled_advance_slides"] == [2]
+    plan = ArtDirector().design(PresentationBrief("Demo", slides_input=[SlideInput("A"), SlideInput("B")]))
+    plan.estimated_duration_min = 0.002
+    plan.balance_timing()
+    assert plan.storyboard[0].resolved_path == "none"
+    assert plan.storyboard[0].fallback_reason == "time_budget"
+
+
+def test_pts_detects_true_single_frame_jump_and_rejects_spare_windows(tmp_path, monkeypatch):
+    import numpy as np
+
+    from scripts import relay_qa
+
+    d = DeckBuilder(cache_dir=tmp_path)
+    d.new_slide()
+    set_morph(d.new_slide())
+    out = tmp_path / "two.pptx"
+    d.save(out)
+
+    def decode(path, width, wanted=None):
+        for i, level in enumerate(levels):
+            if wanted is None or i in wanted:
+                yield i, i / 30, np.full((36, 64, 3), level, dtype=np.uint8)
+
+    monkeypatch.setattr(relay_qa, "iter_frames", decode)
+    levels = [35] * 5 + [180] + [35] * 5
+    jump = measure_all_transitions_pts(out, "test.mp4")
+    assert jump["jump_frame_indices"] == [5] and jump["single_frame_jumps"] == [2]
+    assert not jump["passed"]
+    levels = [35, 37, 39, 41] + [43] * 20 + [45, 47, 49, 51]
+    mismatch = measure_all_transitions_pts(out, "test.mp4")
+    assert mismatch["detected_motion_windows"] == 2
+    assert not mismatch["passed"] and not mismatch["covers_last_transition"]
+
+
+def test_static_lens_is_not_a_passing_motion_calibration(tmp_path, monkeypatch):
+    import numpy as np
+
+    from scripts import frame_scan
+    from scripts.relay_engine import measure_optical_scan_drift
+
+    ref = np.zeros((96, 96, 3), dtype=np.uint8)
+    ref[34:62, 34:62] = 75
+    ref[41:55, 48] = ref[48, 41:55] = 255
+
+    def still(path, width):
+        for i in range(5):
+            yield i, i / 30, ref
+
+    monkeypatch.setattr(frame_scan, "iter_frames", still)
+    report = measure_optical_scan_drift(
+        tmp_path / "static.mp4", Image.fromarray(ref), [(48, 48)],
+        dim_base_image=Image.new("RGB", (96, 96)), window_radius_px=32, margin_px=5, search_r=3,
+    )
+    assert report["max_drift_px"] == 0
+    assert report["travel_px"] == 0 and not report["passed_2px"]
+
+
+def test_character_morph_respects_unchanged_sibling(tmp_path):
+    d = DeckBuilder(cache_dir=tmp_path)
+    a, b = d.new_slide(), d.new_slide()
+    for slide, text in ((a, "FLOW"), (b, "WOLF")):
+        d.text(slide, 1, 1, 4, 1, text, size=42, name="!!word")
+    assert analyze_type_relay(a, b)["selected_option"] == "byChar"
+    for slide in (a, b):
+        d.text(slide, 1, 4, 4, 1, "21.4 dBA", size=42, name="!!reading")
+    assert analyze_type_relay(a, b)["selected_option"] != "byChar"

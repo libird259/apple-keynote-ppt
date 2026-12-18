@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.2.1."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.3.0."""
 
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ class SlideInput:
     ui_lens: dict[str, Any] | None = None
     ui_nodes: list[dict[str, Any]] | None = None
     ui_pace: float = 1.0
+    relay_scan: tuple[float, float, float, float] | None = None  # normalized x, y, width, height
+    relay_turn: tuple[float, float] | None = None  # native yaw, pitch in degrees
 
     def series_text(self):
         return [f"{value} {self.unit}".strip() for _, value in self.series]
@@ -147,6 +149,12 @@ class ArtDirectionPlan:
                 elif ms < 350 and b.transition_kind == "morph":
                     b.transition_kind = b.recommended_transition = "fade"
                     b.handoff_actor, b.reason = "", "time_budget"
+                if b.reason == "time_budget":
+                    b.resolved_path = b.transition_kind
+                    b.motion_family = "cut_or_fade"
+                    b.lead_actor = b.eye_path = ""
+                    b.local_anchor = b.target_local_anchor = None
+                    b.fallback_reason = b.reason
         motion_ms = sum(b.duration_ms for b in self.storyboard)
         holds = _allocate(total - motion_ms - sum(minimum), [s.reading_weight for s in self.slides])
         for i, (si, hold) in enumerate(zip(self.slides, holds)):

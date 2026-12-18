@@ -2,6 +2,14 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.3.0] RELAY · 2026-12-18
+
+- Add registered Optical Scan windows, Canvas Glide stops and editable Type Relay with slide-wide text checks. Keep the original 36-transition gallery available.
+- Expose `SlideInput.relay_scan` and `SlideInput.relay_turn` in the brief renderer. Apply perspective to the same fixed-size picture. Respect reduced motion, static requests and reading-time budgets.
+- Follow one board from inspection into assembly and one editable measurement from chart to headline in AeroCore S1. Include a separate software walkthrough.
+- Inspect saved picture identities, local pacing and repeated moves. Scan actual video timestamps, reject mismatched motion counts and flag isolated frame jumps. Automatic checks still require visual review.
+- Keep rack focus and the mechanical iris experimental. For live presentations, allow the current move to settle before advancing again.
+
 ## [3.2.1] STRATA KINETIC · 2026-12-18
 
 - Reuse the same pictures and change the native PowerPoint 3D camera for rotation. Keep the layers flush in native slides.

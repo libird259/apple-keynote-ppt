@@ -1,4 +1,4 @@
-"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.2.1)."""
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.3.0)."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,7 @@ from .continuity_engine import is_bridge_slide
 from .crop_motion import matched_crop
 from .morph_engine import inspect_transition, slide_has_video
 from .movie_handoff import verify_movie_handoffs
+from .relay_engine import is_decorative_actor
 from .trajectory import trajectory_conflicts
 from .transition_planner import motion_family_for
 
@@ -30,7 +31,7 @@ def _is_decorative_or_stationary(
 ) -> tuple[bool, str]:
     """Return `(True, reason)` if an actor match must be excluded from meaningful subject continuity."""
     name = fa.name
-    if name.startswith(DECORATIVE_PREFIXES):
+    if is_decorative_actor(name):
         return True, "chrome_or_glow"
     if not fa.is_text and not fa.is_picture and fa.w >= sw * 0.92 and fa.h >= sh * 0.85 and abs(fa.x - fb.x) < 0.25 and abs(fa.y - fb.y) < 0.25:
         return True, "full_canvas_backdrop"
@@ -172,10 +173,7 @@ def audit_continuity(
             dist = math.hypot(dx, dy)
             pair_travel += dist
             if reason != "meaningful":
-                if nm.endswith("::scan_win"):
-                    pair_sigs.append("optical_scan")
-                else:
-                    pair_sigs.append(reason)
+                pair_sigs.append(reason)
                 if reason in ("infinite_push_in",):
                     pair_dirs.append("in")
                 elif reason in ("infinite_pull_out",):
@@ -211,7 +209,7 @@ def audit_continuity(
                 runs.append((nm, chain_tracker[nm]))
             chain_tracker[nm].append(sb_num)
 
-        actors = [n for n in shared if not n.startswith(DECORATIVE_PREFIXES)]
+        actors = [n for n in shared if not is_decorative_actor(n)]
         conflicts = trajectory_conflicts(fa_map, fb_map, actors, sw, sh) if tr_b.is_morph else []
         collisions += sum(len(group["pairs"]) for group in conflicts)
 
@@ -228,7 +226,9 @@ def audit_continuity(
             geo_pattern = "entry_exit_only" if edge_only else "no_visible_handoff"
         elif sb_num in bridge_indices:
             geo_pattern = "bridge_stage"
-        elif any(n.endswith("::scan_win") for n in pair_meaningful):
+        elif any(n.endswith("::scan_win") and fa_map[n].is_picture and fb_map[n].is_picture
+                 and matched_crop(fa_map[n], fb_map[n]) and n.removesuffix("scan_win") + "base" in shared
+                 for n in pair_meaningful):
             geo_pattern = "optical_scan"
         elif pair_sigs and set(pair_sigs) == {"camera_rotation_3d"}:
             geo_pattern = "camera_rotation_3d"
@@ -418,11 +418,11 @@ def audit_continuity(
         idx = 0
         while idx <= len(timed_pairs) - 5:
             win_durs = [timed_pairs[k]["duration_ms"] for k in range(idx, idx + 5)]
-            if max(win_durs) - min(win_durs) <= 100:
+            if timed_pairs[idx + 4]["from"] - timed_pairs[idx]["from"] == 4 and max(win_durs) - min(win_durs) <= 100:
                 end = idx + 5
                 while end < len(timed_pairs):
                     cand = [timed_pairs[k]["duration_ms"] for k in range(idx, end + 1)]
-                    if max(cand) - min(cand) <= 100:
+                    if timed_pairs[end]["from"] == timed_pairs[end - 1]["to"] and max(cand) - min(cand) <= 100:
                         end += 1
                     else:
                         break

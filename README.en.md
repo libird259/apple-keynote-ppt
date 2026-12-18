@@ -1,6 +1,14 @@
 # PRISM · Apple Keynote PPT
 
-**Release 3.2.1** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+**Release 3.3.0** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+
+**[RELAY · Follow a single number](./references/relay.md)** A card leaves the phone, moves beside the chart and hands the stage to the editable 21.4 dBA reading. The software example follows 14.2 ms from the scan window to the headline. All data is illustrative.
+
+[![RELAY · AeroCore S1](./docs/previews/relay.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/relay-chapter.mp4)
+
+[20-slide live](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/aerocore_s1_relay_live.pptx) · [Timed deck](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/aerocore_s1_relay_recorded.pptx) · [Six-slide chapter](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/aerocore_s1_6slide_relay_live.pptx) · [Full video](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/aerocore-relay.mp4) · [Software deck](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/software_relay_demo.pptx) · [Software video](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.0/software-relay.mp4)
+
+The preview comes from Windows desktop PowerPoint. Wait for the move to settle before advancing. The live decks contain no timed slides or video bridges.
 
 **[STRATA KINETIC](./references/strata_kinetic.md)** turns a single interface in perspective. In the five-slide manual deck, four picture layers rotate together using native 3D Morph. Choose the video bridge deck or film for staggered depth separation.
 
@@ -87,7 +95,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v3.2.1
+## Key Capabilities in v3.3.0
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -204,7 +212,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v3.2.1.zip` from [Release v3.2.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.3.0.zip` from [Release v3.3.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.3.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

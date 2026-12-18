@@ -302,6 +302,12 @@ try {
             # Not all slides have notes text placeholder populated
           }
           if ($cur -ge $slideTotal) { break }
+          # Next during a Morph can finish its build rather than advance.
+          # Test normal navigation after settling, separate from rapid input.
+          if (-not $ssView.Slide.SlideShowTransition.AdvanceOnTime) {
+            $settle = [int](1000 * [double]$ssView.Slide.SlideShowTransition.Duration) + 850
+            Start-Sleep -Milliseconds ([Math]::Max(950, $settle))
+          }
           $ssView.Next()
           Start-Sleep -Milliseconds 180
           $landed = $ssView.Slide.SlideIndex
@@ -394,7 +400,8 @@ try {
           } else {
             $ssView.Next()
             Start-Sleep -Milliseconds 200
-            $ssInfo.rapid_click_ok = ($ssView.Slide.SlideIndex -ge 2)
+            $ssInfo.rapid_destination = $ssView.Slide.SlideIndex
+            $ssInfo.rapid_click_ok = ($ssInfo.rapid_destination -ge 2)
           }
         } catch {
           $ssInfo.errors += "rapid_click: $($_.Exception.Message)"

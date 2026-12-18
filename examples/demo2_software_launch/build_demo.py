@@ -198,7 +198,7 @@ def build_demo2(out_dir: Path, *, use_com: bool = False) -> Path:
         {
             "eyebrow": "LUMENFLOW STUDIO",
             "title": "Designed for effortless clarity.",
-            "subtitle": "Generated with apple-keynote-ppt v3.2.1 · Liquid Glass Theme",
+            "subtitle": "Generated with apple-keynote-ppt v3.3.0 · Liquid Glass Theme",
         },
     )
     deck.rect(s8, 5.45, 1.25, 2.43, 0.65, fill=t.gradient("card_hi_grad"), line=t.color("border_highlight"), radius=0.18, name="!!lumen_fps")

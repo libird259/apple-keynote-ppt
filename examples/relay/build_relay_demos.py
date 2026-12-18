@@ -1,4 +1,4 @@
-"""RELAY v3.3.0 Candidate Demo Suite: AeroCore S1 (6-slide review, 20-slide live/recorded) + Software UI demo."""
+"""RELAY v3.3.0 Demo Suite: AeroCore S1 (6-slide review, 20-slide live/recorded) + Software UI demo."""
 from __future__ import annotations
 
 import json
@@ -37,16 +37,15 @@ from scripts import (
     audit_continuity,
     verify_saved_relay_pptx,
 )
-from scripts.assembly import add_assembly
+from scripts.assembly import PLATES, add_assembly
 from scripts.morph_engine import set_morph, set_slide_dwell
-from scripts.native_orbit import add_orbit_pose
 from scripts.powerpoint_com import is_powerpoint_available, run_com_pipeline
 from scripts.strata_native import inject_scene3d
 from scripts.theme_engine import get_theme
 
 
 def _font(pt: int):
-    for fp in ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/msyh.ttc"):
+    for fp in ("C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/msyh.ttc", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
         if Path(fp).is_file():
             try:
                 return ImageFont.truetype(fp, pt)
@@ -129,6 +128,12 @@ def _add_12_to_17_relay_chapter(
         hdr_h = 1.25 if w < 5.0 else 0.82
         deck.text(sl, x, y + 0.34, w, hdr_h, headline, size=size, bold=True, color=fg_hex, align=align)
 
+    def phone(slide, x, y, w, h, *, widget=True):
+        _pic(slide, phone_ui, x, y, w, h, "!!phone_ui")
+        if widget:
+            _pic(slide, widget_png, x + w * 32 / 540, y + h * 490 / 960,
+                 w * 476 / 540, h * 246 / 960, "!!airflow_widget")
+
     created = []
 
     # Beat 12: Hub + Companion Phone (Phone UI card anchor sits inside right phone mockup)
@@ -136,35 +141,34 @@ def _add_12_to_17_relay_chapter(
     add_quiet_ambient_glow(deck, s12, 9.5, 4.0, 4.2, accent_hex, alpha=14, reduced_motion=reduced_motion)
     hub_asset_fn(s12)
     _labeled_rect(s12, "!!phone_shell", 8.05, 1.15, 3.05, 5.75, RGBColor(30, 34, 46), border_rgb=RGBColor(135, 148, 175), radius=0.14)
-    _pic(s12, phone_ui, 8.22, 1.42, 2.71, 5.21, "!!phone_ui")
+    phone(s12, 8.16, 1.50, 2.83, 5.03)
     hdr(s12, "11 / COMPANION HANDOFF", "Control from your phone", x=0.85, y=0.45, w=11.5, size=32)
     if not is_standalone_6slide:
-        set_morph(s12, dur=1180)
+        if reduced_motion:
+            deck.set_transition(s12, kind="fade", dur=320)
+        else:
+            set_morph(s12, dur=1180)
     created.append(s12)
 
     # Beat 13 (~800ms): Phone UI expands cleanly center-stage; bezel recedes quietly (zero sideways shell fling)
     s13 = deck.new_slide(notes="Logical 13: Phone UI screen expands center-stage while outer shell fades cleanly in place.")
     add_quiet_ambient_glow(deck, s13, 6.66, 3.8, 4.6, cyan_hex, alpha=14, reduced_motion=reduced_motion)
-    _pic(s13, phone_ui, 4.65, 0.92, 4.03, 6.15, "!!phone_ui")
-    # Seed !!airflow_widget at its exact normalized anchor inside !!phone_ui (y0=490/960=0.510 -> 0.92 + 0.510*6.15 = 4.06)
-    _pic(s13, widget_png, 4.90, 4.06, 3.53, 1.82, "!!airflow_widget")
-    hdr(s13, "12 / DEVICE TO WORKSPACE", "Unified acoustic telemetry canvas", x=0.75, y=2.55, w=3.6, size=27)
+    phone(s13, 4.93, 0.68, 3.46, 6.15)
+    hdr(s13, "12 / DEVICE TO WORKSPACE", "Airflow at a glance", x=0.75, y=2.55, w=3.6, size=27)
     if not reduced_motion:
         set_morph(s13, dur=800, option="byObject")
     else:
         deck.set_transition(s13, kind="fade", dur=320)
     created.append(s13)
 
-    # Beat 14 (~650ms): Airflow card lifts laterally from phone slot; phone keeps same PNG sha1 with clean dark mask over card 0 slot
+    # Beat 14 (~650ms): Airflow card lifts laterally from phone slot; phone and widget are independent on all three pages
     s14 = deck.new_slide(notes="Logical 14: Airflow widget lifts laterally from its phone slot; neighbor callout follows.")
     add_quiet_ambient_glow(deck, s14, 8.8, 3.9, 4.4, cyan_hex, alpha=14, reduced_motion=reduced_motion)
-    _pic(s14, phone_ui, 1.15, 1.25, 3.40, 5.18, "!!phone_ui")
-    # Mask card 0 inside !!phone_ui (y0=490/960=0.510 -> 1.25 + 0.510*5.18 = 3.89, h=114/960*5.18=0.62)
-    deck.rect(s14, 1.32, 3.88, 3.06, 0.65, fill="0B0E16", alpha=82, line="263046", lw=0.75, radius=0.10, name="!!glow_phone_slot_mask")
+    phone(s14, 1.32, 1.76, 2.92, 5.19, widget=False)
     _pic(s14, widget_png, 6.15, 2.35, 5.10, 2.63, "!!airflow_widget")
     add_specular_sheen(s14, (6.15, 2.35, 5.10, 2.63), alpha=16, enabled=not reduced_motion, name="!!glow_sheen_14")
-    hdr(s14, "13 / UI ELEMENT EXTRACTION", "Micro-telemetry without duplication", x=0.85, y=0.45, w=11.6, size=31)
-    note14 = deck.text(s14, 6.15, 5.22, 5.4, 0.65, "Phase cancellation tracks rotor RPM within ±2°.", size=18, color=muted_hex, name="extract_note_14")
+    hdr(s14, "13 / UI ELEMENT EXTRACTION", "Inside quiet mode", x=0.85, y=0.45, w=11.6, size=31)
+    note14 = deck.text(s14, 6.15, 5.22, 5.4, 0.65, "The controller adjusts blade speed as the load changes.", size=18, color=muted_hex, name="extract_note_14")
     if not reduced_motion:
         set_morph(s14, dur=650, option="byObject")
         apply_relay_entrance(s14, [note14.shape_id], slide_index=14, delay_ms=40, dur_ms=420, distance_px=16, mode="preserve")
@@ -178,8 +182,8 @@ def _add_12_to_17_relay_chapter(
     _pic(s15, widget_png, 0.72, 2.25, 4.45, 2.30, "!!airflow_widget")
     _pic(s15, chart_clean_png, 5.42, 2.32, 7.00, 3.65, "!!perf_chart")
     # Bar #3 tip: x = 5.42 + (357/920)*7.0 = 8.14", y = 2.32 + (366/480)*3.65 = 5.10"
-    deck.text(s15, 8.04, 5.00, 2.05, 0.48, "21.4 dBA", size=19, bold=True, color="F5F8FF", align="l", name="!!perf_metric")
-    hdr(s15, "14 / BENCHMARK TELEMETRY", "Acoustic levels by category (Demo Data)", x=0.85, y=0.42, w=11.6, size=31)
+    deck.text(s15, 8.15, 4.98, 2.05, 0.48, "21.4 dBA", size=19, bold=True, color="F5F8FF", align="l", name="!!perf_metric")
+    hdr(s15, "14 / BENCHMARK TELEMETRY", "Sound levels at one meter", x=0.85, y=0.42, w=11.6, size=31)
     if not reduced_motion:
         set_morph(s15, dur=750, option="byObject")
     else:
@@ -191,14 +195,15 @@ def _add_12_to_17_relay_chapter(
     add_quiet_ambient_glow(deck, s16, 6.66, 3.1, 5.0, cyan_hex, alpha=16, reduced_motion=reduced_motion)
     deck.text(s16, 1.85, 1.75, 9.60, 1.45, "21.4 dBA", size=72, bold=True, color=cyan_hex, align="c", name="!!perf_metric")
     sub16 = deck.text(
-        s16, 1.85, 3.28, 9.60, 0.62, "-41% Acoustic Energy vs. Conventional DC Fan",
+        s16, 1.85, 3.28, 9.60, 0.62, "14.8 dBA below the conventional fan",
         size=24, bold=True, color=fg_hex, align="c", name="slide16_sub_copy",
     )
     _pic(s16, chart_clean_png, 4.65, 4.48, 4.00, 2.08, "!!perf_chart")
-    hdr(s16, "15 / CHART TO METRIC", "Engineered below ambient room noise", x=0.85, y=0.42, w=11.6, size=31, align="c")
-    deck.text(s16, 1.2, 6.88, 10.9, 0.35, "Simulated comparison figures clearly labeled as Demo Data", size=11, color=muted_hex, align="c")
+    hdr(s16, "15 / CHART TO METRIC", "Quiet mode at one meter", x=0.85, y=0.42, w=11.6, size=31, align="c")
+    deck.text(s16, 1.2, 6.88, 10.9, 0.35, "Simulated sound levels at 1 m · Demo data", size=11, color=muted_hex, align="c")
     if not reduced_motion:
-        apply_type_relay(s15, s16, preferred_option="byWord", dur_ms=950)
+        # Word matching also pairs words in unrelated captions across the slide.
+        apply_type_relay(s15, s16, preferred_option="byObject", dur_ms=950)
         apply_relay_entrance(s16, [sub16.shape_id], slide_index=16, delay_ms=45, dur_ms=460, distance_px=16, mode="preserve")
     else:
         deck.set_transition(s16, kind="fade", dur=320)
@@ -207,22 +212,20 @@ def _add_12_to_17_relay_chapter(
     # Beat 17 (~620ms): Single primary "21.4 dBA" readout settles on summary card; other modules hold distinct KPIs
     s17 = deck.new_slide(notes="Logical 17: Sole primary 21.4 dBA readout docks in summary; siblings carry distinct specs.")
     add_quiet_ambient_glow(deck, s17, 3.7, 3.9, 4.2, cyan_hex, alpha=14, reduced_motion=reduced_motion)
-    _pic(s17, renders["hero_three_quarter"], 1.35, 2.15, 4.80, 3.60, "!!aerocore_hero")
+    _pic(s17, renders["hero_three_quarter"], 0.15, 2.11, 5.10, 3.825, "!!aerocore_hero")
     _labeled_rect(s17, "!!phone_shell", 7.85, 1.48, 2.85, 5.38, RGBColor(30, 34, 46), border_rgb=RGBColor(135, 148, 175), radius=0.14)
-    _pic(s17, phone_ui, 8.01, 1.73, 2.53, 4.87, "!!phone_ui")
+    phone(s17, 7.97, 1.78, 2.60, 4.62)
     # Sole primary numeric acoustic readout
-    _labeled_rect(s17, "!!perf_metric", 0.35, 1.48, 2.25, 0.72, DARK_CARD, text="21.4 dBA", font_pt=16, border_rgb=CYAN)
+    _labeled_rect(s17, "!!perf_metric", 5.55, 1.48, 2.05, 0.72, DARK_CARD, text="21.4 dBA", font_pt=16, border_rgb=CYAN)
     # Non-duplicate sibling modules
     m_lam = _labeled_rect(s17, "!!mod_laminar", 10.92, 1.48, 2.05, 0.68, DARK_CARD, text="48% Laminar", font_pt=13, border_rgb=ACCENT)
-    m_thm = _labeled_rect(s17, "!!mod_thermal", 0.35, 6.18, 2.25, 0.68, DARK_CARD, text="-4.8 °C Delta", font_pt=13, border_rgb=GREEN)
+    m_thm = _labeled_rect(s17, "!!mod_thermal", 5.55, 6.18, 2.05, 0.68, DARK_CARD, text="-4.8 °C Delta", font_pt=13, border_rgb=GREEN)
     m_rf = _labeled_rect(s17, "!!mod_rf", 10.92, 6.18, 2.05, 0.68, DARK_CARD, text="Thread 1.3", font_pt=13, border_rgb=CYAN)
-    # Keep !!mod_acoustic ready for slide 18 bento convergence without repeating "21.4 dBA"
-    m_ac = _labeled_rect(s17, "!!mod_acoustic", 5.55, 6.18, 2.05, 0.62, DARK_CARD, text="Quiet Mode", font_pt=13, border_rgb=CYAN)
-    hdr(s17, "16 / FULLSCREEN TO DEVICE", "Seamless control across hub & mobile", x=0.85, y=0.38, w=11.6, size=30)
+    hdr(s17, "16 / FULLSCREEN TO DEVICE", "Control on the hub and phone", x=0.85, y=0.38, w=11.6, size=30)
     if not reduced_motion:
         set_morph(s17, dur=620, option="byObject")
         apply_relay_entrance(
-            s17, [m_lam.shape_id, m_thm.shape_id, m_rf.shape_id, m_ac.shape_id],
+            s17, [m_lam.shape_id, m_thm.shape_id, m_rf.shape_id],
             slide_index=17, delay_ms=40, dur_ms=440, distance_px=14, stagger_ms=45, scale_cue=0.98, mode="preserve",
         )
     else:
@@ -235,8 +238,8 @@ def build_aerocore_6slide_cut(out_dir: Path, *, reduced_motion: bool = False) ->
     out_dir.mkdir(parents=True, exist_ok=True)
     renders = _ensure_blender_renders(out_dir / "assets" / "blender", None)
     ui_dir = out_dir / "assets" / "ui"
-    phone_ui = _render_companion_ui(ui_dir / "companion_app.png")
-    widget_png = _render_widget_card(ui_dir / "airflow_widget.png")
+    phone_ui = _render_companion_ui(ui_dir / "relay_app.png", relay=True)
+    widget_png = _render_widget_card(ui_dir / "relay_flow.png", relay=True)
     chart_clean_png = _render_chart_card(ui_dir / "acoustic_chart_clean.png", omit_bar_indices=(2,))
 
     deck = DeckBuilder(
@@ -259,7 +262,7 @@ def build_aerocore_6slide_cut(out_dir: Path, *, reduced_motion: bool = False) ->
         is_standalone_6slide=True,
         reduced_motion=reduced_motion,
     )
-    dest = out_dir / "aerocore_s1_6slide_relay_live.pptx"
+    dest = out_dir / ("aerocore_s1_6slide_relay_reduced.pptx" if reduced_motion else "aerocore_s1_6slide_relay_live.pptx")
     deck.save(dest)
     return dest
 
@@ -271,23 +274,20 @@ def build_aerocore_20slide_relay(
     use_blender: bool = False,
     reduced_motion: bool = False,
 ) -> Path:
-    """Build full 20-slide AeroCore S1 RELAY deck (live or recorded) with zero monotony warnings."""
+    """Build full 20-slide AeroCore S1 RELAY deck (live or recorded) with native transitions."""
     out_dir.mkdir(parents=True, exist_ok=True)
     blender_exe = Path(r"C:\Program Files\Blender Foundation\Blender 4.5\blender.exe") if use_blender else None
     renders = _ensure_blender_renders(out_dir / "assets" / "blender", blender_exe)
     ui_dir = out_dir / "assets" / "ui"
-    phone_ui = _render_companion_ui(ui_dir / "companion_app.png")
-    widget_png = _render_widget_card(ui_dir / "airflow_widget.png")
+    phone_ui = _render_companion_ui(ui_dir / "relay_app.png", relay=True)
+    widget_png = _render_widget_card(ui_dir / "relay_flow.png", relay=True)
     chart_clean_png = _render_chart_card(ui_dir / "acoustic_chart_clean.png", omit_bar_indices=(2,))
 
-    # Prepare dimmed vs bright PCB/stator pair for verified P1 Optical Scan on beat 9->10
-    pcb_bright = renders["pcb_m1_chip"]
+    # Use the actual assembly plate so the window can reveal the same board in the stack.
+    pcb_bright = PLATES / "plate_board.png"
     pcb_dim_path = ui_dir / "pcb_m1_chip_dim.png"
-    if not pcb_dim_path.is_file():
-        with Image.open(pcb_bright) as im:
-            arr = np.asarray(im.convert("RGB"), dtype=np.float32) * 0.30
-        pcb_dim_path.parent.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(arr.astype(np.uint8), mode="RGB").save(pcb_dim_path, "PNG")
+    with Image.open(pcb_bright) as im:
+        im.convert("RGB").point(lambda value: value * 0.30).save(pcb_dim_path)
 
     th = get_theme("keynote_dark")
     fg_hex = th.color("fg")
@@ -379,30 +379,30 @@ def build_aerocore_20slide_relay(
     # Beat 6 & 7: M1 Silicon continuity + Optical Scan across PCB core!
     s06 = deck.new_slide(notes="Slide 06: M1 custom PCB glides left as subsystems dock; Optical Scan starts on power loop.")
     add_optical_scan_slide(
-        s06, pcb_dim_path, base_box=(1.2, 1.5, 6.8, 5.1), top_image=pcb_bright,
-        scan_box=(1.8, 2.3, 2.5, 2.5), actor="pcb_scan", geometry="ellipse",
-        callout=(1.8, 4.92, 2.5, 0.4, "FOC Phase Loop"), deck=deck,
+        s06, pcb_dim_path, base_box=(0.65, 1.6, 7.35, 4.41), top_image=pcb_bright,
+        base_crop=(0.16, 0.30, 0.68, 0.544),
+        scan_box=(1.18, 2.27, 2.5, 2.5), actor="pcb_scan", geometry="ellipse",
+        callout=(1.18, 5.42, 2.7, 0.4, "FOC Phase Loop"), deck=deck,
     )
-    # Keep continuity link from s05 -> s06 via recessed corner subsystem tags
-    _labeled_rect(s06, "!!mod_acoustic", 0.35, 0.35, 1.85, 0.55, DARK_CARD, text="Acoustics", font_pt=12, border_rgb=CYAN)
-    _labeled_rect(s06, "!!mod_laminar", 11.1, 0.35, 1.85, 0.55, DARK_CARD, text="Laminar", font_pt=12, border_rgb=ACCENT)
-    add_header(s06, "05 / SILICON CORE", "Optical Scan across AeroCore M1", x=8.35, y=2.25, w=4.3, size=30)
-    deck.text(s06, 8.35, 3.7, 4.3, 1.2, "Direct PCB inspection without swapping camera perspective.", size=16, color=muted_hex)
+    # Keep the dial visible as the board opens up beside it.
+    _pic(s06, renders["top_control_closeup"], 8.35, 5.10, 2.25, 1.6875, "!!oled_face")
+    add_header(s06, "05 / SILICON CORE", "Inside AeroCore M1", x=8.35, y=2.25, w=4.3, size=30)
+    deck.text(s06, 8.35, 3.7, 4.3, 1.2, "The motor controller regulates the current through each winding.", size=16, color=muted_hex)
     m(s06, 680)
 
     s07 = deck.new_slide(notes="Slide 07: Optical Scan glides across M1 die to MEMS acoustic DSP bridge.")
     add_optical_scan_slide(
-        s07, pcb_dim_path, base_box=(1.2, 1.5, 6.8, 5.1), top_image=pcb_bright,
-        scan_box=(4.85, 2.85, 2.5, 2.5), actor="pcb_scan", geometry="ellipse",
+        s07, pcb_dim_path, base_box=(0.65, 1.6, 7.35, 4.41), top_image=pcb_bright,
+        base_crop=(0.16, 0.30, 0.68, 0.544),
+        scan_box=(4.85, 2.65, 2.5, 2.5), actor="pcb_scan", geometry="ellipse",
         callout=(4.85, 5.47, 2.5, 0.4, "200 Hz MEMS DSP"), deck=deck,
     )
-    add_header(s07, "06 / SENSOR TELEMETRY", "Sensor to stator in 2.4 ms", x=8.35, y=2.25, w=4.3, size=30)
-    deck.text(s07, 8.35, 3.7, 4.3, 1.2, "Sub-pixel crop continuity locks copper traces in place.", size=16, color=muted_hex)
+    add_header(s07, "06 / SENSOR TELEMETRY", "Sound feedback", x=8.35, y=2.25, w=4.3, size=30)
+    deck.text(s07, 8.35, 3.7, 4.3, 1.2, "The signal processor feeds acoustic measurements back to the controller.", size=16, color=muted_hex)
     m(s07, 940)
 
     # Beat 8-11: Assembly integration, 6-layer explode, rotor closeup, enclosure reassembly
     s08 = deck.new_slide(notes="Slide 08: Unified machined titanium assembly.")
-    _pic(s08, pcb_bright, 5.45, 3.05, 2.4, 1.8, "!!pcb_scan::scan_win")
     add_assembly(s08, "hub", center=(6.67, 4.25), width=7.35)
     add_header(s08, "07 / INTEGRATION", "Every subsystem inside 128 mm", y=0.45, size=32, align="c")
     m(s08, 1280)
@@ -417,7 +417,7 @@ def build_aerocore_20slide_relay(
     s10 = deck.new_slide(notes="Slide 10: Nine-blade rotor focus.")
     add_quiet_ambient_glow(deck, s10, 8.9, 3.8, 5.0, "32567D", alpha=18, reduced_motion=reduced_motion)
     add_assembly(s10, "hub", "focus", center=(8.95, 4.58), width=11.4)
-    add_header(s10, "09 / IMPELLER", "Nine swept blades", y=2.45, w=4.3, size=34)
+    add_header(s10, "09 / IMPELLER", "Nine blades", y=2.45, w=4.3, size=34)
     deck.text(s10, 0.86, 4.12, 3.85, 1.0, "Blade pitch tapers smoothly from hub to tip.", size=17, color=muted_hex)
     m(s10, 1120)
 
@@ -440,10 +440,17 @@ def build_aerocore_20slide_relay(
         reduced_motion=reduced_motion,
     )
 
+    # The moving crop becomes the actual inner layer. Avoid a second copy
+    # behind the assembled product and keep the same actor through all poses.
+    for page in list(deck.prs.slides)[7:12]:
+        for shape in page.shapes:
+            if shape.name == "!!hub::board":
+                shape.name = "!!pcb_scan::scan_win"
+
     # Beat 18: Bento summary merge (2x2 clean grid + hero hub left, carrying !!aerocore_hero into 19)
     s18 = deck.new_slide(notes="Slide 18: Bento 2x2 summary grid.")
     add_quiet_ambient_glow(deck, s18, 2.87, 4.0, 3.65, accent_hex, alpha=16, reduced_motion=reduced_motion)
-    add_orbit_pose(s18, "!!orbit", 1, center=(2.87, 4.0), scale=1.19)
+    _pic(s18, renders["hero_three_quarter"], 0.10, 2.14, 5.30, 3.975, "!!aerocore_hero")
     _labeled_rect(s18, "!!perf_metric", 5.55, 1.55, 3.35, 2.35, DARK_CARD, text="21.4 dBA\nAcoustic Floor", font_pt=20, border_rgb=CYAN)
     _labeled_rect(s18, "!!mod_laminar", 9.15, 1.55, 3.35, 2.35, DARK_CARD, text="48% Laminar\nStepless Control", font_pt=20, border_rgb=ACCENT)
     _labeled_rect(s18, "!!mod_thermal", 5.55, 4.15, 3.35, 2.35, DARK_CARD, text="-4.8 °C Delta\nCopper Micro-Fin", font_pt=20, border_rgb=GREEN)
@@ -454,8 +461,7 @@ def build_aerocore_20slide_relay(
     # Beat 19 & 20: Orbit focus -> STRATA verified native <a:scene3d> continuous spatial turn (same sha1, fixed bounds, z=0!)
     s19 = deck.new_slide(notes="Slide 19: STRATA native 3D scene front pose.")
     add_quiet_ambient_glow(deck, s19, 6.66, 3.9, 4.2, accent_hex, alpha=18, reduced_motion=reduced_motion)
-    add_orbit_pose(s19, "!!orbit", 1, center=(6.67, 4.22), scale=1.52)
-    p19 = _pic(s19, renders["hero_three_quarter"], 3.15, 1.55, 7.0, 5.25, "!!aerocore_strata")
+    p19 = _pic(s19, renders["hero_three_quarter"], 3.15, 1.55, 7.0, 5.25, "!!aerocore_hero")
     if not reduced_motion:
         inject_scene3d(p19, yaw_deg=0.0, pitch_deg=0.0)
     add_header(s19, "18 / SPATIAL FORM", "128 mm machined titanium", y=0.45, size=32, align="c")
@@ -463,7 +469,7 @@ def build_aerocore_20slide_relay(
 
     s20 = deck.new_slide(notes="Slide 20: STRATA native <a:scene3d> continuous perspective turn + closing headline.")
     add_quiet_ambient_glow(deck, s20, 6.66, 3.9, 4.2, cyan_hex, alpha=18, reduced_motion=reduced_motion)
-    p20 = _pic(s20, renders["hero_three_quarter"], 3.15, 1.55, 7.0, 5.25, "!!aerocore_strata")
+    p20 = _pic(s20, renders["hero_three_quarter"], 3.15, 1.55, 7.0, 5.25, "!!aerocore_hero")
     if not reduced_motion:
         inject_scene3d(p20, yaw_deg=26.0, pitch_deg=8.0)
     deck.text(s20, 0.85, 0.52, 11.6, 0.85, "AeroCore S1  •  Quiet by design.", size=36, bold=True, color=fg_hex, align="c", name="closing_title_20")
@@ -472,10 +478,13 @@ def build_aerocore_20slide_relay(
     if recorded:
         # Recorded edition assigns clean reading holds without touching the live edition
         dwells = [2200] + [1800 if idx in (13, 14, 15, 16) else 2000 for idx in range(2, 20)] + [2600]
+        # Keep the dial handoff on a clean export boundary in desktop PowerPoint.
+        # Transfer reading time to the close-up without changing the total hold.
+        dwells[2:4] = [1600, 2400]
         for slide, ms in zip(deck.prs.slides, dwells):
             set_slide_dwell(slide, ms)
 
-    tag = "reduced" if reduced_motion else ("recorded" if recorded else "live")
+    tag = ("reduced_" if reduced_motion else "") + ("recorded" if recorded else "live")
     dest = out_dir / f"aerocore_s1_relay_{tag}.pptx"
     deck.save(dest)
     return dest
@@ -504,11 +513,12 @@ def build_software_ui_relay_demo(out_dir: Path, *, reduced_motion: bool = False)
     d.line(pts, fill=(90, 200, 250), width=5)
     for px, py in pts[::3]:
         d.ellipse([px - 7, py - 7, px + 7, py + 7], fill=(255, 224, 90))
-    for i, (ttl, kpi, col) in enumerate([("Cluster Latency", "14.2 ms", (90, 200, 250)), ("Dropped Frames", "0.02 %", (52, 211, 153)), ("Active Nodes", "128", (168, 148, 255))]):
+    for i, (ttl, kpi, col) in enumerate([("Cluster Latency", "14.2 ms", (90, 200, 250)), ("Dropped Frames", "0.02%", (52, 211, 153)), ("Active Nodes", "128", (168, 148, 255))]):
         x0 = 425 + i * 494
         d.rounded_rectangle([x0, 535, x0 + 468, 1040], radius=24, fill=(21, 27, 42), outline=(62, 82, 120), width=2)
         d.text((x0 + 36, 578), ttl, fill=(172, 186, 212), font=_font(22))
-        d.text((x0 + 36, 642), kpi, fill=col, font=_font(54))
+        if i:  # Latency moves out of the UI as one native text object.
+            d.text((x0 + 36, 642), kpi, fill=col, font=_font(54))
     bright_p = ui_assets / "console_bright.png"
     bright.save(bright_p, "PNG")
     dim_p = ui_assets / "console_dim.png"
@@ -525,13 +535,13 @@ def build_software_ui_relay_demo(out_dir: Path, *, reduced_motion: bool = False)
     s1 = deck.new_slide(notes="Software 1: Optical Scan focuses P99 frame waveform.")
     add_optical_scan_slide(
         s1, dim_p, top_image=bright_p, scan_box=(3.2, 0.85, 3.8, 3.8), actor="soft_scan",
-        geometry="ellipse", callout=(3.2, 4.82, 3.8, 0.42, "P99 Waveform"), deck=deck,
+        geometry="ellipse", callout=(7.28, 1.12, 3.8, 0.42, "P99 Waveform"), deck=deck,
     )
     # 2. Optical Scan Glide to Latency KPI
     s2 = deck.new_slide(notes="Software 2: Scan glides cleanly to Cluster Latency card.")
     add_optical_scan_slide(
-        s2, dim_p, top_image=bright_p, scan_box=(3.1, 3.55, 3.8, 3.8), actor="soft_scan",
-        geometry="ellipse", callout=(3.1, 3.05, 3.8, 0.42, "Cluster P99 = 14.2 ms"), deck=deck,
+        s2, dim_p, top_image=bright_p, scan_box=(2.74, 3.43, 3.8, 3.8), actor="soft_scan",
+        geometry="ellipse", callout=(3.1, 3.05, 3.8, 0.42, "Cluster latency"), deck=deck,
     )
     if not reduced_motion:
         set_morph(s2, dur=820, option="byObject")
@@ -542,33 +552,44 @@ def build_software_ui_relay_demo(out_dir: Path, *, reduced_motion: bool = False)
     glides = add_canvas_glide_chapter(
         deck, bright_p,
         [
-            {"focus": (0.45, 0.65), "zoom": 1.42, "tilt_deg": 2.8, "eyebrow": "UI GLIDE 01", "title": "Cluster Diagnostics", "caption": "Real-time node status stays crisp across adjacent panes", "duration_ms": 740},
-            {"focus": (0.68, 0.68), "zoom": 1.38, "tilt_deg": 0.0, "at_rest": True, "eyebrow": "UI GLIDE 02", "title": "Zero Frame Drops", "caption": "Leveled 0° reading stop", "duration_ms": 920},
+            {"focus": (0.432, 0.65), "zoom": 1.54, "tilt_deg": 2.8, "eyebrow": "UI GLIDE 01", "title": "Cluster Diagnostics", "caption": "Latency and dropped frames across the fleet", "duration_ms": 740},
+            {"focus": (0.602, 0.68), "zoom": 1.25, "tilt_deg": 0.0, "at_rest": True, "eyebrow": "UI GLIDE 02", "title": "Fleet health", "caption": "128 active nodes · 0.02% dropped frames", "duration_ms": 920},
         ],
         actor="soft_glide", reduced_motion=reduced_motion,
     )
-    # Seed !!soft_scan::scan_win out cleanly into Canvas Glide stop 1 (zero sha1 swap!) & carry !!soft_kpi into slide 5
-    p_s3 = _pic(glides[0], bright_p, 0.0, 0.0, deck.sw, deck.sh, "!!soft_scan::scan_win")
-    glides[0].shapes._spTree.remove(p_s3._element)
-    glides[0].shapes._spTree.insert(2, p_s3._element)
+    # Expand the actual scan picture. A hidden seed behind an opaque canvas
+    # would make the structural match invisible in PowerPoint.
+    for slide in glides:
+        slide.shapes[0].name = "!!soft_scan::scan_win"
     if not reduced_motion:
         set_morph(glides[0], dur=780, option="byObject")
     else:
         deck.set_transition(glides[0], kind="fade", dur=320)
-    deck.text(glides[1], 1.5, 5.10, 10.3, 0.72, "Cluster P99  14.2 ms", size=24, bold=True, color=deck.theme.color("accent"), align="c", name="!!soft_kpi")
+    # Project the same editable readout into the source card through crop and tilt.
+    from scripts.audit_structure import flatten_slide_shapes
+    from scripts.relay_engine import resolve_anchor_to_slide
+
+    for page in (s1, s2, *glides):
+        canvas = flatten_slide_shapes(page)[0]
+        pt = resolve_anchor_to_slide(canvas, (659 / w, 688 / h))
+        scale = canvas.w / (deck.sw * canvas.crop_w)
+        label = deck.text(page, pt["x"] - 1.49 * scale, pt["y"] - 0.29 * scale, 2.98 * scale, 0.58 * scale,
+                          "14.2 ms", size=round(26 * scale), bold=True, color="193847" if page is s1 else "5AC8FA",
+                          align="c", anchor="m", name="!!soft_kpi")
+        label.rotation = canvas.rotation_deg
 
     # 5. Editable Type Relay headline promotion (shared numeric readout + separate staggered sub-copy)
     s5 = deck.new_slide(notes="Software 5: Editable Type Relay headline promotion.")
-    deck.eyebrow(s5, "RELAY TELEMETRY", y=1.35, x=1.5, w=10.3, align="c")
-    deck.text(s5, 1.5, 2.35, 10.3, 1.5, "14.2 ms P99", size=68, bold=True, color=deck.theme.color("accent"), align="c", name="!!soft_kpi")
-    sub5 = deck.text(s5, 1.5, 4.15, 10.3, 0.75, "Zero dropped telemetry packets across 128 active clusters", size=22, color=deck.theme.color("fg_secondary"), align="c", name="soft_sub_5")
+    deck.eyebrow(s5, "P99 FRAME LATENCY  /  DEMO DATA", y=1.35, x=1.5, w=10.3, align="c")
+    deck.text(s5, 1.5, 2.35, 10.3, 1.5, "14.2 ms", size=68, bold=True, color=deck.theme.color("accent"), align="c", name="!!soft_kpi")
+    sub5 = deck.text(s5, 1.5, 4.15, 10.3, 0.75, "99% of frames arrived within 14.2 milliseconds", size=22, color=deck.theme.color("fg_secondary"), align="c", name="soft_sub_5")
     if not reduced_motion:
         apply_type_relay(deck.prs.slides[-2], s5, preferred_option="byWord", dur_ms=660)
         apply_relay_entrance(s5, [sub5.shape_id], slide_index=5, delay_ms=45, dur_ms=440, distance_px=16, mode="preserve")
     else:
         deck.set_transition(s5, kind="fade", dur=320)
 
-    dest = out_dir / "software_relay_demo.pptx"
+    dest = out_dir / ("software_relay_reduced.pptx" if reduced_motion else "software_relay_demo.pptx")
     deck.save(dest)
     return dest
 
@@ -611,8 +632,9 @@ def build_aerocore_relay_suite(
                 video_timeout_sec=360,
             )
             com_reports[name] = rep
-            if "live" in name or "software" in name:
-                audits[f"{name}_measured"] = audit_continuity(path, mp4_path=mp4_out)
+            from scripts.relay_qa import measure_all_transitions_pts
+
+            rep["motion_windows"] = measure_all_transitions_pts(path, mp4_out)
 
     summary = {
         "paths": {"six_slide_live": str(six), "full_20_live": str(live), "full_20_recorded": str(rec), "software_demo": str(soft)},
@@ -621,6 +643,7 @@ def build_aerocore_relay_suite(
         "metrics": {k: v["metrics"] for k, v in audits.items() if "measured" not in k},
         "unique_sha1_counts": {k: v["unique_image_sha1_count"] for k, v in verified.items()},
         "slideshow_checks": {k: v.get("slideshow_verification", {}) for k, v in com_reports.items()},
+        "motion_windows": {k: v["motion_windows"] for k, v in com_reports.items()},
         "com_reports": com_reports,
     }
     (out_dir / "relay_demos_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -644,4 +667,4 @@ if __name__ == "__main__":
         reduced_motion=args.reduced_motion,
         proof_dir=args.proof_dir.resolve(),
     )
-    print(json.dumps({k: v for k, v in res.items() if k != "com_reports"}, indent=2, ensure_ascii=False))
+    print(json.dumps({k: v for k, v in res.items() if k not in ("com_reports", "motion_windows")}, indent=2, ensure_ascii=False))

@@ -20,11 +20,11 @@ from .crop_motion import classify as classify_crop
 from .morph_engine import inspect_transition, set_morph, slide_has_video
 from .motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
 
-DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
+DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_", "!!relay_sheen")
 
 
 def is_decorative_actor(name: str) -> bool:
-    return not name or name.startswith(DECORATIVE_PREFIXES)
+    return not name or name.startswith(DECORATIVE_PREFIXES) or name.endswith(("::scan_rim", "_top_scrim", "_bot_scrim"))
 
 
 def _scene3d_rot_tuple(shape_el: Any) -> tuple[int, int, int] | None:
@@ -134,6 +134,11 @@ def check_actor_identity(
     if a.w <= 0.01 or a.h <= 0.01 or b.w <= 0.01 or b.h <= 0.01:
         return {"actor": actor_name, "verified": False, "fallback_reason": "degenerate_bounds"}
 
+    off_a = a.obb_x1 <= 0.0 or a.obb_x0 >= sw or a.obb_y1 <= 0.0 or a.obb_y0 >= sh
+    off_b = b.obb_x1 <= 0.0 or b.obb_x0 >= sw or b.obb_y1 <= 0.0 or b.obb_y0 >= sh
+    if off_a and off_b:
+        return {"actor": actor_name, "verified": False, "fallback_reason": "invisible_both_slides"}
+
     if a.is_picture != b.is_picture:
         return {"actor": actor_name, "verified": False, "fallback_reason": "shape_kind_mismatch"}
 
@@ -142,11 +147,11 @@ def check_actor_identity(
         has_3d = _has_native_3d(a.shape) or _has_native_3d(b.shape)
         if not sha_a or not sha_b:
             return {"actor": actor_name, "verified": False, "fallback_reason": "missing_image_blob"}
-        if sha_a != sha_b and not has_3d:
+        if sha_a != sha_b:
             return {
                 "actor": actor_name,
                 "verified": False,
-                "fallback_reason": "picture_sha1_mismatch_without_native_3d",
+                "fallback_reason": "picture_sha1_mismatch_native_3d" if has_3d else "picture_sha1_mismatch_without_native_3d",
                 "sha1_a": sha_a,
                 "sha1_b": sha_b,
             }
@@ -175,13 +180,7 @@ def check_actor_identity(
         b.is_text or getattr(b.shape, "shape_type", None) == 17
     )
     if (is_txt_a and not text_a) or (is_txt_b and not text_b):
-        if not (text_a or text_b):
-            return {"actor": actor_name, "verified": False, "fallback_reason": "empty_text_actor"}
-
-    off_a = a.obb_x1 <= 0.0 or a.obb_x0 >= sw or a.obb_y1 <= 0.0 or a.obb_y0 >= sh
-    off_b = b.obb_x1 <= 0.0 or b.obb_x0 >= sw or b.obb_y1 <= 0.0 or b.obb_y0 >= sh
-    if off_a and off_b:
-        return {"actor": actor_name, "verified": False, "fallback_reason": "invisible_both_slides"}
+        return {"actor": actor_name, "verified": False, "fallback_reason": "empty_text_actor"}
 
     return {
         "actor": actor_name,
@@ -297,6 +296,10 @@ def compute_scan_crop(
     bx, by, bw, bh = [float(v) for v in base_box]
     wx, wy, ww, wh = [float(v) for v in window_box]
     bu, bv, b_w, b_h = [float(v) for v in base_crop]
+    if not all(math.isfinite(v) for v in (bx, by, bw, bh, wx, wy, ww, wh, bu, bv, b_w, b_h, zoom)):
+        raise ValueError("Scan coordinates must be finite")
+    if min(bu, bv, wx - bx, wy - by, 1 - bu - b_w, 1 - bv - b_h, bx + bw - wx - ww, by + bh - wy - wh) < -1e-6:
+        raise ValueError("Scan window must fit the displayed base and its crop must fit the source")
     if bw <= 0 or bh <= 0 or ww <= 0 or wh <= 0 or b_w <= 0 or b_h <= 0 or zoom < 1.0:
         raise ValueError("Invalid base/window geometry or zoom for compute_scan_crop")
 
@@ -345,11 +348,14 @@ def add_optical_scan_slide(
     deck: Any | None = None,
 ) -> dict[str, Any]:
     """Place registered base layer (`::base`), optical window (`::scan_win`), optional rim (`::scan_rim`) & callout."""
-    geom = "ellipse" if geometry == "ellipse" else "rect"
+    if geometry not in ("ellipse", "rect"):
+        raise ValueError("Scan geometry must be ellipse or rect")
+    geom = geometry
     clean = actor.lstrip("!")
     top_path = Path(top_image) if top_image is not None else Path(base_image)
     base_path = Path(base_image)
 
+    crop = compute_scan_crop(base_box, scan_box, base_crop=base_crop, zoom=zoom)
     base_pic = slide.shapes.add_picture(str(base_path), *(Inches(v) for v in base_box))
     base_pic.name = f"!!{clean}::base"
     if any(abs(a - b) > 1e-6 for a, b in zip(base_crop, (0.0, 0.0, 1.0, 1.0))):
@@ -359,7 +365,6 @@ def add_optical_scan_slide(
         base_pic.crop_right = 1.0 - bu - bw
         base_pic.crop_bottom = 1.0 - bv - bh
 
-    crop = compute_scan_crop(base_box, scan_box, base_crop=base_crop, zoom=zoom)
     win_pic = slide.shapes.add_picture(str(top_path), *(Inches(v) for v in scan_box))
     win_pic.name = f"!!{clean}::scan_win"
     win_pic.crop_left = crop["crop_left"]
@@ -452,7 +457,8 @@ def measure_optical_scan_drift(
     worst_error = 0.0
     worst_frame = -1
     worst_point: tuple[int, int] | None = None
-    samples_per_frame = 0
+    moving_samples = 0
+    centers = []
     active_frames = 0
     total_frames = 0
     covered_points: set[tuple[int, int]] = set()
@@ -468,7 +474,9 @@ def measure_optical_scan_drift(
         wc = _find_window_center(rgb, bg_luma_ref=dim_gray)
         if wc is None:
             continue
-        if prev_center is not None and math.hypot(wc[0] - prev_center[0], wc[1] - prev_center[1]) > 0.4:
+        centers.append(wc)
+        moving = prev_center is not None and math.dist(wc, prev_center) > 0.4
+        if moving:
             active_frames += 1
         prev_center = wc
 
@@ -505,14 +513,18 @@ def measure_optical_scan_drift(
                 worst_error = err
                 worst_frame = fidx
                 worst_point = (cx, cy)
-        samples_per_frame += frame_hits
+        if moving and frame_hits:
+            moving_samples += 1
 
+    travel = max((math.dist(centers[0], c) for c in centers), default=0.0)
     mean_err = sum(all_errors) / len(all_errors) if all_errors else None
     coverage = len(covered_points) / max(1, len(crosshair_points_px))
     return {
         "mp4": str(Path(mp4_path).resolve()),
         "total_frames": total_frames,
         "active_frames": active_frames,
+        "sampled_moving_frames": moving_samples,
+        "travel_px": round(travel, 2),
         "sample_count": len(all_errors),
         "covered_crosshairs": len(covered_points),
         "total_crosshairs": len(crosshair_points_px),
@@ -521,7 +533,8 @@ def measure_optical_scan_drift(
         "max_drift_px": round(worst_error, 3) if all_errors else None,
         "worst_frame": worst_frame if all_errors else None,
         "worst_point": worst_point,
-        "passed_2px": bool(all_errors and worst_error <= 2.0 and coverage >= 0.4),
+        "passed_2px": bool(all_errors and worst_error <= 2.0 and coverage >= 0.4
+                           and travel > 2 and moving_samples >= max(3, active_frames * 0.4)),
     }
 
 
@@ -544,6 +557,7 @@ def add_canvas_glide_chapter(
     """Build 3-4 adjacent canvas stops sharing one image coordinate space with optional bounded graphic tilt."""
     if not 2 <= len(stops) <= 6:
         raise ValueError("Canvas Glide expects 2..6 stops")
+    reduced_motion = reduced_motion or deck.reduced_motion
     clean = actor.lstrip("!")
     sw, sh = deck.sw, deck.sh
     slides: list[Any] = []
@@ -559,8 +573,9 @@ def add_canvas_glide_chapter(
         tilt = max(-4.0, min(4.0, tilt))
         box = stop.get("box")
         if box is None:
-            # Overscan frame guarantees zero corner leak under +/- 4 deg tilt
-            pad_scale = overscan if abs(tilt) > 1e-3 else 1.0
+            # Use a linear upper bound on cos(theta)+aspect*sin(theta)
+            # so interpolated positions also cover both pairs of corners.
+            pad_scale = max(overscan, 1 + max(sw / sh, sh / sw) * math.radians(abs(tilt)) + 0.002) if tilt else 1.0
             bw, bh = sw * pad_scale, sh * pad_scale
             box = ((sw - bw) * 0.5, (sh - bh) * 0.5, bw, bh)
         x, y, w, h = box
@@ -656,7 +671,7 @@ _PRODUCT_CODE_RE = re.compile(r"\b[A-Za-z]{2,}[A-Za-z0-9]*(?:[-_\s]+[A-Za-z]*\d+
 
 
 def _has_combining_marks(text: str) -> bool:
-    return any(unicodedata.combining(ch) for ch in text)
+    return any(unicodedata.category(ch).startswith("M") or ch == "\u200d" for ch in text)
 
 
 def _char_overlap_ratio(a: str, b: str) -> float:
@@ -683,14 +698,27 @@ def analyze_type_relay(
     min_char_overlap: float = 0.50,
 ) -> dict[str, Any]:
     """Evaluate ALL matched text pairs across `slide_a -> slide_b` and pick safest slide-wide Morph option."""
-    fa = {f.name: f for f in flatten_slide_shapes(slide_a) if f.is_text}
-    fb = {f.name: f for f in flatten_slide_shapes(slide_b) if f.is_text}
+    from collections import Counter
+
+    if preferred_option not in {"byObject", "byWord", "byChar", "auto"}:
+        raise ValueError("Unknown Type Relay option")
+    aa, bb = ([f for f in flatten_slide_shapes(sl) if f.is_text] for sl in (slide_a, slide_b))
+    fa, fb = ({f.name: f for f in items} for items in (aa, bb))
     shared_names = sorted(set(fa) & set(fb))
 
     decisions: list[dict[str, Any]] = []
     block_by_char_reasons: list[str] = []
     block_by_word_reasons: list[str] = []
 
+    # A text-mode Morph applies to the entire slide, including unrelated labels.
+    for items in (aa, bb):
+        if any(n > 1 for n in Counter(f.name for f in items).values()):
+            block_by_word_reasons.append("ambiguous_text_names")
+            block_by_char_reasons.append("ambiguous_text_names")
+        for f in items:
+            text = f.shape.text_frame.text
+            if _NUMERIC_UNIT_RE.search(text) or _has_combining_marks(text) or "\n" in text:
+                block_by_char_reasons.append(f"{f.name}:protected_sibling")
     for nm in shared_names:
         ta = (fa[nm].shape.text_frame.text or "").strip()
         tb = (fb[nm].shape.text_frame.text or "").strip()
@@ -723,6 +751,8 @@ def analyze_type_relay(
         reasons_word: list[str] = []
         if (has_num_a or has_num_b) and word_overlap < 0.25:
             reasons_word.append(f"{nm}:disjoint_numeric")
+        if combining:
+            reasons_word.append(f"{nm}:combining_marks")
         if multiline and word_overlap < 0.20:
             reasons_word.append(f"{nm}:disjoint_multiline")
         if word_overlap == 0.0:
