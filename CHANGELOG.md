@@ -2,13 +2,15 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
-## [3.2.0.dev1] PRISM · Unreleased
+## [3.2.0] PRISM · 2026-12-18
+
+- Add STRATA with independent screenshot planes, perspective camera motion, a grazing highlight, native five-pose Morph and continuous 1080p60 playback.
+- Verify missed short labels against local glyphs within a requested scope. Track the moving slider edge separately from global motion to distinguish real travel from cuts and fades.
+- Include NOCTURNE studio reveals, phrase handoffs, saved layout evidence, decoded hold checks and smoother Blender camera sampling.
 
 - Resolve scoped UI targets from local Windows OCR or supplied layout nodes. Fail on missing or ambiguous matches.
 - Add interactive slide links, gesture-dependent timing, glass control poses and an optional 60 fps Fluid renderer with backdrop refraction.
 - Keep the software workspace visible through Morph and flag workspace loss in decoded video. Add a 12-state Vela demonstration.
-
-## [3.2.0.dev0] PRISM · Unreleased
 
 - Extract a matched UI image into a separate picture across software screenshots and verify it against decoded video samples.
 - Add editable button-to-sheet transitions, staged text input, timed focus cues and a ten-state fictional app walkthrough.

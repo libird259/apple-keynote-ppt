@@ -1,4 +1,4 @@
-"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v3.1.1)."""
+"""36-transition spatial relay choreography engine (`apple-keynote-ppt` v3.2.0)."""
 from __future__ import annotations
 
 import json
@@ -331,7 +331,7 @@ def save_transitions_catalog_json(out_path: str | Path | None = None) -> Path:
     dest = Path(out_path) if out_path else (Path(__file__).resolve().parent.parent / "assets" / "presets" / "transitions_36.json")
     dest.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": "3.1.1",
+        "version": "3.2.0",
         "count": len(TRANSITION_SPECS),
         "transitions": [s.to_dict() for s in sorted(TRANSITION_SPECS.values(), key=lambda x: x.number)],
     }

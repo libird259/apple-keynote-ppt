@@ -149,9 +149,9 @@ def story(folder):
         add(
             i,
             dict(
-                target=["Petal", "Marine", "Solar"][i],
+                target=NAMES[i],
                 scope=[0.08, 0.19, 0.12, 0.59],
-                padding=[0.017, 0.052, 0.032, 0.016],
+                padding=[0.016, 0.012, 0.026, 0.042],
             ),
             hold=0.9 if i == 0 else 0.54,
             pace=1 if i != 1 else 1.28,
@@ -201,7 +201,29 @@ if __name__ == "__main__":
     p.add_argument("--out-dir", type=Path, default=Path("build/vela"))
     for flag in ("export", "check-live", "refresh", "fluid"):
         p.add_argument("--" + flag, action="store_true")
+    p.add_argument("--depth", action="store_true", help="Also render the STRATA camera and its live deck")
     opts = vars(p.parse_args())
+    depth = opts.pop("depth")
     result = build(story(opts["out_dir"] / "sources"), **opts)
+    if depth:
+        from scripts.prism_depth import build as build_depth
+
+        manifest = opts["out_dir"] / "sources" / "depth.json"
+        manifest.write_text(
+            json.dumps(
+                dict(
+                    image="workspace-2-82-1-base.png",
+                    duration_sec=8,
+                    layers=[
+                        dict(box=[0.216, 0.143, 0.762, 0.7], height=158, offset=[35, -7]),
+                        dict(box=[0.0175, 0.138, 0.1825, 0.645], height=264, offset=[-9, -7]),
+                        dict(box=[0.204, 0.864, 0.77, 0.1], height=315, offset=[-14, 90]),
+                    ],
+                ),
+                indent=2,
+            ),
+            encoding="utf8",
+        )
+        build_depth(manifest, opts["out_dir"] / "strata")
     print({k: v for k, v in result.items() if k not in ("key", "files")})
     raise SystemExit(int(result["qa"] == "FAIL"))

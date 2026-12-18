@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.2.0.dev1."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.2.0."""
 
 from __future__ import annotations
 

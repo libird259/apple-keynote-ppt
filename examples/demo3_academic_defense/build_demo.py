@@ -244,7 +244,7 @@ def build_demo3(out_dir: Path, *, use_com: bool = False) -> Path:
         {
             "eyebrow": "THANK YOU · Q&A",
             "title": "敬请各位专家批评指正",
-            "subtitle": "apple-keynote-ppt v3.1.1 · 学术答辩浅色主题示例",
+            "subtitle": "apple-keynote-ppt v3.2.0 · 学术答辩浅色主题示例",
         },
     )
     deck.rect(s10, 5.36, 5.45, 2.60, 0.48, fill=th.gradient("card_hi_grad"), line=th.color("border_highlight"), radius=0.14, name="!!exp_delta")

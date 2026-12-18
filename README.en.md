@@ -1,11 +1,17 @@
 # PRISM · Apple Keynote PPT
 
-**Development build 3.2.0.dev1** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+**Release 3.2.0** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+
+**STRATA · Layered perspective** lifts the controls and artwork off a single screenshot. The camera arcs around the interface as the layers separate and settle. Use five manual PowerPoint poses or the continuous film with moving highlights and shadows.
+
+[![STRATA camera preview](./docs/previews/strata.gif)](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/strata.mp4)
+
+[1080p60 video](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/strata.mp4) · [Layered PPTX](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/strata-live.pptx) · [Vela live PPTX](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.2.0/vela-live.pptx) · [All downloads](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.0)
 
 [Vela interaction demo](./examples/prism/build_vela.py) follows text targets, slider drags, switch feedback and a glass export menu. Native slides have editable captions and optional slide links. The Fluid movie recalculates backdrop refraction for every moving frame. The sample uses Windows Chinese OCR, Microsoft YaHei and PyAV.
 
 ```powershell
-python examples/prism/build_vela.py --export --check-live --fluid
+python examples/prism/build_vela.py --export --check-live --fluid --depth
 ```
 
 Follow an image from gallery to detail and expand a button into an editable menu. Generate live, reduced-motion and timed presentations. Check the moving subject in decoded video.
@@ -81,7 +87,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v3.1.1
+## Key Capabilities in v3.2.0
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -198,7 +204,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v3.1.1.zip` from [Release v3.1.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.1.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.2.0.zip` from [Release v3.2.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.2.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

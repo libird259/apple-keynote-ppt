@@ -281,6 +281,12 @@ try {
       $ssView = $ssWin.View
       Start-Sleep -Milliseconds 350
 
+      # A reused PowerPoint window can start on a previously selected slide.
+      $ssInfo.initial_slide = $ssView.Slide.SlideIndex
+      if ($ssInfo.initial_slide -ne 1 -and !$pres.Slides.Item(1).SlideShowTransition.AdvanceOnTime) {
+        $ssView.GotoSlide(1)
+        Start-Sleep -Milliseconds 250
+      }
       $visited = New-Object System.Collections.Generic.List[int]
       $autoAdv = New-Object System.Collections.Generic.List[int]
       $maxSteps = ($slideTotal * 2) + 4
@@ -299,6 +305,11 @@ try {
           $ssView.Next()
           Start-Sleep -Milliseconds 180
           $landed = $ssView.Slide.SlideIndex
+          # Let a heavy Morph land before dispatching a second Next.
+          for ($retry = 0; $retry -lt 8 -and $landed -eq $cur; $retry++) {
+            Start-Sleep -Milliseconds 80
+            $landed = $ssView.Slide.SlideIndex
+          }
           if ($landed -gt $cur) {
             $advTime = [double]$ssView.Slide.SlideShowTransition.AdvanceTime
             $advOn = [bool]$ssView.Slide.SlideShowTransition.AdvanceOnTime

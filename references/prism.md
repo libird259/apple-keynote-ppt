@@ -61,7 +61,7 @@ This example needs Windows with Chinese OCR, Microsoft YaHei and PyAV with H.264
 ### Locate a target
 
 - `ui_lens` takes one normalized `box` or a text `target` per `interface` slide. For text, specify `scope` to limit the search to a pane. Repeated and missing matches fail with an error. Text matching normalizes whitespace, Unicode width and case. It matches complete adjacent words in a line. Verify exported coordinates in `plan.json`.
-- For a known UI layout, pass `ui_nodes` as a list of text and box records on the slide. Without it, local Windows OCR processes the image, retrying a missed scoped target in a zoomed crop. It depends on the installed languages. Small characters, themed fonts and bilingual rows can be missed. In Vela the first Chinese name was missed, so the sample targets the English subtitle in each row. Use `padding` as horizontal/vertical fractions or left/top/right/bottom fractions to cover the surrounding control.
+- For a known UI layout, pass `ui_nodes` as a list of text and box records on the slide. Without it, local Windows OCR processes the image, retrying a missed scoped target in a zoomed crop. It depends on the installed languages. Small characters, themed fonts and bilingual rows can be missed. When scoped OCR misses a short label, PRISM compares isolated text silhouettes against locally installed fonts. Only a unique close match is accepted. This recovered 晨雾 in the Windows sample. If the font is absent, the result is ambiguous or the contrast is low, provide layout nodes or a box. Use `padding` as horizontal/vertical fractions or left/top/right/bottom fractions to cover the surrounding control.
 - `kind` supports `focus` (default), `slider`, `switch`, `button`, `menu` and `toast`. For a slider or switch, reserve a blank horizontal rail in the image and set `value` from 0 to 1. A normalized `readout` box on a slider adds an editable percentage in PowerPoint and a continuously updated percentage in Fluid. Use a short `label` for buttons, menus and toasts. A menu accepts up to five `rows`. Reuse the same `id` (default `primary`) across related controls. The lens takes precedence over photo extraction.
 - `jump` links the whole control to a 1-based slide number in the manual and calm copies. The interactions demonstrate captured states. There is no external application or continuously draggable widget. Live COM checks exercise navigation. Validate any custom hyperlinks separately.
 - `ui_pace` ranges from 0.5 to 2. Higher is faster. The gesture, movement distance, size ratio and reading weight shape the requested durations. The deck still obeys its total time budget and minimum holds. Inspect the final storyboard for resolved durations.
@@ -72,6 +72,35 @@ PowerPoint stores native controls as separate visual layers, editable labels and
 
 `--fluid` additionally writes `fluid.mp4` at 1080p60, a single-slide embedded `fluid.pptx` and a timestamp-checked frame report. This option requires a full-screen 16:9 lens on each slide with no extra slide copy, taps, panels or input. Use the native versions for editable presentations. The renderer interpolates screen states and recalculates the lens from the current pixels, including edge refraction, tint, blur and directional highlights. It uses a damped response on switches and menus and a smooth acceleration profile on drags. The Fluid video is decoded separately from the native PowerPoint export. It does not acquire a human review status.
 
+## STRATA
+
+Use this for a short spatial reveal of a page, workspace or product configurator. Choose a visual hierarchy before choosing planes. Keep small type readable in the opening and closing pose. Use straight-on slides for dense reading.
+
+Provide a 16:9 PNG and a JSON file with one to eight disjoint foreground rectangles. Boxes are normalized. Height and offset are in 1600 × 900 design units. Place taller layers closer to the viewer. The optional backfill color covers the area exposed behind the lifted plane. Avoid complex underlying patterns or use a different capture. Never include personal information in the input.
+
+```json
+{
+  "image": "editor.png",
+  "duration_sec": 8,
+  "layers": [
+    {"box":[0.216,0.143,0.762,0.7],"height":158,"offset":[35,-7]},
+    {"box":[0.0175,0.138,0.1825,0.645],"height":264,"offset":[-9,-7]},
+    {"box":[0.204,0.864,0.77,0.1],"height":315,"offset":[-14,90]}
+  ]
+}
+```
+
+```powershell
+python -m scripts.prism_depth depth.json --preview --out-dir build/check
+python -m scripts.prism_depth depth.json --out-dir build/strata
+```
+
+Use a fresh output directory. Inspect the three preview PNGs for clipped edges, occluded labels and empty seams. For the bundled demo use `python examples/prism/build_vela.py --fluid --depth`. The standalone camera takes 4–30 seconds of presentation time. Rendering requires PyAV with H.264 support.
+
+- `strata-live.pptx` has independent picture layers, editable placement and four native Morph transitions. Pixels inside each layer remain rasterized. PowerPoint interpolates between the projected poses.
+- `strata.mp4` and the single-slide `strata.pptx` use a continuous camera with perspective projection, staggered depth, edge lighting and cast shadows. The screen content is flat on each plane. A physical 3D device model is outside this route.
+- The slider audit records decoded fill positions in `slider_progress`. Only an ordered moving boundary can clear the low-global-motion warning. Static cuts and uniform dissolves still require review.
+
 ## Inspect the result
 
 Every run prints a directory name. Open `prism-live.pptx` for manual paging, `prism-calm.pptx` for reduced motion and `prism.pptx` for timed playback. Both manual copies are checked for timers and build sequences. The calm copy is checked for Morph. `--check-live` exercises the live copy in PowerPoint. `--export` produces PNGs, a PowerPoint MP4 and a three-tier report. Inspect the actual encoded frame rate.
@@ -81,6 +110,9 @@ Every run prints a directory name. Open `prism-live.pptx` for manual paging, `pr
 - Story, image and script hashes identify reusable builds. Output hashes are verified on cache hits. `--refresh` forces a new directory, useful after Office, font or environment changes. A cache hit reuses previous evidence. Keep the build directory trusted and local.
 
 ## Design sources
+
+- [WWDC23 · Principles of spatial design](https://developer.apple.com/videos/play/wwdc2023/10072/) informed the lighting and depth cues. [Microsoft · Parallax](https://learn.microsoft.com/en-us/windows/apps/develop/motion/parallax) informed the relative movement of foreground and background.
+- [WWDC24 · Create custom visual effects with SwiftUI](https://developer.apple.com/videos/play/wwdc2024/10151/) and [WWDC23 · Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/) informed the continuous camera and control settling curves.
 
 - [WWDC24 · Enhance your UI animations and transitions](https://developer.apple.com/videos/play/wwdc2024/10145/) informed the gallery-to-detail move.
 - [WWDC25 · Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) and [Build a SwiftUI app with the new design](https://developer.apple.com/videos/play/wwdc2025/323/) informed the control-to-sheet relationship.

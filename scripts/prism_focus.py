@@ -167,7 +167,14 @@ def resolve(items):
                     cache[k] = scoped_lines(path, scope)
                 lines = cache[k]
                 source = "scoped_ocr"
-                box = locate(lines, target, scope)
+                try:
+                    box = locate(lines, target, scope)
+                except MissingTarget:
+                    from .prism_glyph import glyph_box
+                    box = glyph_box(path, target, scope)
+                    if box is None:
+                        raise
+                    source = "glyph_match"
             x, y, w, h = box
             pad = lens.get("padding", [0.013, 0.014])
             if len(pad) not in (2, 4) or not all(isinstance(v, (float, int)) and 0 <= v <= 0.25 for v in pad):

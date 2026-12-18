@@ -37,6 +37,45 @@ def workspace_loss(first, last, samples):
     return round(max(losses),4)
 
 
+def slider_progress(frames, indices, left, right, slide_size):
+    """Check a moving fill boundary, not just a change in brightness or a crossfade."""
+    old = {s.name:s for s in left if s.name.startswith("!!level_slider_")}
+    dst = next((s for s in right if s.name in old),None)
+    if dst is None:
+        return None
+    src = old[dst.name]
+    if abs(src.x-dst.x)>.02 or abs(src.y-dst.y)>.02:
+        return None
+    h,w = frames[indices[0]].shape[:2]
+    sw,sh = slide_size
+    x0,x1 = sorted(round((s.x+s.w)*w/sw) for s in (src,dst))
+    y = round((src.y+src.h*.5)*h/sh)
+    if x1-x0<14 or x0<0 or x1>w or not 1<=y<h-1:
+        return None
+
+    def strip(i):
+        region=frames[i][y-1:y+2,x0+2:x1-2].astype(np.float32).mean(axis=0)
+        return region if dst.w>src.w else region[::-1]
+
+    a,b=strip(indices[0]),strip(indices[-1])
+    delta=b-a
+    energy=(delta*delta).sum(axis=1)
+    if np.median(energy)<900:
+        return None
+    points=[]
+    for i in indices[1:-1]:
+        ratios=np.clip(((strip(i)-a)*delta).sum(axis=1)/np.maximum(1,energy),0,1)
+        # Compare each position to a traveling step. A uniform dissolve cannot fit.
+        fit=np.r_[0,np.cumsum(1-ratios)]+np.r_[np.cumsum(ratios[::-1])[::-1],0]
+        fraction=float(fit.argmin()/len(ratios))
+        if .09<fraction<.91 and fit.min()/len(ratios)<.17:
+            points.append([int(i),round(fraction,3)])
+    values=[p[1] for p in points]
+    moving=(len(values)>=3 and values[-1]-values[0]>.24
+            and all(q>=p-.09 for p,q in zip(values,values[1:])))
+    return dict(actor=dst.name, moving=moving, samples=points)
+
+
 def track_prism(frames, indices, left, right, slide_size):
     """Search the saved path at arbitrary easing. Measure the subject itself, ignoring surrounding UI."""
     prior = {s.name: s for s in left if s.is_picture and s.name.startswith("!!prism_")}
@@ -435,6 +474,8 @@ def audit_motion(
         keys = [(label, at(pts[t0]+frac*(pts[t1]-pts[t0]))) for label,frac in pct_points]
         keys.append(("t_text", t1 if bridge_flags[k+1] else at(pts[t1]+.6)))
         keyframes.append(keys)
+        if any(s.name.startswith("!!level_slider_") for s in slide_shapes[k]):
+            wanted.update(range(t0,t1+1,max(1,(t1-t0)//22)))
         wanted.update((t0, t1))
         wanted.update(idx for _,idx in keys)
     for i, _, _ in dropouts:
@@ -510,12 +551,16 @@ def audit_motion(
                 findings.append(AuditFinding(3,"DOUBLE_CONTOUR_SUSPECTED","warning","needs_visual_review",s_to,
                     f"Both endpoint contours remain visible near {stamp(sample)}s. Check the moving subject.",
                     details={"frame":sample, "timestamp_sec":stamp(sample),"retained_fraction":round(ghost,3)}))
+        slider = None
         workspace_drop = None
         prism_track = None
         if tr_b.is_morph and span >= 6:
             # Detected motion windows can start or end mid-ease. Use decoded, settled holds as references.
             start = poses[s_from][0] if poses.get(s_from) else t0
             end = poses[s_to][0] if poses.get(s_to) else t1
+            if any(s.name.startswith("!!level_slider_") for s in slide_shapes[k]):
+                slider=slider_progress(frames,[start,*range(t0,t1+1,max(1,(t1-t0)//22)),end],
+                                       slide_shapes[k],slide_shapes[k+1],(prs.slide_width.inches,prs.slide_height.inches))
             lenses = {s.name for s in slide_shapes[k] if s.name.startswith("!!lens_")}
             if any(s.name in lenses for s in slide_shapes[k+1]):
                 workspace_drop = workspace_loss(frames[start], frames[end], [frames[j] for j in (t25,t50,t75)])
@@ -543,7 +588,7 @@ def audit_motion(
                 )
             )
         )
-        if tr_b.is_morph and total_change > 4.0 and mid_motion < 0.08:
+        if tr_b.is_morph and total_change > 4.0 and mid_motion < 0.08 and not (slider and slider["moving"]):
             review_timestamps.append(stamp(t50))
             findings.append(
                 AuditFinding(
@@ -603,6 +648,7 @@ def audit_motion(
                 "end_sec": stamp(t1),
                 "duration_sec": round(stamp(t1)-stamp(t0), 4),
                 "keyframes": {lbl: {"frame": fidx, "sec": stamp(fidx)} for lbl, fidx in kf_pairs},
+                "slider_progress": slider,
                 "workspace_loss": workspace_drop,
                 "prism_track": prism_track,
                 "double_contour_fraction": round(ghost, 3),
