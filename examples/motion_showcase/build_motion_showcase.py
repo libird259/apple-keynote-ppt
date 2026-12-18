@@ -79,7 +79,7 @@ def _render_companion_ui(path: Path) -> Path:
 def _render_widget_card(path: Path) -> Path:
     im = Image.new("RGBA", (620, 320), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    d.rounded_rectangle([8, 8, 612, 312], radius=34, fill=(20, 27, 42, 245), outline=(66, 185, 255, 230), width=4)
+    d.rounded_rectangle([8, 8, 612, 312], radius=34, fill=(20, 27, 42, 255), outline=(66, 185, 255, 235), width=4)
     d.text((42, 34), "LAMINAR FLOW TELEMETRY (DEMO)", fill=(96, 204, 255, 255), font=_font(22))
     d.text((42, 84), "48% Velocity  •  21.4 dBA", fill=(245, 248, 255, 255), font=_font(44))
     d.text((42, 154), "Active Stator Phase Cancellation", fill=(165, 175, 195, 255), font=_font(24))
@@ -90,7 +90,7 @@ def _render_widget_card(path: Path) -> Path:
     return path
 
 
-def _render_chart_card(path: Path) -> Path:
+def _render_chart_card(path: Path, *, omit_bar_indices: tuple[int, ...] = ()) -> Path:
     im = Image.new("RGBA", (920, 480), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle([8, 8, 912, 472], radius=28, fill=(18, 22, 34, 240), outline=(60, 74, 108, 200), width=3)
@@ -105,7 +105,8 @@ def _render_chart_card(path: Path) -> Path:
         d.text((44, y0), lbl, fill=(228, 234, 246, 255), font=_font(23))
         bw = int((val / 40.0) * 560)
         d.rounded_rectangle([44, y0 + 38, 44 + bw, y0 + 78], radius=12, fill=col)
-        d.text((58 + bw, y0 + 40), f"{val:.1f} dBA", fill=(245, 248, 255, 255), font=_font(24))
+        if i not in omit_bar_indices:
+            d.text((58 + bw, y0 + 40), f"{val:.1f} dBA", fill=(245, 248, 255, 255), font=_font(24))
     path.parent.mkdir(parents=True, exist_ok=True)
     im.save(path)
     return path
@@ -541,7 +542,17 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument("--no-com", action="store_true")
     ap.add_argument("--no-blender", action="store_true")
+    ap.add_argument("--relay", action="store_true", help="Build RELAY v3.3.0 candidate live/recorded/6-slide decks into out_dir")
+    ap.add_argument("--reduced-motion", action="store_true")
     args = ap.parse_args()
+    if args.relay:
+        from examples.relay.build_relay_demos import build_aerocore_relay_suite
+
+        res = build_aerocore_relay_suite(
+            args.out_dir.resolve(), use_com=not args.no_com, use_blender=not args.no_blender, reduced_motion=args.reduced_motion
+        )
+        print("[RELAY Showcase]", json.dumps({k: v for k, v in res.items() if k != "com_reports"}, indent=2, ensure_ascii=False))
+        return
     res = build_showcase(args.out_dir.resolve(), use_com=not args.no_com, use_blender=not args.no_blender)
     c = res["continuity"]
     print(f"[Showcase] passed={c['passed']} metrics={c['metrics']} qa={res['qa']['status']}")

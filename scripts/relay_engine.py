@@ -864,24 +864,26 @@ def add_specular_sheen(
     x, y, w, h = [float(v) for v in box]
     sp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
     sp.name = name
-    sp.line.fill.background()
-    sp.shadow.inherit = False
     if sp.adjustments:
         sp.adjustments[0] = 0.08
+    sp.fill.gradient()
+    sp.fill.gradient_angle = float(angle_deg)
+    sp.line.fill.background()
+    sp.shadow.inherit = False
     spPr = sp._element.spPr
-    for tag in ("solidFill", "gradFill", "noFill"):
-        old = spPr.find(f"{{{A_NS}}}{tag}")
-        if old is not None:
-            spPr.remove(old)
-    gf = etree.SubElement(spPr, f"{{{A_NS}}}gradFill", flip="none", rotWithShape="1")
-    gs_lst = etree.SubElement(gf, f"{{{A_NS}}}gsLst")
+    gf = spPr.find(f"{{{A_NS}}}gradFill")
+    assert gf is not None
+    old_gs = gf.find(f"{{{A_NS}}}gsLst")
+    if old_gs is not None:
+        gf.remove(old_gs)
+    gs_lst = etree.Element(f"{{{A_NS}}}gsLst")
+    gf.insert(0, gs_lst)
     rgb_hex = color.lstrip("#").upper()
     alpha_val = str(max(2, min(40, int(alpha))) * 1000)
     for pos, a_v in (("0", "0"), ("42000", "0"), ("50000", alpha_val), ("58000", "0"), ("100000", "0")):
         gs = etree.SubElement(gs_lst, f"{{{A_NS}}}gs", pos=pos)
         clr = etree.SubElement(gs, f"{{{A_NS}}}srgbClr", val=rgb_hex)
         etree.SubElement(clr, f"{{{A_NS}}}alpha", val=a_v)
-    etree.SubElement(gf, f"{{{A_NS}}}lin", ang=str(int(round(angle_deg * 60000))), scaled="1")
     return sp
 
 
