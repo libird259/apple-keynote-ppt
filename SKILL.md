@@ -83,9 +83,10 @@ python -m scripts.qa_runner live.pptx --out-dir qa --continuity-profile standard
   After editing a source heading, table row, or chart value in PowerPoint, run
   `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced_out`
   (or drag-and-drop onto `scripts/sync_deck.cmd` on Windows) to propagate changes
-  to a new copy without touching the original. Re-export PNG/MP4 from the synced
-  copy. Manual replica edits, conflicts, and unbound chart mismatches are
-  reported and never silently overwritten.
+  to a new copy without touching the original. Use the reported output path.
+  Exit code 2 during auto-fix means unresolved replicas remain. Check
+  `qa_report.md` before presenting. Check repeated figures in normal prose
+  separately. Re-export PNG/MP4 after syncing.
 - Read `status`, `checks` and `qa_coverage` in `qa_report.json`. A clean exit
   alone cannot certify playback. Inspect changed layouts, unmatched poses,
   the midpoint and final transition for jumps, flicker, double edges or lost text.

@@ -109,6 +109,18 @@ def _edges_gray(rgb: np.ndarray) -> np.ndarray:
     )
 
 
+def _local_refresh(ea: np.ndarray, eb: np.ndarray) -> bool:
+    """A few changed glyphs can disappear in a whole-screen registration score."""
+    # Count unmatched, high-contrast strokes in 16px windows at 8px intervals.
+    # Smooth wallpaper parallax can change brightness without changing text edges.
+    delta = np.abs(ea - eb) > 90
+    h, w = delta.shape
+    padded = np.pad(delta, ((0, -h % 8), (0, -w % 8)))
+    blocks = padded.reshape(padded.shape[0] // 8, 8, -1, 8).sum(axis=(1, 3))
+    windows = blocks[:-1, :-1] + blocks[1:, :-1] + blocks[:-1, 1:] + blocks[1:, 1:]
+    return bool(np.any(windows >= 10))
+
+
 def _register_vertical_scroll(
     path_a: str | Path,
     path_b: str | Path,
@@ -124,7 +136,9 @@ def _register_vertical_scroll(
     cross-page jump, or heavy local UI refresh).
     """
     with Image.open(path_a) as raw_a, Image.open(path_b) as raw_b:
-        if raw_a.size != raw_b.size:
+        if raw_a.size != raw_b.size or any(
+            "A" in image.getbands() or "transparency" in image.info for image in (raw_a, raw_b)
+        ):
             return None
         w, h = raw_a.size
         if min(w, h) < 48:
@@ -281,7 +295,7 @@ def _register_vertical_scroll(
         return None
     agree = np.abs(ea - eb) <= 35.0
     edge_agreement = float(agree[strong].mean())
-    if edge_agreement < 0.85:
+    if edge_agreement < 0.85 or _local_refresh(ea, eb):
         return None
     # Check interior grid patches for localized popups or refreshed charts
     # (exclude the outer 24px border rows/cols where scrolling backdrop edge effects live)
@@ -317,8 +331,9 @@ def _stitch_scroll_chain(paths: list[Path], regs: list[dict]) -> dict | None:
     if not paths or not regs or len(regs) != len(paths) - 1:
         return None
     w, h = regs[0]["w"], regs[0]["h"]
-    top_y = max(r["top_y"] for r in regs)
-    bot_y = min(r["bot_y"] for r in regs)
+    # Only rows stationary across *every* pair can be reused as fixed chrome.
+    top_y = min(r["top_y"] for r in regs)
+    bot_y = max(r["bot_y"] for r in regs)
     scroll_h = bot_y - top_y
     if scroll_h < max(40, int(h * 0.45)):
         return None
@@ -338,9 +353,21 @@ def _stitch_scroll_chain(paths: list[Path], regs: list[dict]) -> dict | None:
     if strip_h > int(h * 4.5):
         return None
 
-    with Image.open(paths[0]) as raw0:
-        im0 = np.asarray(raw0.convert("RGB"), dtype=np.uint8)
-    frames = [np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)[top_y:bot_y] for p in paths]
+    frames = []
+    for path in paths:
+        with Image.open(path) as raw:
+            frame = np.asarray(raw.convert("RGB"), dtype=np.uint8)
+        if not frames:
+            im0 = frame
+        else:
+            # Fixed bars are taken from the first screenshot for the entire
+            # chain. Never substitute them for a refreshed counter or status.
+            for band in (slice(0, top_y), slice(bot_y, h)):
+                if frame[band].size and np.any(np.abs(
+                    frame[band].astype(np.int16) - im0[band]
+                ).mean(axis=2) > 60):
+                    return None
+        frames.append(frame[top_y:bot_y])
 
     # Order frames in increasing vertical offset order for clean seam placement
     order = sorted(range(len(frames)), key=lambda i: offsets[i])
@@ -358,6 +385,8 @@ def _stitch_scroll_chain(paths: list[Path], regs: list[dict]) -> dict | None:
             continue
         ov_existing = canvas[y_cur_start:y_prev_end]
         ov_new = cur_f[:ov_len]
+        if _local_refresh(_edges_gray(ov_existing), _edges_gray(ov_new)):
+            return None
         row_err = np.abs(ov_existing - ov_new).mean(axis=(1, 2))
         ksize = min(17, max(3, ov_len // 6))
         if ksize % 2 == 0:

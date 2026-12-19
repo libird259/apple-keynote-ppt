@@ -234,27 +234,28 @@ class _Stage:
             y = (self.h - row * count) / 2 + i * row
             key = self.values[len(c.metrics) + i]
             self.text((5.92, y, 4.36, row * 0.53), label, 16, color=self.secondary, bold=False)
-            self.text((10.47, y, 2.26, row * 0.83), text, 24, key=key)
+            label_h = min(.55, row * .83)
+            label_w = min(2.26, max(1.46, _line_units(text) * 24 / 70 + .20))
+            self.text((10.47, y + (row * .83 - label_h) / 2, label_w, label_h), text, 24, key=key)
             val_sh = next((s for s in self.slide.shapes if s.name == key), None)
-            if value > 0:
+            if val_sh is not None:
                 bar = self.deck.rect(
                     self.slide,
                     5.92,
                     y + row * 0.59,
-                    max_bar_w * (value / peak),
+                    max(1 / 914400, max_bar_w * (value / peak)) if peak else 1 / 914400,
                     row * 0.13,
                     fill=self.deck.theme.gradient("brand_grad"),
                     radius=0.05,
                     name=f"!!bar_{self.spec.slide_index}_{i}",
                 )
-                if val_sh is not None:
-                    bind_chart_bar(
-                        val_sh,
-                        bar,
-                        chart_group=chart_group,
-                        bar_base_x_emu=int(round(5.92 * 914400)),
-                        bar_max_w_emu=int(round(max_bar_w * 914400)),
-                    )
+                bind_chart_bar(
+                    val_sh,
+                    bar,
+                    chart_group=chart_group,
+                    bar_base_x_emu=int(round(5.92 * 914400)),
+                    bar_max_w_emu=int(round(max_bar_w * 914400)),
+                )
                 self.boxes[bar.name] = (
                     bar.left.inches,
                     bar.top.inches,
@@ -477,7 +478,7 @@ class _Stage:
         if self.spec.phrase_actors:
             return False
 
-        step_re = re.compile(r"^([①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}[\.、\)])\s*(.+)$", re.DOTALL)
+        step_re = re.compile(r"^([①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}(?:\.(?!\d)|[、)]))(\s*)(.+)$", re.DOTALL)
         parsed = []
         for raw in c.points:
             if "\n" in raw:
@@ -489,13 +490,7 @@ class _Stage:
                     continue
             m = step_re.match(raw)
             if m:
-                lead, rest = m.group(1), m.group(2)
-                if "\u3000" in rest:
-                    sub, body = rest.split("\u3000", 1)
-                    if 1 <= len(sub.strip()) <= 12 and body.strip():
-                        parsed.append((f"{lead} {sub}", "\u3000", body))
-                        continue
-                parsed.append((lead, " ", rest))
+                parsed.append(m.groups())
                 continue
             return False
 
@@ -568,7 +563,7 @@ class _Stage:
                     for i, (lead, sep, body) in enumerate(parsed):
                         x = 0.97 + i * (cw + gap)
                         self.deck.rect(self.slide, x, 1.72, cw, 0.03, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
-                        draw_structured_item((x, 1.94, cw, min(ch, 3.85)), lead, sep, body, pt)
+                        draw_structured_item((x, 1.94, cw, max(3.85, _required_height(lead + sep + body, cw, pt) + .18)), lead, sep, body, pt)
                     self.render_path = "column_trio"
                     return True
         return False
@@ -688,9 +683,9 @@ def _text_mentions_value(text: str, value: float, unit: str) -> bool:
     n_str = str(int(value)) if float(value).is_integer() else f"{value:g}"
     u = unit.strip()
     if u:
-        pat = re.compile(rf"(?<!\d){re.escape(n_str)}\s*{re.escape(u)}")
+        pat = re.compile(rf"(?<![\d.,+\-]){re.escape(n_str)}\s*{re.escape(u)}(?![a-zA-Z0-9])")
     else:
-        pat = re.compile(rf"(?<!\d){re.escape(n_str)}(?!\d)")
+        pat = re.compile(rf"(?<![\d.,+\-]){re.escape(n_str)}(?!\d|[.,]\d)")
     return bool(pat.search(text))
 
 
@@ -749,17 +744,23 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
         if len(matched) < 2:
             return None
         n = len(right.chart_bars)
-        chip_w = min(2.0, 9.6 / max(1, n))
-        # Position each bar seed vertically stacked in a compact bottom strip at x=5.92
-        # and each value preview right beside it at its chart x (10.47), so trajectories run parallel!
-        chip_y_base = left.h - 0.14 - n * 0.28
-        rule_y = chip_y_base - 0.12
+        # Pair each value with its seed in a single line. The chart unfolds
+        # from left to right into top-to-bottom order, with no crossing paths.
+        if n > 3 or any(v <= 0 for _, _, v, _, _ in right.chart_bars):
+            return None
+        stride = 3.8
+        chip_w = 1.38
+        if any(_line_units(item[3]) * 20 / 70 + .15 > chip_w for item in right.chart_bars):
+            return None
+        chip_y_base = left.h - .95
+        rule_y = chip_y_base - .14
+        x_start = (left.w - n * stride) / 2
         bottom = max(s.top.inches + s.height.inches for s in a)
         if bottom > rule_y - 0.08:
             return None
         rule_key = f"!!anchor_rule_{left.spec.slide_index}_{right.spec.slide_index}"
         ry_chart = max(0.35, min(s.top.inches for s in b[1:]) - 0.16)
-        left_rule = left.deck.rect(left.slide, 5.92, rule_y, 4.29, 0.025, fill=left.accent, radius=0, name=rule_key)
+        left_rule = left.deck.rect(left.slide, x_start, rule_y, n * stride - .22, 0.025, fill=left.accent, radius=0, name=rule_key)
         right_rule = right.deck.rect(right.slide, 5.92, ry_chart, 4.29, 0.025, fill=right.accent, radius=0, name=rule_key)
         left.boxes[rule_key] = (left_rule.left.inches, left_rule.top.inches, left_rule.width.inches, left_rule.height.inches)
         right.boxes[rule_key] = (right_rule.left.inches, right_rule.top.inches, right_rule.width.inches, right_rule.height.inches)
@@ -768,13 +769,13 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
         bar_order = sorted(range(n), key=lambda idx: right.chart_bars[idx][0].top.inches)
         for rank, idx_c in enumerate(bar_order):
             bar, val_sh, _val, val_text, _label = right.chart_bars[idx_c]
-            y_seed = left.h - 0.14 - (n - rank) * 0.28
+            seed_x = x_start + rank * stride
             bkey = bar.name
             seed_bar = left.deck.rect(
                 left.slide,
-                bar.left.inches,
-                y_seed + 0.08,
-                0.24,
+                seed_x,
+                chip_y_base + .14,
+                .32,
                 bar.height.inches,
                 fill=left.deck.theme.gradient("brand_grad"),
                 radius=0.05,
@@ -785,9 +786,9 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
             if val_sh is not None:
                 vkey = val_sh.name
                 ensure_source_binding(val_sh)
-                vx = val_sh.left.inches
-                vw = min(chip_w, left.w - vx - 0.3)
-                left.text((vx, y_seed, vw, 0.26), val_text, 16, key=vkey, color=left.accent)
+                vx = seed_x + .46
+                vw = chip_w
+                left.text((vx, chip_y_base, vw, .41), val_text, 20, key=vkey, color=left.accent)
                 prv_sh = left.slide.shapes[-1]
                 bind_preview_replica(
                     val_sh,
@@ -795,12 +796,12 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                     anchor_side="left",
                     anchor_edge_emu=int(round(vx * 914400)),
                     max_w_emu=int(round(vw * 914400)),
-                    base_pt=16,
+                    base_pt=20,
                 )
                 moved_keys.append(vkey)
-        # Keep the chart title entering cleanly from the bottom quadrant (parallel with seeds)
+        # Bring the heading in from the left, clear of the unfolding values.
         key = identify(right, b[0])
-        stage_panel(right, left, [b[0]], 0, left.h)
+        stage_panel(right, left, [b[0]], -left.w, 0)
         lead_key = moved_keys[0] if moved_keys else key
         ms = 920
         return {
@@ -995,7 +996,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                 stage_panel(left, right, a, 0, -left.h)
                 stage_panel(right, left, b, 0, left.h)
                 result = {
-                    "action": "typography_to_object",
+                    "action": "continuous_vertical_scroll",
                     "family_tag": "closing_settle",
                     "key": key,
                     "ms": 900,

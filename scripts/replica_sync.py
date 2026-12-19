@@ -37,11 +37,12 @@ REPLICA_URI = "{D7A4E312-6C8F-4B52-9E0A-2F8C1D4B6E91}"
 REPLICA_NS = "https://github.com/libird259/apple-keynote-ppt/ns/replica"
 REPLICA_TAG = f"{{{REPLICA_NS}}}replica"
 
-_NUMBER_RE = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*([^\d]*?)\s*$")
+_NUMBER_RE = re.compile(r"^\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*([^\d,.]*?)\s*$")
 _ARROW_TEXTS = {"→", "->", "➜", "▶", "›"}
 _MARGIN_EMU = int(round(0.4 * EMU))
 _MIN_PREVIEW_PT = 14
-_MIN_BAR_WIDTH_EMU = int(round(0.05 * EMU))
+# Collapse to subpixel width without erasing the original gradient at zero.
+_MIN_BAR_WIDTH_EMU = 1
 
 
 def _line_units(text: str) -> float:
@@ -221,11 +222,11 @@ def _shape_preview_text_hash(shape) -> str:
 
 
 def _parse_single_number(text: str) -> tuple[float, str] | None:
-    m = _NUMBER_RE.match(text.replace(",", ""))
+    m = _NUMBER_RE.fullmatch(text)
     if not m:
         return None
     try:
-        val = float(m.group(1))
+        val = float(m.group(1).replace(",", ""))
     except ValueError:
         return None
     if not math.isfinite(val) or val < 0:
@@ -259,6 +260,15 @@ def ensure_source_binding(shape, *, uid: str | None = None, chart_group: str | N
     return src_uid
 
 
+def _position(shape, prefix):
+    return {prefix + "X": int(shape.left), prefix + "Y": int(shape.top)}
+
+
+def _moved(shape, meta, prefix):
+    # Older bindings have no position baseline. Never infer which side moved.
+    return any(abs(int(meta.get(k, v)) - v) > 100 for k, v in _position(shape, prefix).items())
+
+
 def bind_offstage_replica(src_shape, rep_shape, *, dx_emu: int, dy_emu: int) -> str:
     """Bind an offstage Morph replica to its canonical source with exact EMU displacement."""
     src_uid = ensure_source_binding(src_shape)
@@ -275,6 +285,8 @@ def bind_offstage_replica(src_shape, rep_shape, *, dx_emu: int, dy_emu: int) -> 
             "dyEmu": dy_emu,
             "srcHash": src_hash,
             "repHash": rep_hash,
+            **_position(src_shape, "src"),
+            **_position(rep_shape, "rep"),
         },
     )
     return rep_uid
@@ -335,6 +347,7 @@ def bind_chart_bar(
 ) -> str:
     """Bind a horizontal chart bar rectangle to its numeric value source shape."""
     src_uid = ensure_source_binding(value_shape, chart_group=chart_group)
+    parsed = _parse_single_number(_shape_text(value_shape))
     src_hash = _shape_content_hash(value_shape, include_geometry=False, text_only=True)
     rep_uid = _new_uid("bar")
     write_binding(
@@ -346,6 +359,8 @@ def bind_chart_bar(
             "chartGroup": chart_group,
             "barBaseXEmu": int(bar_base_x_emu),
             "barMaxWEmu": int(bar_max_w_emu),
+            "unit": parsed[1] if parsed else None,
+            **_position(bar_shape, "rep"),
             "srcHash": src_hash,
             "repHash": _shape_content_hash(bar_shape),
         },
@@ -500,19 +515,17 @@ def _reflow_preview(
     exclude_ids = {int(preview_shape.shape_id)}
     if arrow_shape is not None:
         exclude_ids.add(int(arrow_shape.shape_id))
-    # Exclude adjacent bar seed / sibling preview chips in the same compact bottom row when reflowing
+    # Other previews and seeds constrain available width just like regular text.
     others = [
         _shape_box_emu(sh)
         for sh in slide.shapes
         if int(sh.shape_id) not in exclude_ids
         and _is_visible_on_slide(_shape_box_emu(sh), sw_emu, sh_emu)
-        and (read_binding(sh) or {}).get("role") not in ("preview", "preview_arrow")
-        and not (sh.name or "").startswith("!!bar_")
     ]
 
     cur_y, cur_h = int(preview_shape.top), int(preview_shape.height)
     units = _line_units(new_text.replace("\n", " "))
-    pad_emu = int(round(0.06 * EMU))
+    pad_emu = int(round(0.01 * EMU))
 
     def candidate_box(w_emu: int, h_emu: int, y_emu: int) -> tuple[int, int, int, int]:
         if anchor_side == "right":
@@ -524,7 +537,7 @@ def _reflow_preview(
     def box_valid(box: tuple[int, int, int, int]) -> bool:
         x, y, w, h = box
         min_x = _MARGIN_EMU + (gap_emu if arrow_shape is not None else 0)
-        if x < min_x or x + w > sw_emu - _MARGIN_EMU:
+        if w > int(binding.get("maxWEmu", sw_emu)) or x < min_x or x + w > sw_emu - _MARGIN_EMU:
             return False
         if y < _MARGIN_EMU or y + h > sh_emu - int(round(0.08 * EMU)):
             return False
@@ -541,7 +554,7 @@ def _reflow_preview(
         w_in = units * pt / 70.0 + 0.30
         w_emu = int(round(w_in * EMU))
         box = candidate_box(w_emu, cur_h, cur_y)
-        if box_valid(box):
+        if len(new_text.splitlines()) <= 1 and box_valid(box):
             return True, pt, box, ("single_line" if pt == base_pt else f"shrunk_to_{pt}pt")
 
     # 2. Try 2-line wrap at _MIN_PREVIEW_PT..base_pt if vertical room permits
@@ -551,7 +564,8 @@ def _reflow_preview(
         w_emu, h_emu = int(round(w_in * EMU)), int(round(h_in * EMU))
         y_emu = min(cur_y, sh_emu - h_emu - int(round(0.18 * EMU)))
         box = candidate_box(w_emu, h_emu, y_emu)
-        if box_valid(box):
+        if sum(max(1, math.ceil(_line_units(line) * pt / (w_in * 70)))
+               for line in new_text.split("\n")) <= 2 and box_valid(box):
             return True, pt, box, f"wrapped_2line_{pt}pt"
 
     return False, base_pt, _shape_box_emu(preview_shape), "overflow_or_collision"
@@ -676,7 +690,7 @@ def _detect_legacy_groups(prs: Presentation) -> dict[str, Any]:
         # (PowerPoint auto-recalculates textbox height on text edit while keeping width and anchor stable.)
         adj_ok = True
         for r_s_idx, _r_sh, r_box, _ in offstage:
-            if abs(r_s_idx - src_s_idx) != 1:
+            if tuple(sorted((r_s_idx, src_s_idx))) not in morph_edges:
                 adj_ok = False
                 break
             if abs(r_box[2] - src_box[2]) > int(0.15 * EMU):
@@ -810,7 +824,7 @@ def _detect_legacy_groups(prs: Presentation) -> dict[str, Any]:
             if abs(expected_ratio - actual_ratio) > 0.03:
                 consistent = False
                 break
-        if not consistent:
+        if not consistent or len({p[2] for p in pairs}) != 1:
             conflicts.append(
                 {
                     "code": "CHART_DATA_GRAPHIC_MISMATCH",
@@ -891,6 +905,10 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
     invalid_chart_groups: set[str] = set()
     chart_targets: dict[str, dict[str, int]] = {}  # chart_group -> {src_uid: width_emu}
     bound_chart_slides: set[int] = set()
+    for cg in chart_sources.keys() - chart_bars.keys():
+        invalid_chart_groups.add(cg)
+        add_finding("CHART_DATA_GRAPHIC_MISMATCH", "warning", chart_sources[cg][0][0],
+                    "All bound bars are missing. Cannot safely reconstruct this chart.")
     for cg, bars in chart_bars.items():
         for bs_idx, _, _ in bars:
             bound_chart_slides.add(bs_idx)
@@ -912,7 +930,7 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
         bar_edited = False
         for bs_idx, bsh, bmeta in bars:
             cur_bh = _shape_content_hash(bsh)
-            if cur_bh != bmeta.get("repHash"):
+            if cur_bh != bmeta.get("repHash") or _moved(bsh, bmeta, "rep"):
                 bar_edited = True
                 add_finding(
                     "CHART_DATA_GRAPHIC_MISMATCH",
@@ -925,6 +943,7 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
             invalid_chart_groups.add(cg)
             continue
         parsed_vals: dict[str, float] = {}
+        units = {m["unit"] for _, _, m in bars if "unit" in m}
         parse_ok = True
         for ss_idx, ssh, smeta in srcs:
             pv = _parse_single_number(_shape_text(ssh))
@@ -939,6 +958,13 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
                 )
             else:
                 parsed_vals[smeta["uid"]] = pv[0]
+                units.add(pv[1])
+        if (len(units) > 1 or len(bars) != len(srcs)
+                or {m.get("sourceUid") for _, _, m in bars} != {m["uid"] for _, _, m in srcs}
+                or len({s for s, _, _ in bars + srcs}) != 1):
+            add_finding("CHART_DATA_GRAPHIC_MISMATCH", "warning", bars[0][0],
+                        "Chart units or value/bar bindings disagree. Check the source before syncing.")
+            parse_ok = False
         if not parse_ok:
             invalid_chart_groups.add(cg)
             continue
@@ -957,7 +983,7 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
                     f"Chart group '{cg}' is missing source value for bar '{bmeta.get('uid')}'.",
                 )
                 break
-            targets[suid] = max(_MIN_BAR_WIDTH_EMU, int(round(max_w * (val / peak)))) if (peak > 0 and val > 0) else 0
+            targets[suid] = max(_MIN_BAR_WIDTH_EMU, round(max_w * (val / peak)) if peak else 0)
         else:
             chart_targets[cg] = targets
 
@@ -1051,6 +1077,8 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
             )
             continue
         src_s_idx, src_sh, src_meta = srcs[0]
+        if src_meta.get("chartGroup") in invalid_chart_groups:
+            continue
 
         # Check adjacency & Morph continuity (for cross-slide replicas)
         if role in ("offstage", "preview"):
@@ -1073,12 +1101,17 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
                     shapes=[r_sh.name, src_sh.name],
                 )
                 continue
+            if src_sh.name != r_sh.name:
+                add_finding("REPLICA_NAME_CONFLICT", "warning", r_s_idx,
+                            "A linked shape was renamed. Review the Morph pair before syncing.",
+                            shapes=[src_sh.name, r_sh.name])
+                continue
 
         if role == "offstage":
             cur_src = _shape_content_hash(src_sh)
             cur_rep = _shape_content_hash(r_sh)
-            src_changed = cur_src != r_meta.get("srcHash")
-            rep_changed = cur_rep != r_meta.get("repHash")
+            src_changed = cur_src != r_meta.get("srcHash") or _moved(src_sh, r_meta, "src")
+            rep_changed = cur_rep != r_meta.get("repHash") or _moved(r_sh, r_meta, "rep")
             if not src_changed and not rep_changed:
                 in_sync_count += 1
                 continue
@@ -1099,6 +1132,12 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
                     f"Slide {r_s_idx:02d}: offstage replica '{r_sh.name}' was manually edited; refusing to overwrite.",
                     shapes=[r_sh.name],
                 )
+                continue
+            # Slide-local relationship IDs cannot be copied to another slide.
+            if src_sh._element.xpath("./p:txBody//*[@r:id]") or r_sh._element.xpath("./p:txBody//*[@r:id]"):
+                add_finding("REPLICA_LINK_CONFLICT", "warning", r_s_idx,
+                            "Linked text needs a manual check before copying across slides.",
+                            shapes=[src_sh.name, r_sh.name])
                 continue
             add_finding(
                 "STALE_REPLICA_DRIFT",
@@ -1362,6 +1401,8 @@ def sync_replicas(prs: Presentation) -> list[dict[str, Any]]:
                         "dyEmu": dy,
                         "srcHash": "" if is_stale else src_hash_old,
                         "repHash": _shape_content_hash(r_sh),
+                        **_position(src_sh, "src"),
+                        **_position(r_sh, "rep"),
                     },
                 )
             for p_s_idx, p_sh, p_box, arrow_sh in grp["previews"]:
@@ -1385,15 +1426,24 @@ def sync_replicas(prs: Presentation) -> list[dict[str, Any]]:
                 if is_stale:
                     _update_binding(p_sh, srcHash="")
 
-    ev = _evaluate_bound_deck(prs)
-    for act in ev["sync_actions"]:
+    def ordered_actions():
+        # A bar can itself be a source. Re-evaluate its children after sizing
+        # so they go through the same conflict and adjacency checks as text.
+        actions = _evaluate_bound_deck(prs)["sync_actions"]
+        bars = [a for a in actions if a["action"] == "sync_chart_bar"]
+        if bars:
+            yield from bars
+            actions = _evaluate_bound_deck(prs)["sync_actions"]
+        yield from (a for a in actions if a["action"] != "sync_chart_bar")
+
+    for act in ordered_actions():
         kind = act["action"]
         src_sh, rep_sh, meta = act["src"], act["rep"], act["meta"]
         if kind == "sync_offstage":
             old_txt = _shape_text(rep_sh)
             if getattr(src_sh, "has_text_frame", False) and getattr(rep_sh, "has_text_frame", False):
                 _copy_txbody(src_sh, rep_sh)
-            else:
+            if not _shape_text(src_sh).strip():
                 _copy_fill_line(src_sh, rep_sh)
             sx, sy, sw, sh = _shape_box_emu(src_sh)
             dx = int(meta.get("dxEmu", int(rep_sh.left) - sx))
@@ -1404,8 +1454,10 @@ def sync_replicas(prs: Presentation) -> list[dict[str, Any]]:
             rep_sh.rotation = float(getattr(src_sh, "rotation", 0.0) or 0.0)
             new_src_h = _shape_content_hash(src_sh)
             new_rep_h = _shape_content_hash(rep_sh)
-            _update_binding(rep_sh, dxEmu=ndx, dyEmu=ndy, srcHash=new_src_h, repHash=new_rep_h)
-            _update_binding(src_sh, srcHash=new_src_h)
+            _update_binding(rep_sh, dxEmu=ndx, dyEmu=ndy, srcHash=new_src_h, repHash=new_rep_h,
+                            **_position(src_sh, "src"), **_position(rep_sh, "rep"))
+            if (read_binding(src_sh) or {}).get("role") == "source":
+                _update_binding(src_sh, srcHash=new_src_h)
             changes.append(
                 {
                     "type": "sync_offstage",
@@ -1446,14 +1498,8 @@ def sync_replicas(prs: Presentation) -> list[dict[str, Any]]:
         elif kind == "sync_chart_bar":
             old_w = int(rep_sh.width)
             target_w = int(act["target_w"])
-            # Hide zero-value bars by keeping minimum width invisible or collapsing cleanly via fill
-            if target_w <= 0:
-                rep_sh.width = Emu(_MIN_BAR_WIDTH_EMU)
-                rep_sh.fill.background()
-            else:
-                rep_sh.width = Emu(target_w)
+            rep_sh.width = Emu(target_w)
             new_src_h = _shape_content_hash(src_sh, include_geometry=False, text_only=True)
-            # Refresh chart_bar offstage children right after resizing
             new_rep_h = _shape_content_hash(rep_sh)
             _update_binding(rep_sh, srcHash=new_src_h, repHash=new_rep_h)
             changes.append(
@@ -1468,43 +1514,6 @@ def sync_replicas(prs: Presentation) -> list[dict[str, Any]]:
                     "value": _shape_text(src_sh).strip(),
                 }
             )
-
-    # Propagate resized chart_bar geometry to any offstage replicas bound to that bar
-    if any(c["type"] == "sync_chart_bar" for c in changes):
-        by_uid_now = _collect_bound_shapes(prs)
-        bars_by_uid = {
-            uid: entries[0]
-            for uid, entries in by_uid_now.items()
-            if len(entries) == 1 and entries[0][2].get("role") == "chart_bar"
-        }
-        for _uid, entries in by_uid_now.items():
-            for r_s_idx, r_sh, r_meta in entries:
-                if r_meta.get("role") != "offstage":
-                    continue
-                parent = bars_by_uid.get(r_meta.get("sourceUid", ""))
-                if parent is None:
-                    continue
-                p_s_idx, p_sh, _ = parent
-                cur_p_hash = _shape_content_hash(p_sh)
-                if cur_p_hash == r_meta.get("srcHash"):
-                    continue
-                sx, sy, sw, sh = _shape_box_emu(p_sh)
-                dx = int(r_meta.get("dxEmu", int(r_sh.left) - sx))
-                dy = int(r_meta.get("dyEmu", int(r_sh.top) - sy))
-                nx, ny, ndx, ndy = _keep_offstage(sx + dx, sy + dy, sw, sh, dx, dy, sw_emu, sh_emu)
-                r_sh.left, r_sh.top = Emu(nx), Emu(ny)
-                r_sh.width, r_sh.height = Emu(sw), Emu(sh)
-                _copy_fill_line(p_sh, r_sh)
-                _update_binding(r_sh, dxEmu=ndx, dyEmu=ndy, srcHash=cur_p_hash, repHash=_shape_content_hash(r_sh))
-                changes.append(
-                    {
-                        "type": "sync_offstage",
-                        "src_slide": p_s_idx,
-                        "rep_slide": r_s_idx,
-                        "shape": r_sh.name,
-                        "note": "propagated_chart_bar",
-                    }
-                )
 
     return changes
 

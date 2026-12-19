@@ -1,5 +1,5 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 if "%~1"=="" (
   echo Drag and drop a .pptx file onto this script to sync cross-slide replicas into a new folder.
   pause
@@ -13,11 +13,12 @@ set "REPO_DIR=%SCRIPT_DIR%.."
 for /f %%I in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "TS=%%I"
 set "OUT_DIR=%IN_DIR%%IN_STEM%_synced_%TS%"
 pushd "%REPO_DIR%" >nul
-python -m scripts.qa_runner "%IN_FILE%" --auto-fix --out-dir "%OUT_DIR%"
+python -X utf8 -m scripts.qa_runner "%IN_FILE%" --auto-fix --out-dir "%OUT_DIR%"
 set "RC=%ERRORLEVEL%"
 popd >nul
 echo.
-echo Output folder: "%OUT_DIR%"
+if "%RC%"=="1" echo QA failed. Check the log before using any output.
+if exist "%OUT_DIR%" echo Output folder: "%OUT_DIR%"
 echo Original file was NOT modified.
 pause
 exit /b %RC%

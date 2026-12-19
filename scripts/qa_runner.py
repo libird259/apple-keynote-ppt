@@ -428,11 +428,13 @@ def run_qa(
     relay = t3.get("relay_qa") or {}
     unresolved_motion = (relay.get("jump_frame_indices") or relay.get("black_frames")
                          or (t3.get("sweep_qa") or {}).get("continuous") is False)
+    bindings = t1.get("replica_sync") or {}
+    pending_bindings = bindings.get("conflict_count", 0) + bindings.get("stale_count", 0)
     if has_error:
         status = "FAIL"
     elif t2_skip or t3_skip or not png_complete or not video_decoded or "PARTIAL" in states:
         status = "PARTIAL" if t1_ok else "SKIPPED"
-    elif not video_consistent or pending_movies or unresolved_motion or (needs_review and not visual_reviewed):
+    elif pending_bindings or not video_consistent or pending_movies or unresolved_motion or (needs_review and not visual_reviewed):
         status = "NEEDS_VISUAL_REVIEW"
     else:
         status = "PASS"
@@ -550,7 +552,18 @@ def main() -> None:
         f"T2({t2_s}) | "
         f"T3({t3_s})"
     )
-    sys.exit(0 if rep["structure_passed"] and rep["status"] != "FAIL" else 1)
+    failed = not rep["structure_passed"] or rep["status"] == "FAIL"
+    if args.auto_fix:
+        bindings = rep["tier1"].get("replica_sync") or {}
+        pending = bindings.get("conflict_count", 0) + bindings.get("stale_count", 0)
+        if rep["autofixes_applied"]:
+            print(f"Updated copy: {rep['audited_pptx']}")
+        else:
+            print("No changes applied. No updated copy selected.")
+        if pending:
+            print(f"Review required for {pending} unresolved replica issue(s). See qa_report.md before presenting.")
+            sys.exit(1 if failed else 2)
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

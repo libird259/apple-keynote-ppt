@@ -10,6 +10,7 @@ from scripts import DeckBuilder, PresentationBrief, SlideInput
 from scripts.audit_structure import audit_structure
 from scripts.crop_motion import same_media
 from scripts.frame_scan import local_double_contour
+from scripts.prism import _register_vertical_scroll
 
 
 def _make_long_ui(height=1200, width=320, *, top_bar=0, bot_bar=0):
@@ -104,6 +105,15 @@ def test_scroll_chain_preserves_fixed_chrome_bars(tmp_path):
     bots = [[s for s in sl.shapes if s.name.endswith("_bot::screen")] for sl in prs.slides]
     assert all(len(t) == 1 for t in tops) and all(len(b) == 1 for b in bots)
     assert same_media(tops[0][0], tops[1][0]) and same_media(bots[0][0], bots[2][0])
+
+
+def test_scroll_registration_rejects_small_local_refresh(tmp_path):
+    paths = _render_scroll_frames(tmp_path)
+    assert _register_vertical_scroll(paths[0], paths[1]) is not None
+    im = Image.open(paths[1]).convert("RGB")
+    ImageDraw.Draw(im).rectangle((86, 258, 100, 273), fill=(0, 0, 0))
+    im.save(paths[1])
+    assert _register_vertical_scroll(paths[0], paths[1]) is None
 
 
 def test_scroll_registration_rejects_diff_size_and_local_popup(tmp_path):

@@ -79,7 +79,7 @@ Use `occasion="academic_defense"` or `product_type="research"` for a live report
 - Dense rows scroll together. A chapter change or the end of a chart can move the canvas horizontally. These moves bring content in from outside the slide. Count them separately from headings visible at both endpoints.
 - Review `deck.direction_plan` after rendering. The outline alone cannot predict available space. Use `must_be_static=True` on a fixed page or `reduced_motion=True` for a quiet deck.
 
-Text and bars are native PowerPoint shapes. Morph uses copies just outside the neighboring slides. After changing a figure or passage, rebuild from the brief or update the matching copies in PowerPoint's Selection Pane. Check the midpoint as well as the resting page.
+Text and bars are native PowerPoint shapes. Some Morph transitions use copies outside the neighboring slides. Edit the visible source once, save, then drag the file onto `scripts/sync_deck.cmd` on Windows or run `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced_out`. Open the reported copy. If no changes were applied, check the report for conflicts before using the input. Resolve ambiguous numbers, unit changes and manual edits to replicas explicitly. Check any figures repeated in ordinary prose separately. Export fresh previews and inspect the transition and the resting page.
 
 ### Timing and verification
 

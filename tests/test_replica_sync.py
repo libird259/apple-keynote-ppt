@@ -184,6 +184,58 @@ def test_chart_value_sync_and_mismatch_guards(tmp_path):
     assert sync_replicas(prs2) == []
 
 
+def test_chart_propagation_protects_manual_edits_and_restores_zero(tmp_path):
+    d = DeckBuilder(cache_dir=tmp_path)
+    s1, s2 = d.new_slide(), d.new_slide()
+    set_morph(s2, 800)
+    v = d.text(s1, 10, 2, 2, 0.6, "20 %", size=24, name="!!v1")
+    bar = d.rect(s1, 5, 2.1, 1, 0.2, fill="2255AA", name="!!b1")
+    off = d.rect(s2, 5, -5.4, 1, 0.2, fill="2255AA", name="!!b1")
+    bind_chart_bar(v, bar, chart_group="cg", bar_base_x_emu=Inches(5), bar_max_w_emu=Inches(4))
+    bind_offstage_replica(bar, off, dx_emu=0, dy_emu=off.top - bar.top)
+    p = tmp_path / "source.pptx"
+    d.save(p)
+    prs = Presentation(p)
+    v, bar = prs.slides[0].shapes
+    off = prs.slides[1].shapes[0]
+    for invalid in ("1,5 %", "8 kg", "1,20,0 %"):
+        v.text = invalid
+        assert inspect_replicas(prs)["conflict_count"]
+        assert sync_replicas(prs) == []
+        assert bar.width == off.width == Inches(1)
+    for value, width in (("0 %", 1), ("60 %", Inches(4))):
+        v.text = value
+        assert sync_replicas(prs)
+        assert bar.width == off.width == width
+        assert str(bar.fill.fore_color.rgb) == str(off.fill.fore_color.rgb) == "2255AA"
+        assert sync_replicas(prs) == []
+    off.width = Inches(1.125)
+    v.text = "0 %"
+    sync_replicas(prs)
+    assert inspect_replicas(prs)["conflict_count"]
+    assert off.width == Inches(1.125)
+
+
+def test_position_only_edit_follows_source_and_protects_replica(tmp_path):
+    d = DeckBuilder(cache_dir=tmp_path)
+    s1, s2 = d.new_slide(), d.new_slide()
+    set_morph(s2, 800)
+    src = d.text(s1, 2, 2, 2, 0.6, "Move", size=24, name="!!title")
+    off = d.text(s2, 2, -5, 2, 0.6, "Move", size=24, name="!!title")
+    bind_offstage_replica(src, off, dx_emu=0, dy_emu=off.top - src.top)
+    p = tmp_path / "position.pptx"
+    d.save(p)
+    prs = Presentation(p)
+    src, off = [slide.shapes[0] for slide in prs.slides]
+    src.left += Inches(1)
+    assert sync_replicas(prs) and off.left == src.left
+    assert sync_replicas(prs) == []
+    off.left += Inches(1)
+    src.text = "Changed"
+    assert inspect_replicas(prs)["conflict_count"]
+    assert sync_replicas(prs) == [] and off.text == "Move"
+
+
 def test_conflicts_deleted_manual_bidirectional_insert_duplicate(tmp_path):
     def base_pair():
         d = DeckBuilder(cache_dir=tmp_path)
