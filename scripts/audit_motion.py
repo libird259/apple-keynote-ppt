@@ -32,7 +32,7 @@ from .video_alignment import compare_poses, sample_holds, visible_area
 
 
 def workspace_loss(first, last, samples):
-    """Return the worst loss of normally lit workspace pixels while a lens is in motion."""
+    """Return the worst loss of normally lit workspace pixels during a handoff."""
     a,b=first.astype(np.int16),last.astype(np.int16)
     # Include regions which change hue but remain illuminated on both sides.
     baseline=np.minimum(a.max(axis=2),b.max(axis=2))
@@ -41,6 +41,27 @@ def workspace_loss(first, last, samples):
         return None
     losses=[float((frame.max(axis=2)[mask]<baseline[mask]*.47).mean()) for frame in samples]
     return round(max(losses),4)
+
+
+def _screen_loss(left, right, slide_size, first, last, samples):
+    """Measure only a stationary screen. Page text can mask a phone going black."""
+    tiles = {s.name for s in left if s.name.startswith("!!prism_")}
+    if not any(s.name in tiles for s in right):
+        return None
+    screens = [[s for s in page if s.name.endswith("::screen")] for page in (left, right)]
+    if any(len(page) != 1 for page in screens):
+        return None
+    a, b = (page[0] for page in screens)
+    if (a.x, a.y, a.w, a.h) != (b.x, b.y, b.w, b.h):
+        return None
+    h, w = first.shape[:2]
+    sx, sy = w / slide_size[0], h / slide_size[1]
+    x0, y0 = max(0, round(a.x * sx)), max(0, round(a.y * sy))
+    x1, y1 = min(w, round((a.x + a.w) * sx)), min(h, round((a.y + a.h) * sy))
+    if min(x1 - x0, y1 - y0) < 12:
+        return None
+    roi = np.s_[y0:y1, x0:x1]
+    return workspace_loss(first[roi], last[roi], [frame[roi] for frame in samples])
 
 
 def slider_progress(frames, indices, left, right, slide_size):
@@ -634,13 +655,17 @@ def audit_motion(
                 slider=slider_progress(frames,[start,*range(t0,t1+1,max(1,(t1-t0)//22)),end],
                                        slide_shapes[k],slide_shapes[k+1],(prs.slide_width.inches,prs.slide_height.inches))
             lenses = {s.name for s in slide_shapes[k] if s.name.startswith("!!lens_")}
+            samples = [frames[j] for j in (t25, t50, t75)]
             if any(s.name in lenses for s in slide_shapes[k+1]):
-                workspace_drop = workspace_loss(frames[start], frames[end], [frames[j] for j in (t25,t50,t75)])
-                if workspace_drop is not None and workspace_drop>.46:
-                    review_timestamps.append(stamp(t50))
-                    findings.append(AuditFinding(3,"PRISM_WORKSPACE_LOSS","warning","needs_visual_review",s_to,
-                        "The workspace darkened behind a moving lens. Inspect the backdrop match.",
-                        details={"lost_fraction":workspace_drop}))
+                workspace_drop = workspace_loss(frames[start], frames[end], samples)
+            else:
+                workspace_drop = _screen_loss(slide_shapes[k], slide_shapes[k+1],
+                    (prs.slide_width.inches, prs.slide_height.inches), frames[start], frames[end], samples)
+            if workspace_drop is not None and workspace_drop > .46:
+                review_timestamps.append(stamp(t50))
+                findings.append(AuditFinding(3,"PRISM_WORKSPACE_LOSS","warning","needs_visual_review",s_to,
+                    "The workspace darkened during the handoff. Inspect the backdrop match.",
+                    details={"lost_fraction":workspace_drop}))
             prism_track = track_prism(frames, (start,t25,t50,t75,end), slide_shapes[k], slide_shapes[k+1],
                                        (prs.slide_width.inches, prs.slide_height.inches))
             if prism_track and prism_track["review"]:

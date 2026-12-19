@@ -10,6 +10,7 @@ from pptx import Presentation
 from scripts import DeckBuilder, PresentationBrief, SlideInput
 from scripts.audit_motion import track_prism
 from scripts.exceptions import InvalidParameterError
+from scripts.morph_engine import inspect_transition
 from scripts.prism_pipeline import build
 
 
@@ -60,6 +61,26 @@ def test_reject_ambiguous_flat_and_stationary(tmp_path):
     c = screen(tmp_path / "d.png")
     assert make([a, c]).direction_plan.prism_matches[0]["resolved"] == "fade"
     assert not make([a, a, b]).direction_plan.prism_matches
+
+
+def test_hybrid_matches_only_ui_and_keeps_the_backdrop(tmp_path):
+    items = [screen(tmp_path / f"ui{i}.png", x) for i, x in enumerate((30, 170))]
+    for item, x in zip(items, (30, 170)):
+        item.ui_region = (x / 400, 25 / 240, .25, 100 / 240)
+    deck = make(items, product_type="hybrid", motion_intensity="cinematic")
+    beat = deck.direction_plan.storyboard[0]
+    assert beat.reason == "prism_region"
+    file = tmp_path / "hybrid.pptx"
+    deck.save(file)
+    slides = Presentation(file).slides
+    backings = [[s.name for s in slide.shapes if s.name.endswith("::screen")] for slide in slides]
+    assert len(backings[0]) == 1 and backings[0] == backings[1]
+    assert backings[0][0].startswith("!!shell_")
+    assert beat.intended_pace == f"cinematic:{inspect_transition(slides[1]).duration_ms}ms"
+    for opts in (dict(occasion="academic_defense"), dict(reduced_motion=True)):
+        assert not make(items, product_type="hybrid", **opts).direction_plan.prism_matches
+    items[0].content_kind = "device"
+    assert not make(items, product_type="hybrid").direction_plan.prism_matches
 
 
 def test_panel_only_input_and_live(tmp_path):

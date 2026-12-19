@@ -73,6 +73,10 @@ handoff. Slides 13–16 show both text directions.
 
 ### Timing and verification
 
+For long reports, use `specs` for label–value pairs and `points` for paragraphs. The renderer uses two editable columns when the pairs fit. It falls back to a full-width stack for dense rows. Split a crowded page when the body remains too small for the venue.
+
+If the time budget would remove a planned transition, `DeckBuilder.from_brief` identifies the affected slide and stops. Increase `duration_min` or lower the minimum holds. Explicit static pages remain valid.
+
 The director respects explicit content roles and estimates reading time from text length, specifications and series length. Shared artwork can carry multiple successive moves. Use the same source and change focus or zoom to pan, push in or pull out. A hidden split-gate plate is excluded from continuity counts. A stationary subject gets a dissolve. Static pages have no entrance effect. The reduced-motion setting suppresses Morph. A timed deck writes automatic advance on every page including the first, the last and the fallback path on Morph pages.
 
 The sum of holds and transitions matches the requested time rounded to milliseconds. Transitions use at most 35% of the plan. PowerPoint video export may round timings to frames. Check the actual recording for cues that must land on a precise frame. A live deck uses manual advance and reports the same holds as speaking guidance.

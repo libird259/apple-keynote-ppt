@@ -619,7 +619,7 @@ class DeckBuilder:
         deck = cls(brief.goal, theme=plan.theme, motion_intensity=plan.motion_intensity,
                    copy_mode=plan.copy_mode, allow_bridge_slides=brief.allow_bridge_slides,
                    strict_slide_count=brief.strict_slide_count, cache_dir=cache_dir)
-        render_brief(deck, brief.slides_input, plan, auto_advance=auto_advance)
+        render_brief(deck, brief.slides_input, plan, auto_advance=auto_advance, brief=brief)
         deck.direction_plan = plan
         write_deck_meta(
             deck.prs,

@@ -194,6 +194,8 @@ class ArtDirectionPlan:
                     b.lead_actor = b.eye_path = ""
                     b.local_anchor = b.target_local_anchor = None
                     b.fallback_reason = b.reason
+        for beat in self.storyboard:
+            beat.intended_pace = f"{self.motion_intensity.value}:{beat.duration_ms}ms"
         motion_ms = sum(b.duration_ms for b in self.storyboard)
         holds = _allocate(total - motion_ms - sum(minimum), [s.reading_weight for s in self.slides])
         for i, (si, hold) in enumerate(zip(self.slides, holds)):
@@ -574,15 +576,16 @@ class ArtDirector:
                 )
             )
 
+        profile = _profile(brief)
         if (brief.slides_input and intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE)
-                and _profile(brief) != "research"):
+                and profile != "research"):
             _link_phrases(inputs, slides)
         planner = TransitionPlanner(intensity=intensity)
-        storyboard = planner.build_storyboard(slides, profile=_profile(brief), outline=not brief.slides_input)
+        storyboard = planner.build_storyboard(slides, profile=profile, outline=not brief.slides_input)
         open_count = sum(1 for s in slides if s.layout in OPEN_CANVAS_LAYOUTS)
         unique_layouts = len({s.layout for s in slides})
         plan = ArtDirectionPlan(
-            prism_enabled=_profile(brief) == "software",
+            prism_enabled=profile == "software" or (profile == "hybrid" and "interface" in raw_layouts),
             theme=theme,
             copy_mode=copy_mode,
             motion_intensity=intensity,

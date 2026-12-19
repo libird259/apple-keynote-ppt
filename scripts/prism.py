@@ -101,12 +101,13 @@ def match(left, right):
     return None
 
 
-def prepare(stages, plan):
+def prepare(stages, plan, *, interface_only=False):
     """Find a single consistent focus per slide before drawing. Leave existing full-image moves intact."""
     if plan.motion_intensity.value == "minimal":
         return
     cache = {}
     active = {}
+    layouts = ("interface",) if interface_only else ("device_showcase", "full_bleed", "interface")
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
         if any(s.content.relay_scan is not None or s.content.relay_turn is not None for s in (left, right)):
             continue
@@ -115,7 +116,7 @@ def prepare(stages, plan):
         if beat.reason != "new_subject" or any(s.content.must_be_static for s in (left, right)):
             continue
         if any(
-            len(s.content.assets) != 1 or s.spec.layout not in ("device_showcase", "full_bleed", "interface")
+            len(s.content.assets) != 1 or s.spec.layout not in layouts
             for s in (left, right)
         ):
             continue
@@ -201,7 +202,15 @@ def split_picture(stage, path, gate):
         pic.name = name
 
     panel = stage.content.ui_panel
-    backing = f"!!shell_{panel['id']}::screen" if panel and ih > iw else f"prism_{stage.spec.slide_index}::screen"
+    if panel and ih > iw:
+        backing = f"!!shell_{panel['id']}::screen"
+    elif stage.spec.layout == "interface" and not panel:
+        # Match only the same relay in the same viewport. Separate names make
+        # PowerPoint fade through the slide background as the control moves.
+        viewport = "_".join(str(Inches(n)) for n in gate)
+        backing = f"!!shell_{actor[2:]}_{viewport}::screen"
+    else:
+        backing = f"prism_{stage.spec.slide_index}::screen"
     place(frame, gate, backing)
     box = (ox + width * lft / iw, oy + height * top / ih, width * (right - lft) / iw, height * (bottom - top) / ih)
     place(tile, box, actor)

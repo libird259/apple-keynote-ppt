@@ -7,7 +7,7 @@ import unicodedata
 from pathlib import Path
 
 from PIL import Image
-from pptx.util import Inches
+from pptx.util import Inches, Pt
 
 from . import prism, prism_focus, prism_glass
 from .crop_motion import classify, window
@@ -26,8 +26,8 @@ def _text_height(lengths, width, pt):
     return lines * pt * 1.4 / 72
 
 
-def _minimum_height(text, width):
-    return _text_height(map(_line_units, text.split("\n")), width, 12)
+def _required_height(text, width, pt=12):
+    return _text_height(map(_line_units, text.split("\n")), width, pt)
 
 
 def _fit_size(text, width, height, size):
@@ -40,8 +40,10 @@ def _fit_size(text, width, height, size):
 
 
 class _Stage:
-    def __init__(self, deck, content, spec):
+    def __init__(self, deck, content, spec, language=""):
         self.deck, self.content, self.spec = deck, content, spec
+        self.locale = {"zh": "zh-CN", "zh-cn": "zh-CN", "zh-tw": "zh-TW", "zh-hk": "zh-HK",
+                       "ja": "ja-JP", "ko": "ko-KR"}.get((language or "").lower().replace("_", "-"))
         self.slide = deck.new_slide(notes=content.speaker_notes)
         self.w, self.h = deck.sw, deck.sh
         self.secondary = deck.theme.color("fg_secondary")
@@ -73,20 +75,41 @@ class _Stage:
                     color = self.accent
         if key:
             self.boxes[key] = box
-        self.deck.text(
+        fitted = _fit_size(text, w, h, size)
+        shape = self.deck.text(
             self.slide,
             x,
             y,
             w,
             h,
             text,
-            size=_fit_size(text, w, h, size),
+            size=fitted,
             color=color,
             bold=bold,
             name=key,
             align="c" if center else "l",
             anchor="m",
         )
+        if not any(unicodedata.east_asian_width(ch) in "WF" for ch in text):
+            return
+        frame = shape.text_frame
+        for paragraph in frame.paragraphs:
+            # PowerPoint otherwise lets punctuation start a line on some locales.
+            props = paragraph._p.get_or_add_pPr()
+            props.set("eaLnBrk", "1")
+            props.set("hangingPunct", "0")
+            if self.locale:
+                for run in paragraph.runs:
+                    run._r.get_or_add_rPr().set("lang", self.locale)
+        # Balance wrapped body copy without inserting line breaks into the user's text.
+        if not bold and not key and len(text.splitlines()) == 1:
+            lines = _line_units(text) * fitted / (w * 70)
+            if lines > 1:
+                inset = min(w * 72 * .18, max(fitted * .48, w * 72 * (1 - lines / math.ceil(lines))))
+                if _required_height(text, w - inset / 72, fitted) <= h + 1e-8:
+                    frame.margin_right = Pt(inset / 2 if center else inset)
+                    if center:
+                        frame.margin_left = frame.margin_right
 
     def copy(self, x, y, w, h, *, center=False, size=46):
         c = self.content
@@ -102,21 +125,27 @@ class _Stage:
         header = min(1.32, h * 0.40) if c.title else 0
         row_h = min((h - header) / total, 1.32 if metrics else 0.82)
         heights = [header] + [row_h] * total
-        # Reclaim unused canvas and short-row space before asking for a split.
-        # Keep normal layouts identical when their original allocations fit.
-        content = [c.title, *rows, *c.metrics]
-        required = [_minimum_height(t, w) if t else 0 for t in content]
-        if any(need > have for need, have in zip(required, heights)):
-            free = h - sum(required)
-            if free < -1e-8:
-                raise InvalidParameterError("Text exceeds the available space at 12 pt. Split this slide.")
-            weights = [max(a, b) for a, b in zip(heights, required)]
-            heights = [need + max(0, free) * weight / sum(weights) for need, weight in zip(required, weights)]
+        # Fit a common body size before shrinking individual rows. Tall screens
+        # and diagram sidebars often have several inches of unused vertical space.
+        row_units = [[_line_units(line) for line in t.split("\n")] for t in rows]
+        metric_min = [_required_height(t, w) for t in c.metrics]
+        for pt in range(21, 11, -1):
+            title_min = _required_height(c.title, w, min(size, 2 * pt - 12)) if c.title else 0
+            needed = [title_min, *(_text_height(units, w, pt) for units in row_units), *metric_min]
+            free = h - sum(needed)
+            if free >= -1e-8:
+                break
+        else:
+            raise InvalidParameterError("Text exceeds the available space at 12 pt. Split this slide.")
+        # Restore the original padding and title space as far as the box permits.
+        extra = [max(0, have - need) for have, need in zip(heights, needed)]
+        ratio = min(1, max(0, free) / sum(extra)) if sum(extra) else 0
+        heights = [need + pad * ratio for need, pad in zip(needed, extra)]
         top = y + (h - sum(heights)) / 2
         self.text((x, top, w, heights[0]), c.title, size, center=center)
         top += heights[0]
         for line, height in zip(rows, heights[1:]):
-            self.text((x, top, w, height), line, 21, color=self.secondary, bold=False, center=center)
+            self.text((x, top, w, height), line, pt, color=self.secondary, bold=False, center=center)
             top += height
         for (metric, key), height in zip(metrics, heights[len(rows) + 1:]):
             self.text((x, top, w, height), metric, 42, key=key, color=self.accent, center=center)
@@ -278,6 +307,39 @@ class _Stage:
             self.photo(0, (5.98, 0.52, 6.93, 6.46), frame=layout == "device_showcase")
             self.render_path = "photo_device_showcase" if layout == "device_showcase" else "photo_hero_product"
 
+    def spec_rows(self):
+        """Keep the two fields of a specification aligned when both columns fit."""
+        c = self.content
+        if len(c.specs) < 2 or c.metrics or c.points or any(not a.strip() or not b.strip() for a, b in c.specs):
+            return False
+        label_w = min(3.55, max(1.85, max(_line_units(a) for a, _ in c.specs) * 20 / 70 + .14))
+        value_w = 11.39 - label_w - .34
+        head = 1.06 if c.title else 0
+        if c.title and _required_height(c.title, 11.39) > head:
+            return False
+        for pt in range(21, 16, -1):
+            intro = _required_height(c.summary, 11.39, pt) + .20 if c.summary else 0
+            rows = [max(_required_height(a, label_w, pt), _required_height(b, value_w, pt)) + .12
+                    for a, b in c.specs]
+            space = 6.48 - head - intro - sum(rows)
+            if space >= 0:
+                break
+        else:
+            return False  # The full-width stack has more room for long values.
+        gap = min(.35, space / len(rows))
+        y = .51 + (space - gap * len(rows)) / 2
+        self.text((.97, y, 11.39, head), c.title, 39)
+        y += head
+        if c.summary:
+            self.text((.97, y, 11.39, intro), c.summary, pt, color=self.secondary, bold=False)
+            y += intro
+        for (label, value), h in zip(c.specs, rows):
+            self.text((.97, y, label_w, h), label, pt, color=self.accent)
+            self.text((1.31 + label_w, y, value_w, h), value, pt, bold=False)
+            y += h + gap
+        self.render_path = "technical_specification"
+        return True
+
     def point_layout(self):
         """Render short text sequences by role, keeping every supplied point editable."""
         c = self.content
@@ -307,8 +369,8 @@ class _Stage:
                 self.text((6.18, 3.75 + (i - len(rows)/2)*step, 6.3, step), line, 26, bold=False)
             self.render_path = "split_feature"
         elif layout in ("process_flow", "bento_grid"):
-            self.text((0.82, 0.58, 11.7, 1.2), c.title, 41)
-            self.text((0.84, 1.8, 11.6, 0.75), c.summary, 19, color=self.secondary, bold=False)
+            self.text((0.86, 0.58, 11.7, 1.2), c.title, 41)
+            self.text((0.86, 1.8, 11.6, 0.75), c.summary, 19, color=self.secondary, bold=False)
             if layout == "process_flow":
                 width = 11.8 / n
                 for i, line in enumerate(c.points):
@@ -383,13 +445,22 @@ class _Stage:
             self.photos()
             # render_path is set inside photos() per layout branch
         elif (len(c.metrics) == 1 and not (c.points or c.specs)
-              and _minimum_height(c.summary, 10.41) <= 1.3 and _minimum_height(c.title, 11.63) <= 1.27):
+              and _required_height(c.summary, 10.41) <= 1.3 and _required_height(c.title, 11.63) <= 1.27):
             self.text((0.85, 0.88, 11.63, 1.27), c.title, 32, center=True)
             self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
             self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
             self.render_path = "giant_metric"
-        elif self.point_layout():
+        elif self.spec_rows() or self.point_layout():
             return self
+        elif (c.content_kind == "auto" and self.spec.slide_index > 1 and c.title.strip()
+              and _line_units(c.summary) > 55 and not (c.points or c.metrics or c.specs)
+              and not self.spec.phrase_actors and len(c.title.splitlines()) == 1
+              and _line_units(c.title) * 34 <= 4.8 * 67 and _required_height(c.summary, 6.3, 21) <= 5.6):
+            # Reuse the split layout only when the headline can stay on one line.
+            title_pt = min(43, int(4.8 * 67 / _line_units(c.title)))
+            self.text((0.86, 1.15, 4.8, 5.2), c.title, title_pt, color=self.accent)
+            self.text((6.18, 0.95, 6.3, 5.6), c.summary, 23, bold=False)
+            self.render_path = "split_feature"
         elif c.specs or c.points or c.metrics:
             self.copy(0.97, 0.48, 11.39, 6.54, size=39)
             self.render_path = "stacked_copy"
@@ -450,11 +521,12 @@ def _validate(items):
             validate_picture(path)
 
 
-def render_brief(deck, items, plan, *, auto_advance):
+def render_brief(deck, items, plan, *, auto_advance, brief=None):
     """Resolve proposed movement against the actual geometry before encoding timings."""
     _validate(items)
     plan.prism_lenses = prism_focus.resolve(items)
-    stages = [_Stage(deck, item, spec) for item, spec in zip(items, plan.slides)]
+    language = brief.language if brief else ""
+    stages = [_Stage(deck, item, spec, language) for item, spec in zip(items, plan.slides)]
     # A run of repeated product poses can make a continuous push, without cropping the source.
     if plan.motion_intensity.value in ("cinematic", "showcase"):
         start = 0
@@ -475,7 +547,7 @@ def render_brief(deck, items, plan, *, auto_advance):
                     stages[i].framing = .72 + .28 * (i-start)/(stop-start-1)
             start = stop
     if plan.prism_enabled:
-        prism.prepare(stages, plan)
+        prism.prepare(stages, plan, interface_only=bool(brief and brief.product_type.strip().lower() == "hybrid"))
     for stage in stages:
         try:
             stage.draw()
@@ -598,6 +670,11 @@ def render_brief(deck, items, plan, *, auto_advance):
     if plan.prism_enabled:
         prism_focus.beat_timing(stages,plan)
     plan.balance_timing()
+    for beat in plan.storyboard:
+        if beat.transition_kind == "none" and beat.reason == "time_budget":
+            raise InvalidParameterError(
+                f"Slide {beat.to_slide}: no time for a transition. Increase duration_min or reduce minimum holds."
+            )
     for entry in plan.prism_matches:
         beat = plan.storyboard[entry["from_slide"] - 1]
         entry.update(resolved=beat.transition_kind, reason=beat.reason)

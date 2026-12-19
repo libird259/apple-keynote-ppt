@@ -4,6 +4,8 @@ Use for software launches, app tours and feature walkthroughs with a sequence of
 
 ## Build
 
+For a mixed hardware and software presentation, set `product_type="hybrid"` and label each consecutive screenshot `content_kind="interface"`. Use `ui_region` on each capture to identify the same moving control when automatic selection is ambiguous. Leave product photos in their own roles. Inspect the exported midpoints for ghosting when the surrounding screen changes. The video audit checks for a dark flash within a stationary screen even if the rest of the page stays bright.
+
 From the skill root, run one of these commands. Windows PowerPoint is required for the optional export and live checks. Video QA needs PyAV or FFmpeg. The sample illustrates a fictional app with original graphics and uses Segoe UI or DejaVu Sans for the demo UI.
 
 ```powershell
