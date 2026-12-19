@@ -2,6 +2,14 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.3.1] RELAY · 2026-12-19
+
+- Refresh linked headings, previews, off-slide copies and chart bars in a new file after an edit. Protect conflicting manual changes. A plain PPTX requires an explicit sync after saving in PowerPoint.
+- Improve title handoffs, column layouts, dense technical pages and the move from numbers into charts. Preserve manual navigation, original text and reduced motion.
+- Match compatible vertical UI scrolls with native crops of a shared image. Check for local refreshes, changed fixed controls and double contours. Keep the original captures when registration is uncertain.
+- Refine mixed hardware and software chapter transitions using editable native objects. Retain the 36-transition catalog.
+- Simplify the agent entry point, add a quick environment check and consolidate QA reporting. Separate the runtime and optional examples into two archives with SHA-256 checksums.
+
 ## [3.3.0] RELAY · 2026-12-18
 
 - Add registered Optical Scan windows, Canvas Glide stops and editable Type Relay with slide-wide text checks. Keep the original 36-transition gallery available.

@@ -136,13 +136,17 @@ def _register_vertical_scroll(
     cross-page jump, or heavy local UI refresh).
     """
     with Image.open(path_a) as raw_a, Image.open(path_b) as raw_b:
-        if raw_a.size != raw_b.size or any(
-            "A" in image.getbands() or "transparency" in image.info for image in (raw_a, raw_b)
-        ):
+        if raw_a.size != raw_b.size:
             return None
         w, h = raw_a.size
         if min(w, h) < 48:
             return None
+        # Some mobile capture tools always write an alpha channel, even
+        # when every pixel is opaque. Only reject actual transparency.
+        for image in (raw_a, raw_b):
+            if "A" in image.getbands() or "transparency" in image.info:
+                if image.convert("RGBA").getchannel("A").getextrema()[0] < 255:
+                    return None
         arr_a = np.asarray(raw_a.convert("RGB"), dtype=np.float32)
         arr_b = np.asarray(raw_b.convert("RGB"), dtype=np.float32)
 

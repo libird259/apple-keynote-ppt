@@ -1,4 +1,4 @@
-"""RELAY v3.3.0 Motion QA: per-transition PTS analysis, click discipline, metric residue & 8x6 calibration."""
+"""RELAY v3.3.1 Motion QA: per-transition PTS analysis, click discipline, metric residue & 8x6 calibration."""
 from __future__ import annotations
 
 import zipfile

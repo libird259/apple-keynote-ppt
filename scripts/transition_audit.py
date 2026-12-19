@@ -1,4 +1,4 @@
-"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.3.0)."""
+"""13-metric Motion Continuity Auditor with strict anti-gaming filtering (`apple-keynote-ppt` v3.3.1)."""
 from __future__ import annotations
 
 import json

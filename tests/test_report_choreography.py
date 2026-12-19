@@ -111,3 +111,29 @@ def test_unfamiliar_report_reduced_motion_has_zero_morphs(tmp_path):
     brief.reduced_motion = True
     deck = DeckBuilder.from_brief(brief, cache_dir=tmp_path)
     assert all(b.transition_kind != "morph" for b in deck.direction_plan.storyboard)
+
+
+def test_dense_table_sweeps_labels_clear_of_descriptions(tmp_path):
+    brief = PresentationBrief(
+        "Factory", product_type="research", slides_input=[
+            SlideInput("Overview", summary="Test station"),
+            SlideInput("Sensors", summary="Inputs and units",
+                       specs=[(f"Input {i}", f"Channel {i}") for i in range(6)]),
+            SlideInput("Control", points=["Sample all inputs at the beginning of each control cycle.",
+                                          "Check ranges", "Report state"]),
+            SlideInput("Summary", summary="Ready"),
+        ],
+    )
+    deck = DeckBuilder.from_brief(brief, cache_dir=tmp_path)
+    out = tmp_path / "dense.pptx"
+    deck.save(out)
+    prs = Presentation(out)
+    cover = {s.text: s for s in prs.slides[0].shapes if s.has_text_frame}
+    assert cover["Sensors"].top < prs.slide_height / 3
+    for i in range(6):
+        label = cover[f"Input {i}"]
+        assert label.left + label.width < 0
+        assert f"Channel {i}" not in cover
+    incoming = next(s for s in prs.slides[1].shapes if s.has_text_frame and s.text == "Control")
+    assert incoming.top + incoming.height < 0
+    assert not audit_structure(out)["warnings"]

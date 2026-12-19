@@ -116,6 +116,43 @@ def test_scroll_registration_rejects_small_local_refresh(tmp_path):
     assert _register_vertical_scroll(paths[0], paths[1]) is None
 
 
+def test_scroll_registration_accepts_only_fully_opaque_rgba(tmp_path):
+    paths = _render_scroll_frames(tmp_path)
+    with Image.open(paths[1]) as raw:
+        im = raw.convert("RGBA")
+    im.save(paths[1])
+    assert _register_vertical_scroll(paths[0], paths[1]) is not None
+    im.putpixel((123, 120), (0, 0, 0, 0))
+    im.save(paths[1])
+    assert _register_vertical_scroll(paths[0], paths[1]) is None
+
+
+def test_hybrid_chart_and_summary_preserve_scroll_media(tmp_path):
+    paths = _render_scroll_frames(tmp_path)
+    items = [SlideInput("Load", series=[("Low", 25), ("High", 90)], unit="%")]
+    for i, path in enumerate(paths):
+        items.append(SlideInput(f"State {i}", assets=[path], content_kind="interface",
+                                ui_region=(18 / 320, (250 - i * 120) / 600, 284 / 320, 92 / 600)))
+    items.append(SlideInput("Checks", points=["Speed", "Accuracy", "Battery"], content_kind="summary"))
+    brief = PresentationBrief("Demo", product_type="hybrid", slides_input=items,
+                              motion_intensity="cinematic", allow_bridge_slides=False)
+    deck = DeckBuilder.from_brief(brief, cache_dir=tmp_path)
+    file = tmp_path / "mixed.pptx"
+    deck.save(file)
+    assert audit_structure(file)["errors"] == 0
+    assert [beat.reason for beat in deck.direction_plan.storyboard] == [
+        "report_reading", "prism_scroll", "prism_scroll", "report_reading"
+    ]
+    assert all(beat.transition_kind == "morph" for beat in deck.direction_plan.storyboard)
+    prs = Presentation(file)
+    assert [sum(s.name.startswith("!!prism_") for s in slide.shapes) for slide in prs.slides] == [0, 1, 1, 1, 0]
+    for static, reduced in [(True, False), (False, True)]:
+        items[0].must_be_static = static
+        brief.reduced_motion = reduced
+        quiet = DeckBuilder.from_brief(brief, cache_dir=tmp_path)
+        assert quiet.direction_plan.storyboard[0].transition_kind != "morph"
+
+
 def test_scroll_registration_rejects_diff_size_and_local_popup(tmp_path):
     # Differing image dimensions / aspect ratios -> refuses to force-stitch
     paths_sz = _render_scroll_frames(tmp_path, offsets=(0, 120, 240), diff_size=True)

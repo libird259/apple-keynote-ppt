@@ -1,4 +1,4 @@
-"""Content-driven Art Direction planner for apple-keynote-ppt v3.3.0."""
+"""Content-driven Art Direction planner for apple-keynote-ppt v3.3.1."""
 
 from __future__ import annotations
 

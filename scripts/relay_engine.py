@@ -1,4 +1,4 @@
-"""RELAY v3.3.0 core engine: anchor/identity contracts, Optical Scan, Canvas Glide, Type Relay & post-save verifier."""
+"""RELAY v3.3.1 core engine: anchor/identity contracts, Optical Scan, Canvas Glide, Type Relay & post-save verifier."""
 from __future__ import annotations
 
 import math

@@ -545,7 +545,7 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent)
     ap.add_argument("--no-com", action="store_true")
     ap.add_argument("--no-blender", action="store_true")
-    ap.add_argument("--relay", action="store_true", help="Build RELAY v3.3.0 live/recorded/6-slide decks into out_dir")
+    ap.add_argument("--relay", action="store_true", help="Build RELAY v3.3.1 live/recorded/6-slide decks into out_dir")
     ap.add_argument("--reduced-motion", action="store_true")
     args = ap.parse_args()
     if args.relay:

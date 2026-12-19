@@ -1,6 +1,10 @@
 # PRISM · Apple Keynote PPT
 
-**Release 3.3.0** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+**Release 3.3.1** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+
+[Runtime ZIP](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.1/apple-keynote-ppt-v3.3.1-runtime.zip) · [Optional examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.1/apple-keynote-ppt-v3.3.1-examples.zip) · [Checksums](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.1/SHA256SUMS.txt)
+
+**RELAY maintenance update** · Edit the visible source and save, then run `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced` or drop the file on [sync_deck.cmd](./scripts/sync_deck.cmd) on Windows. Check the reported copy and any conflicts before presenting. This release also improves report choreography and scrolling screenshots. The AeroCore showcase below was recorded with v3.3.0.
 
 **[RELAY · Follow a single number](./references/relay.md)** A card leaves the phone, moves beside the chart and hands the stage to the editable 21.4 dBA reading. The software example follows 14.2 ms from the scan window to the headline. All data is illustrative.
 
@@ -95,7 +99,7 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v3.3.0
+## Key Capabilities in v3.3.1
 
 - **Motion Continuity Engine (`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`)**: Plans cross-slide visual chains prior to rendering, tracks persistent actors, z-order relationships, and `1->N` / `N->1` handoffs via `deck.transition()`, `deck.handoff()`, `deck.sequence()`, and 4 `MotionIntensity` levels (`minimal`, `balanced`, `cinematic`, `showcase`).
 - **36 Spatial Relay Transitions (`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md))**: Executable generators, naming contracts, and fallbacks across 6 categories (Subject Handoff, Assembly, Camera Continuity, UI & Device, Data & Structure, Advanced Reveals).
@@ -193,7 +197,7 @@ print(audit_continuity("continuity_demo.pptx")["metrics"])
 
 **Split packages** — Extract `*-runtime.zip` into the skills directory. From `apple-keynote-ppt`, run `python -m pip install -e .` and `python -m scripts.qa_runner --check-env`. For example builds, offline previews or tests, extract the matching `*-examples.zip` into the same parent directory. The archives have no files in common.
 
-Run `python .github/package_skill.py` from a Git checkout to produce both ZIPs and checksums under `build/dist/`. The runtime retains assets used by the built-in transitions. Links to optional examples in runtime documentation point to GitHub. The published v3.3.0 release still uses the single ZIP described below.
+Run `python .github/package_skill.py` from a Git checkout to produce both ZIPs and checksums under `build/dist/`. The runtime retains assets used by the built-in transitions. Links to optional examples in runtime documentation point to GitHub.
 
 ### macOS / Linux (Bash)
 
@@ -216,7 +220,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v3.3.0.zip` from [Release v3.3.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.3.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.3.1-runtime.zip` from [Release v3.3.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.3.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

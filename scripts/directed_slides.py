@@ -423,7 +423,8 @@ class _Stage:
                     x = 0.86 + (i % 2) * 6
                     y = 2.73 + (i // 2) * stride
                     width = 11.5 if n == 3 and i == 2 else 5.5
-                    self.deck.rect(self.slide, x, y, width, 0.025, fill=self.accent, radius=0)
+                    self.deck.rect(self.slide, x, y, width, 0.025, fill=self.accent, radius=0,
+                                   name=f"rule_s{self.spec.slide_index}_{i}")
                     self.text((x, y+0.08, width, stride-0.22), line, 31)
                 self.render_path = "summary_grid"
         else:
@@ -689,7 +690,7 @@ def _text_mentions_value(text: str, value: float, unit: str) -> bool:
     return bool(pat.search(text))
 
 
-def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
+def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False):
     """Resolve quiet report pages with varied, content-driven choreography and replica bindings.
 
     Strategies:
@@ -734,6 +735,12 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
             bind_offstage_replica(shape, dst_shape, dx_emu=dx_emu, dy_emu=dy_emu)
             x, y, w, h = src.boxes[key]
             dst.boxes[key] = (x + dx, y + dy, w, h)
+
+    def reveal_top_rows(left, right, outgoing, incoming):
+        """Bring the top band down without sweeping text across the rows below."""
+        edge = max((s.top + s.height) / 914400 for s in incoming)
+        stage_panel(left, right, outgoing, 0, left.h * 1.3)
+        stage_panel(right, left, incoming, 0, -edge - .16)
 
     def try_data_to_chart(left, right, a, b):
         """If ``left`` mentions >=2 values from ``right``'s chart, glide values into chart and grow bars."""
@@ -954,6 +961,46 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
         return False
 
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
+        if hybrid:
+            # At a chapter boundary between media and a plain data page,
+            # stage native copy only. Never duplicate a UI screenshot, its
+            # slide-local image relationship or a PRISM control.
+            if (beat.transition_kind != "fade" or beat.reason != "new_subject"
+                    or beat.persisting_actors or beat.duration_ms < 280
+                    or (left.render_path not in ("chart_bars", "summary_grid")
+                        and right.render_path not in ("chart_bars", "summary_grid"))
+                    or bool(left.content.assets) == bool(right.content.assets)
+                    or any(s.content.must_be_static or s.content.text_motion or s.content.metrics
+                           or s.spec.phrase_actors or s.content.relay_scan or s.content.relay_turn
+                           or s.content.ui_lens for s in (left, right))):
+                continue
+            a, b = [
+                [s for s in group if s.has_text_frame
+                 and (s.text.strip() or s.name.startswith(("!!bar_", "rule_s")))
+                 and not s.name.startswith(("!!prism_", "!!shell_"))]
+                for group in originals[i:i + 2]
+            ]
+            if (not a or not b or a[0].text != left.content.title or b[0].text != right.content.title
+                    or not b[0].text.strip() or any(s.name in right.boxes for s in a)
+                    or any(s.name in left.boxes for s in b)):
+                continue
+            lateral = left.render_path == "chart_bars"
+            dx, dy = (left.w, 0) if lateral else (0, left.h)
+            if right.render_path == "summary_grid" and len(right.content.points) > 2:
+                b = [s for s in b if s.top.inches < right.h / 2]
+                reveal_top_rows(left, right, a, b)
+            else:
+                stage_panel(left, right, a, -dx, -dy)
+                stage_panel(right, left, b, dx, dy)
+            beat.transition_kind = "morph"
+            beat.reason = "report_reading"
+            beat.recommended_transition = "continuous_horizontal_pan" if lateral else "continuous_vertical_scroll"
+            beat.duration_ms = 880 if lateral else 820
+            beat.handoff_actor = b[0].name
+            beat.persisting_actors = [shape.name for shape in (b + a)]
+            for stage in (left, right):
+                stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+            continue
         if (beat.transition_kind != "fade" or beat.reason not in ("research_reading", "reading", "new_subject")
                 or beat.persisting_actors or not eligible(left) or not eligible(right)):
             history.clear()
@@ -980,6 +1027,11 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
             body_left = min(s.left.inches for s in b[1:])
             side = body_left > left.w * 0.4
             width = units * 22 / 70 + 0.3
+            # Reconnect the last column layout to its next section through a
+            # visible heading instead of repeating a grid / page-pan cycle.
+            column_exit = (left.render_path in ("column_trio", "split_columns")
+                           and right.render_path == "editorial_statement"
+                           and "act_pan_x" in history[-3:])
             can_promote = (
                 used_promote < max_promote
                 and not is_repetitive("heading_promote")
@@ -988,15 +1040,17 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                 and (not side or width + 1.6 <= body_left)
                 and units <= 16
                 and not any(getattr(s, "has_text_frame", False) and s.text == title for s in a)
-                and (i == 0 or right.render_path == "split_feature")
+                and (i == 0 or right.render_path == "split_feature" or column_exit)
             )
             if is_closing and not is_repetitive("closing_settle"):
-                # Calm, deliberate arrival on closing slide
+                # Keep the closing panel out of the previous table's exit lane.
+                lateral = bool(history and history[-1] == "deepen_scroll_y")
+                dx, dy = (left.w, 0) if lateral else (0, left.h)
                 key = identify(right, b[0])
-                stage_panel(left, right, a, 0, -left.h)
-                stage_panel(right, left, b, 0, left.h)
+                stage_panel(left, right, a, -dx, -dy)
+                stage_panel(right, left, b, dx, dy)
                 result = {
-                    "action": "continuous_vertical_scroll",
+                    "action": "continuous_horizontal_pan" if lateral else "continuous_vertical_scroll",
                     "family_tag": "closing_settle",
                     "key": key,
                     "ms": 900,
@@ -1006,8 +1060,11 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                 result = try_local_reflow(left, right, a, b, is_grid_target=True)
             elif can_promote:
                 key = identify(right, b[0])
-                x = a[0].left.inches + 0.56 if side else left.w - width - 0.91
-                y = left.h - 0.89
+                dense_table = (right.render_path == "technical_specification" and len(b) >= 10
+                               and i == 0 and min(s.top.inches for s in a) > 1.65)
+                align_left = side or column_exit or dense_table
+                x = a[0].left.inches + (0.56 if i == 0 else 0) if align_left else left.w - width - 0.91
+                y = .64 if dense_table else left.h - .89
                 left.text((x, y, width, 0.52), title, 22, key=key, color=left.accent)
                 prv_sh = left.slide.shapes[-1]
                 arrow_sh = None
@@ -1017,14 +1074,22 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                 bind_preview_replica(
                     b[0],
                     prv_sh,
-                    anchor_side="left" if side else "right",
-                    anchor_edge_emu=int(round((x if side else x + width) * 914400)),
+                    anchor_side="left" if align_left else "right",
+                    anchor_edge_emu=int(round((x if align_left else x + width) * 914400)),
                     max_w_emu=int(round(left.w * 0.55 * 914400)),
                     base_pt=22,
                     arrow_shape=arrow_sh,
                 )
-                stage_panel(left, right, a, 0, -left.h)
-                stage_panel(right, left, b[1:], 0, left.h - min(s.top.inches for s in b[1:]) + 0.25)
+                if dense_table:
+                    # Keep the descriptions clear of the moving first column.
+                    # Headings and labels enter horizontally on their own lines.
+                    stage_panel(left, right, a, left.w * 1.35, 0)
+                    for row in b[1:]:
+                        if row.left.inches <= b[0].left.inches + .05:
+                            stage_panel(right, left, [row], -(row.left + row.width) / 914400 - .18, 0)
+                else:
+                    stage_panel(left, right, a, 0, -left.h)
+                    stage_panel(right, left, b[1:], 0, left.h - min(s.top.inches for s in b[1:]) + 0.25)
                 target_x = b[0].left.inches
                 if right.render_path == "centered_title":
                     target_x += (b[0].width.inches - width) / 2
@@ -1034,7 +1099,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                     "action": "object_to_typography",
                     "family_tag": "heading_promote",
                     "key": key,
-                    "ms": round((740 + 28 * distance) / 10) * 10,
+                    "ms": round((740 + 28 * distance) / 10) * 10 + (210 if dense_table else 0),
                     "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
                 }
             elif (right.render_path in ("centered_title", "editorial_statement") or left.content.series) and not is_repetitive("act_pan_x"):
@@ -1056,14 +1121,18 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
                 result = try_local_reflow(left, right, a, b, is_grid_target=False)
             elif right.render_path in ("technical_specification", "stacked_copy") and not is_repetitive("deepen_scroll_y"):
                 # Deepen into structured detail rows along reading axis
-                stage_panel(left, right, a, 0, -left.h)
-                stage_panel(right, left, b, 0, left.h)
+                from_top = right.render_path == "stacked_copy" and len(a) + len(b) > 12 and len(b) > 2
+                if from_top:
+                    reveal_top_rows(left, right, a, b[:2])
+                else:
+                    stage_panel(left, right, a, 0, -left.h)
+                    stage_panel(right, left, b, 0, left.h)
                 key = b[0].name
                 result = {
                     "action": "continuous_vertical_scroll",
                     "family_tag": "deepen_scroll_y",
                     "key": key,
-                    "ms": 880 + (120 if len(a) + len(b) > 12 else 0),
+                    "ms": 880 + (180 if len(a) + len(b) > 12 else 0),
                     "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
                 }
             elif not is_repetitive("local_reflow"):
@@ -1161,6 +1230,8 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
 
         if _profile(brief) == "research":
             _report_motion(stages, plan, strategy=_report_strategy)
+        elif _profile(brief) == "hybrid" and not deck.reduced_motion:
+            _report_motion(stages, plan, hybrid=True)
     from .morph_engine import inspect_transition
     from .relay_engine import check_actor_identity
     from .transition_planner import motion_family_for

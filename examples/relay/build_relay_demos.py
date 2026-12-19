@@ -1,4 +1,4 @@
-"""RELAY v3.3.0 Demo Suite: AeroCore S1 (6-slide review, 20-slide live/recorded) + Software UI demo."""
+"""RELAY v3.3.1 Demo Suite: AeroCore S1 (6-slide review, 20-slide live/recorded) + Software UI demo."""
 from __future__ import annotations
 
 import json

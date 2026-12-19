@@ -1,4 +1,4 @@
-# RELAY · v3.3.0
+# RELAY · v3.3.1
 
 Choose the object the audience should follow. Give it one stable name and a meaningful local anchor. Track the feature inside the picture, including crop and tilt. These are design coordinates. The toolkit does not measure eye movements.
 

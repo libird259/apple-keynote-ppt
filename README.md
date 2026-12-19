@@ -1,6 +1,10 @@
 # PRISM · Apple Keynote PPT
 
-**正式版 3.3.0** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+**正式版 3.3.1** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+
+[运行包](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.1/apple-keynote-ppt-v3.3.1-runtime.zip) · [可选示例包](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.1/apple-keynote-ppt-v3.3.1-examples.zip) · [校验清单](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.3.1/SHA256SUMS.txt)
+
+**RELAY 维护更新** · 在 PowerPoint 改正页并保存，在技能目录运行 `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced`，或在 Windows 把文件拖到 [sync_deck.cmd](./scripts/sync_deck.cmd)。检查输出副本及冲突提示后再放映。本次还改进了文字稿编排和手机滚动接力。下方 AeroCore 样片录制于 v3.3.0。
 
 **[RELAY · 跟着一个读数走](./references/relay.md)** 手机里的卡片移到图表旁边，柱端的 21.4 dBA 随后放大成标题，再落到设备旁。软件稿则让 14.2 ms 从扫描窗一路接到结论页。两组数据均为演示用。
 
@@ -99,7 +103,7 @@ python -m scripts.prism_pipeline build/prism/aura/story.json --export --check-li
 
 演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-## v3.3.0 核心能力
+## v3.3.1 核心能力
 
 - **Motion Continuity Engine（`actor_registry.py`, `continuity_engine.py`, `transition_planner.py`）**：制作页面前先规划跨页分镜链，追踪持久主体 `actor_id`、层级、遮挡埋种与 `1->N` / `N->1` 视觉接力；提供高层 API `deck.transition()`、`deck.handoff()`、`deck.sequence()` 与 4 档 `MotionIntensity`（`minimal` / `balanced` / `cinematic` / `showcase`）。
 - **36 种接力式空间转场（`choreography_engine.py`, [transition_gallery.md](./references/transition_gallery.md)）**：涵盖主体接力（A）、拆解聚合（B）、连续镜头（C）、UI 与设备联动（D）、数据与结构重排（E）、高级遮罩揭示（F），全部带有可执行独立 `.pptx` 样例与分类预览表。
@@ -202,7 +206,7 @@ print(audit_continuity("continuity_demo.pptx")["metrics"])
 
 **分包安装**　使用拆分包时，只需把 `*-runtime.zip` 解压到技能目录，在 `apple-keynote-ppt` 下执行 `python -m pip install -e .` 和 `python -m scripts.qa_runner --check-env`。需要构建示例、查看离线预览或运行测试时，将同版本的 `*-examples.zip` 解压至同一父目录。两个包没有重复文件。
 
-从 Git 工作区运行 `python .github/package_skill.py` 可在 `build/dist/` 生成两个 ZIP 和校验清单。运行包保留内置转场所需的素材，文档中的可选示例链接指向 GitHub。已发布的 v3.3.0 仍使用下文的单包安装方式。
+从 Git 工作区运行 `python .github/package_skill.py` 可在 `build/dist/` 生成两个 ZIP 和校验清单。运行包保留内置转场所需的素材，文档中的可选示例链接指向 GitHub。
 
 ### macOS / Linux (Bash)
 
@@ -225,7 +229,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v3.3.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.3.0) 下载 `apple-keynote-ppt-v3.3.0.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v3.3.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.3.1) 下载 `apple-keynote-ppt-v3.3.1-runtime.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 
