@@ -22,7 +22,7 @@ from .audit_sweep import _marker_x, bytes_to_rgb
 from .audit_sweep import analyze as analyze_sweep
 from .continuity_engine import is_bridge_slide
 from .crop_motion import matched_crop
-from .frame_scan import REVIEW_WIDTH, double_edges, iter_frames, scan
+from .frame_scan import REVIEW_WIDTH, double_edges, iter_frames, local_double_contour, scan
 from .morph_engine import P_NS, inspect_transition, slide_has_video
 from .relay_engine import scene3d_rot_delta_deg
 from .relay_qa import _MotionTrace, _window_report
@@ -43,23 +43,39 @@ def workspace_loss(first, last, samples):
     return round(max(losses),4)
 
 
-def _screen_loss(left, right, slide_size, first, last, samples):
-    """Measure only a stationary screen. Page text can mask a phone going black."""
-    tiles = {s.name for s in left if s.name.startswith("!!prism_")}
-    if not any(s.name in tiles for s in right):
+def _screen_roi(left, right, slide_size, frame_shape):
+    """Return pixel ROI (x0, y0, x1, y1) for a stationary screen or shared prism strip."""
+    tiles = {s.name: s for s in left if s.name.startswith("!!prism_")}
+    shared_tile = next((s for s in right if s.name in tiles), None)
+    if shared_tile is None:
         return None
+    target = None
     screens = [[s for s in page if s.name.endswith("::screen")] for page in (left, right)]
-    if any(len(page) != 1 for page in screens):
+    if all(len(page) == 1 for page in screens):
+        a, b = (page[0] for page in screens)
+        if (a.x, a.y, a.w, a.h) == (b.x, b.y, b.w, b.h):
+            target = a
+    elif len(screens[0]) == 0 and len(screens[1]) == 0:
+        a, b = tiles[shared_tile.name], shared_tile
+        if (a.x, a.y, a.w, a.h) == (b.x, b.y, b.w, b.h) and matched_crop(a, b):
+            target = a
+    if target is None:
         return None
-    a, b = (page[0] for page in screens)
-    if (a.x, a.y, a.w, a.h) != (b.x, b.y, b.w, b.h):
-        return None
-    h, w = first.shape[:2]
+    h, w = frame_shape[:2]
     sx, sy = w / slide_size[0], h / slide_size[1]
-    x0, y0 = max(0, round(a.x * sx)), max(0, round(a.y * sy))
-    x1, y1 = min(w, round((a.x + a.w) * sx)), min(h, round((a.y + a.h) * sy))
+    x0, y0 = max(0, round(target.x * sx)), max(0, round(target.y * sy))
+    x1, y1 = min(w, round((target.x + target.w) * sx)), min(h, round((target.y + target.h) * sy))
     if min(x1 - x0, y1 - y0) < 12:
         return None
+    return (x0, y0, x1, y1)
+
+
+def _screen_loss(left, right, slide_size, first, last, samples):
+    """Measure only a stationary screen. Page text can mask a phone going black."""
+    bounds = _screen_roi(left, right, slide_size, first.shape)
+    if bounds is None:
+        return None
+    x0, y0, x1, y1 = bounds
     roi = np.s_[y0:y1, x0:x1]
     return workspace_loss(first[roi], last[roi], [frame[roi] for frame in samples])
 
@@ -647,32 +663,58 @@ def audit_motion(
         slider = None
         workspace_drop = None
         prism_track = None
+        screen_ghost = None
         if tr_b.is_morph and span >= 6:
             # Detected motion windows can start or end mid-ease. Use decoded, settled holds as references.
             start = poses[s_from][0] if poses.get(s_from) else t0
             end = poses[s_to][0] if poses.get(s_to) else t1
+            slide_sz = (prs.slide_width.inches, prs.slide_height.inches)
             if any(s.name.startswith("!!level_slider_") for s in slide_shapes[k]):
                 slider=slider_progress(frames,[start,*range(t0,t1+1,max(1,(t1-t0)//22)),end],
-                                       slide_shapes[k],slide_shapes[k+1],(prs.slide_width.inches,prs.slide_height.inches))
+                                       slide_shapes[k],slide_shapes[k+1],slide_sz)
             lenses = {s.name for s in slide_shapes[k] if s.name.startswith("!!lens_")}
             samples = [frames[j] for j in (t25, t50, t75)]
             if any(s.name in lenses for s in slide_shapes[k+1]):
                 workspace_drop = workspace_loss(frames[start], frames[end], samples)
             else:
                 workspace_drop = _screen_loss(slide_shapes[k], slide_shapes[k+1],
-                    (prs.slide_width.inches, prs.slide_height.inches), frames[start], frames[end], samples)
+                    slide_sz, frames[start], frames[end], samples)
             if workspace_drop is not None and workspace_drop > .46:
                 review_timestamps.append(stamp(t50))
                 findings.append(AuditFinding(3,"PRISM_WORKSPACE_LOSS","warning","needs_visual_review",s_to,
                     "The workspace darkened during the handoff. Inspect the backdrop match.",
                     details={"lost_fraction":workspace_drop}))
-            prism_track = track_prism(frames, (start,t25,t50,t75,end), slide_shapes[k], slide_shapes[k+1],
-                                       (prs.slide_width.inches, prs.slide_height.inches))
-            if prism_track and prism_track["review"]:
-                review_timestamps.append(stamp(t50))
-                findings.append(AuditFinding(3,"PRISM_SUBJECT_DRIFT","warning","needs_visual_review",s_to,
-                    "PRISM image differs along its path. Check for a double image or UI leaking into the moving tile.",
-                    details=prism_track))
+            s_roi = _screen_roi(slide_shapes[k], slide_shapes[k+1], slide_sz, frames[start].shape)
+            if s_roi is not None:
+                best_ghost = None
+                for j in (t25, t50, t75):
+                    g = local_double_contour(frames[start], frames[j], frames[end], roi=s_roi)
+                    g["frame"] = int(j)
+                    g["timestamp_sec"] = stamp(j)
+                    if best_ghost is None or g["max_band"] > best_ghost["max_band"]:
+                        best_ghost = g
+                screen_ghost = best_ghost
+                if screen_ghost["flagged"]:
+                    review_timestamps.append(screen_ghost["timestamp_sec"])
+                    findings.append(AuditFinding(3,"SCREEN_DOUBLE_CONTOUR_SUSPECTED","warning","needs_visual_review",s_to,
+                        f"S{s_from:02d}->S{s_to:02d}: Local double contours detected inside screen ROI near {screen_ghost['timestamp_sec']}s (max_band={screen_ghost['max_band']}).",
+                        details=screen_ghost))
+            # Only run box-translation tracker when the shared !!prism_* picture moves its box
+            left_p = {s.name: s for s in slide_shapes[k] if s.is_picture and s.name.startswith("!!prism_")}
+            right_p = next((s for s in slide_shapes[k+1] if s.is_picture and s.name in left_p), None)
+            is_scroll_crop = (
+                right_p is not None
+                and (left_p[right_p.name].x, left_p[right_p.name].y, left_p[right_p.name].w, left_p[right_p.name].h)
+                == (right_p.x, right_p.y, right_p.w, right_p.h)
+                and matched_crop(left_p[right_p.name], right_p)
+            )
+            if not is_scroll_crop:
+                prism_track = track_prism(frames, (start,t25,t50,t75,end), slide_shapes[k], slide_shapes[k+1], slide_sz)
+                if prism_track and prism_track["review"]:
+                    review_timestamps.append(stamp(t50))
+                    findings.append(AuditFinding(3,"PRISM_SUBJECT_DRIFT","warning","needs_visual_review",s_to,
+                        "PRISM image differs along its path. Check for a double image or UI leaking into the moving tile.",
+                        details=prism_track))
         # Morph effectiveness check: verify continuous intermediate motion vs linear crossfade fallback
         mid_slice = mads[max(t0 + 1, t25) : min(n_frames, t75 + 1)]
         mid_motion = float(mid_slice.mean()) if mid_slice.size > 0 else 0.0
@@ -799,6 +841,7 @@ def audit_motion(
                 "keyframes": {lbl: {"frame": fidx, "sec": stamp(fidx)} for lbl, fidx in kf_pairs},
                 "slider_progress": slider,
                 "workspace_loss": workspace_drop,
+                "screen_double_contour": screen_ghost,
                 "prism_track": prism_track,
                 "double_contour_fraction": round(ghost, 3),
                 "mid_motion_mad": round(mid_motion, 3),

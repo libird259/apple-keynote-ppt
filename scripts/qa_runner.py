@@ -25,14 +25,27 @@ from .audit_visual import audit_visual
 from .exceptions import PowerPointComError
 from .morph_engine import P_NS, inspect_transition, read_deck_meta, set_morph, slide_has_video
 from .powerpoint_com import is_powerpoint_available, run_com_pipeline
+from .replica_sync import format_change_lines, sync_replicas
 
 
-def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
+def apply_deterministic_autofixes(
+    pptx_in: Path,
+    pptx_out: Path,
+    *,
+    replica_changes: list[dict[str, Any]] | None = None,
+) -> list[str]:
     """Apply safe deterministic OOXML fixes to a copy of `pptx_in`, returning descriptions of fixes."""
     shutil.copy2(pptx_in, pptx_out)
     prs = Presentation(str(pptx_out))
     deck_meta = read_deck_meta(prs)
     applied: list[str] = []
+
+    # 0. Sync bound or unambiguously migratable cross-slide replicas (never touches conflicts)
+    rep_changes = sync_replicas(prs)
+    if rep_changes:
+        if replica_changes is not None:
+            replica_changes.extend(rep_changes)
+        applied.extend(format_change_lines(rep_changes))
 
     # 1. Deduplicate direct transition & timing nodes + prune ONLY leaf dangling <p:par> nodes
     for idx, sl in enumerate(prs.slides):
@@ -301,6 +314,7 @@ def run_qa(
 
     current_pptx = src
     fixes_log: list[str] = []
+    replica_changes_log: list[dict[str, Any]] = []
     rounds = 0
 
     t1 = audit_structure(current_pptx)
@@ -311,12 +325,29 @@ def run_qa(
                 break
             rounds += 1
             fixed_copy = odir / f"{src.stem}_fixed_r{rounds}.pptx"
-            applied = apply_deterministic_autofixes(current_pptx, fixed_copy)
+            round_rep_changes: list[dict[str, Any]] = []
+            applied = apply_deterministic_autofixes(current_pptx, fixed_copy, replica_changes=round_rep_changes)
             if not applied:
                 break
             fixes_log.extend(applied)
+            replica_changes_log.extend(round_rep_changes)
             current_pptx = fixed_copy
             t1 = audit_structure(current_pptx)
+
+    if replica_changes_log:
+        (odir / "replica_sync_changes.json").write_text(
+            json.dumps(
+                {
+                    "input_pptx": str(src),
+                    "output_pptx": str(current_pptx),
+                    "changes_count": len(replica_changes_log),
+                    "changes": replica_changes_log,
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
 
     eff_png_dir = Path(png_dir).resolve() if png_dir else None
     eff_mp4_path = Path(mp4_path).resolve() if mp4_path else None

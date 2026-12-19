@@ -753,7 +753,13 @@ class DeckBuilder:
         from .kinetics import carry_across
         return carry_across(self, pages, actor, durations_ms, settle_ms=settle_ms)
 
-    def save(self, out_path: str | Path, allow_overwrite: bool = False) -> str:
+    def sync_replicas(self) -> list[dict[str, Any]]:
+        """Sync bound or unambiguously migratable cross-slide replicas on this presentation."""
+        from .replica_sync import sync_replicas as _sync_replicas
+
+        return _sync_replicas(self.prs)
+
+    def save(self, out_path: str | Path, allow_overwrite: bool = False, *, sync_replicas: bool | None = None) -> str:
         """Save `.pptx` safely, refusing to overwrite protected `source_pptx` unless explicitly allowed."""
         dest = Path(out_path).resolve()
         if self.source_pptx is not None and dest == self.source_pptx and not allow_overwrite:
@@ -761,6 +767,10 @@ class DeckBuilder:
                 f"Refusing to overwrite protected source presentation {self.source_pptx}. "
                 "Specify a new output path or pass allow_overwrite=True."
             )
+        if sync_replicas is None:
+            sync_replicas = self.source_pptx is not None
+        if sync_replicas:
+            self.sync_replicas()
         dest.parent.mkdir(parents=True, exist_ok=True)
         self.prs.save(str(dest))
         return str(dest)

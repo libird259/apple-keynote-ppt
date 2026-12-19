@@ -79,6 +79,13 @@ python -m scripts.qa_runner live.pptx --out-dir qa --continuity-profile standard
 - Add `--png-dir slides --mp4 render.mp4` for matching exports. On Windows with
   desktop PowerPoint, `--export-com --verify-slideshow` generates exports and
   tests navigation. Use one numbered PNG per page starting at 1.
+- **Edit-once replica sync:** Plain `.pptx` files cannot auto-run sync inside PowerPoint.
+  After editing a source heading, table row, or chart value in PowerPoint, run
+  `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced_out`
+  (or drag-and-drop onto `scripts/sync_deck.cmd` on Windows) to propagate changes
+  to a new copy without touching the original. Re-export PNG/MP4 from the synced
+  copy. Manual replica edits, conflicts, and unbound chart mismatches are
+  reported and never silently overwritten.
 - Read `status`, `checks` and `qa_coverage` in `qa_report.json`. A clean exit
   alone cannot certify playback. Inspect changed layouts, unmatched poses,
   the midpoint and final transition for jumps, flicker, double edges or lost text.

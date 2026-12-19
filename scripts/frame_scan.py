@@ -166,3 +166,71 @@ def double_edges(start, middle, end):
         return float(((b[unique] > 0.26 * left[unique]) & (b[unique] < 0.84 * left[unique])).mean())
 
     return min(retained(a, c), retained(c, a))
+
+
+def local_double_contour(start, middle, end, *, roi=None, bands=4):
+    """Detect simultaneous attenuated contours of both endpoints within local horizontal bands.
+
+    Unlike ``double_edges`` (which averages across the entire frame), this inspects overlapping
+    horizontal sub-bands inside ``roi`` so localized ghosting (e.g. duplicated temperature digits
+    or chart lines during a UI crossfade) is not diluted by empty background.
+
+    Negative invariants:
+    - Static fine text and table lines appear in both ``start`` and ``end`` so are excluded from
+      endpoint-unique contour masks and score 0.0.
+    - A single copy moving smoothly vacates ``start`` before reaching ``end`` so does not leave
+      both endpoint contours attenuated in ``middle``.
+    """
+    if roi is not None:
+        x0, y0, x1, y1 = roi
+        start = start[y0:y1, x0:x1]
+        middle = middle[y0:y1, x0:x1]
+        end = end[y0:y1, x0:x1]
+    if min(start.shape[:2]) < 12:
+        return {"full_roi": 0.0, "max_band": 0.0, "band_scores": [], "worst_band_idx": None, "flagged": False}
+
+    def edges(frame):
+        g = frame.astype(np.float32).mean(axis=2)
+        return np.maximum(
+            np.abs(np.diff(g, axis=0, append=g[-1:])),
+            np.abs(np.diff(g, axis=1, append=g[:, -1:])),
+        )
+
+    def score_slice(a, b, c):
+        def retained(left, right):
+            unique = (left > 24.0) & (right < 8.0)
+            if int(unique.sum()) < max(10, int(left.size * 0.001)):
+                return 0.0
+            return float(((b[unique] > 0.20 * left[unique]) & (b[unique] < 0.88 * left[unique])).mean())
+
+        return min(retained(a, c), retained(c, a))
+
+    ea, eb, ec = edges(start), edges(middle), edges(end)
+    full_score = score_slice(ea, eb, ec)
+    h = ea.shape[0]
+    n_bands = max(1, int(bands))
+    band_h = max(12, h // n_bands)
+    step = max(6, band_h // 2)
+    band_scores = []
+    band_ranges = []
+    y = 0
+    while y < h:
+        y_end = min(h, y + band_h)
+        if y_end - y < 12 and band_ranges:
+            break
+        band_scores.append(round(score_slice(ea[y:y_end], eb[y:y_end], ec[y:y_end]), 4))
+        band_ranges.append([int(y), int(y_end)])
+        if y_end >= h:
+            break
+        y += step
+
+    max_band = max(band_scores) if band_scores else full_score
+    worst_idx = int(np.argmax(band_scores)) if band_scores else None
+    return {
+        "full_roi": round(float(full_score), 4),
+        "max_band": round(float(max_band), 4),
+        "band_scores": band_scores,
+        "band_ranges": band_ranges,
+        "worst_band_idx": worst_idx,
+        "flagged": bool(max_band >= 0.42),
+    }

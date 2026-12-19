@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from PIL import Image
-from pptx.util import Inches, Pt
+from pptx.util import Emu, Inches, Pt
 
 from . import prism, prism_focus, prism_glass
 from .crop_motion import classify, window
@@ -16,6 +18,12 @@ from .exceptions import InvalidParameterError
 from .layout_evidence import stamp_layout
 from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
+from .replica_sync import (
+    bind_chart_bar,
+    bind_offstage_replica,
+    bind_preview_replica,
+    ensure_source_binding,
+)
 
 
 def _line_units(text):
@@ -41,8 +49,9 @@ def _fit_size(text, width, height, size):
 
 
 class _Stage:
-    def __init__(self, deck, content, spec, language=""):
+    def __init__(self, deck, content, spec, language="", total_slides=1):
         self.deck, self.content, self.spec = deck, content, spec
+        self.total_slides = total_slides
         self.locale = {"zh": "zh-CN", "zh-cn": "zh-CN", "zh-tw": "zh-TW", "zh-hk": "zh-HK",
                        "ja": "ja-JP", "ko": "ko-KR"}.get((language or "").lower().replace("_", "-"))
         self.slide = deck.new_slide(notes=content.speaker_notes)
@@ -51,9 +60,11 @@ class _Stage:
         self.accent = deck.theme.color("accent")
         self.values = content.value_names()
         self.ui = None
+        self.ui_scroll = None
         self.boxes = {}
         self.crops = {}
         self.wrapped_phrases = set()
+        self.chart_bars = []
         self.framing = 1.0
         # G4: set by draw() / photos() to the actual renderer dispatch branch,
         # so plan.rendered_layouts carries verified evidence instead of proposals.
@@ -189,6 +200,11 @@ class _Stage:
                     lw=1,
                 )
             self.screen_box = gate
+            if self.ui_scroll:
+                pic, scroll_gate = prism.place_scroll_strip(self, gate)
+                self.crops[key] = window(pic)
+                self.boxes[key] = scroll_gate
+                return
             if self.ui:
                 prism.split_picture(self, path, gate)
                 return
@@ -211,21 +227,41 @@ class _Stage:
         count = len(c.series)
         row = min(1.16, 5.95 / count)
         peak = max(v for _, v in c.series) or 1
+        max_bar_w = 4.29
+        chart_group = f"chart_s{self.spec.slide_index}"
+        self.chart_bars = []
         for i, ((label, value), text) in enumerate(zip(c.series, c.series_text())):
             y = (self.h - row * count) / 2 + i * row
             key = self.values[len(c.metrics) + i]
             self.text((5.92, y, 4.36, row * 0.53), label, 16, color=self.secondary, bold=False)
             self.text((10.47, y, 2.26, row * 0.83), text, 24, key=key)
+            val_sh = next((s for s in self.slide.shapes if s.name == key), None)
             if value > 0:
-                self.deck.rect(
+                bar = self.deck.rect(
                     self.slide,
                     5.92,
                     y + row * 0.59,
-                    4.29 * (value / peak),
+                    max_bar_w * (value / peak),
                     row * 0.13,
                     fill=self.deck.theme.gradient("brand_grad"),
                     radius=0.05,
+                    name=f"!!bar_{self.spec.slide_index}_{i}",
                 )
+                if val_sh is not None:
+                    bind_chart_bar(
+                        val_sh,
+                        bar,
+                        chart_group=chart_group,
+                        bar_base_x_emu=int(round(5.92 * 914400)),
+                        bar_max_w_emu=int(round(max_bar_w * 914400)),
+                    )
+                self.boxes[bar.name] = (
+                    bar.left.inches,
+                    bar.top.inches,
+                    bar.width.inches,
+                    bar.height.inches,
+                )
+                self.chart_bars.append((bar, val_sh, value, text, label))
 
     def photos(self):
         c = self.content
@@ -432,6 +468,111 @@ class _Stage:
                 self.render_path = "static_panel"
         self.crops[key], self.boxes[key] = window(pic), gate
 
+    def structured_points(self):
+        """Lay out structured ``Lead\\u3000Detail`` or numbered-step points as editable columns or grid."""
+        c = self.content
+        n = len(c.points)
+        if not (2 <= n <= 4 and c.title.strip()) or c.summary or c.specs or c.metrics or c.series or c.assets:
+            return False
+        if self.spec.phrase_actors:
+            return False
+
+        step_re = re.compile(r"^([①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}[\.、\)])\s*(.+)$", re.DOTALL)
+        parsed = []
+        for raw in c.points:
+            if "\n" in raw:
+                return False
+            if "\u3000" in raw:
+                lead, body = raw.split("\u3000", 1)
+                if 1 <= len(lead.strip()) <= 18 and body.strip():
+                    parsed.append((lead, "\u3000", body))
+                    continue
+            m = step_re.match(raw)
+            if m:
+                lead, rest = m.group(1), m.group(2)
+                if "\u3000" in rest:
+                    sub, body = rest.split("\u3000", 1)
+                    if 1 <= len(sub.strip()) <= 12 and body.strip():
+                        parsed.append((f"{lead} {sub}", "\u3000", body))
+                        continue
+                parsed.append((lead, " ", rest))
+                continue
+            return False
+
+        def draw_structured_item(box, lead, sep, body, pt):
+            x, y, w, h = box
+            runs = [
+                (lead + sep, {"bold": True, "color": self.accent, "size": pt}),
+                (body, {"bold": False, "color": self.secondary, "size": pt}),
+            ]
+            shape = self.deck.text(
+                self.slide,
+                x,
+                y,
+                w,
+                h,
+                [runs],
+                size=pt,
+                color=self.secondary,
+                bold=False,
+                align="l",
+                anchor="t",
+            )
+            if any(unicodedata.east_asian_width(ch) in "WF" for ch in (lead + sep + body)):
+                for paragraph in shape.text_frame.paragraphs:
+                    props = paragraph._p.get_or_add_pPr()
+                    props.set("eaLnBrk", "1")
+                    props.set("hangingPunct", "0")
+                    if self.locale:
+                        for run in paragraph.runs:
+                            run._r.get_or_add_rPr().set("lang", self.locale)
+            return shape
+
+        head_h = 0.96
+        if _required_height(c.title, 11.4, 38) > head_h:
+            return False
+
+        if n == 2:
+            cw, ch, gap = 5.45, 4.15, 0.50
+            for pt in range(20, 14, -1):
+                if all(_required_height(lead + sep + body, cw, pt) <= ch - 0.25 for lead, sep, body in parsed):
+                    self.text((0.97, 0.55, 11.4, head_h), c.title, 38)
+                    for i, (lead, sep, body) in enumerate(parsed):
+                        x = 0.97 + i * (cw + gap)
+                        self.deck.rect(self.slide, x, 1.72, cw, 0.03, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+                        draw_structured_item((x, 1.94, cw, ch), lead, sep, body, pt)
+                    self.render_path = "split_columns"
+                    return True
+            return False
+
+        if n == 4:
+            cw, ch, gx, gy = 5.45, 2.30, 0.50, 0.34
+            for pt in range(18, 13, -1):
+                if all(_required_height(lead + sep + body, cw, pt) <= ch - 0.18 for lead, sep, body in parsed):
+                    self.text((0.97, 0.48, 11.4, head_h), c.title, 38)
+                    for i, (lead, sep, body) in enumerate(parsed):
+                        col, row = i % 2, i // 2
+                        x = 0.97 + col * (cw + gx)
+                        y = 1.62 + row * (ch + gy)
+                        self.deck.rect(self.slide, x, y, cw, 0.025, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+                        draw_structured_item((x, y + 0.14, cw, ch - 0.14), lead, sep, body, pt)
+                    self.render_path = "step_grid"
+                    return True
+            return False
+
+        if n == 3:
+            cw, ch, gap = 3.56, 4.95, 0.36
+            for pt in range(18, 14, -1):
+                if all(_required_height(lead + sep + body, cw, pt) <= ch - 0.25 for lead, sep, body in parsed):
+                    self.text((0.97, 0.55, 11.4, head_h), c.title, 38)
+                    for i, (lead, sep, body) in enumerate(parsed):
+                        x = 0.97 + i * (cw + gap)
+                        self.deck.rect(self.slide, x, 1.72, cw, 0.03, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+                        draw_structured_item((x, 1.94, cw, min(ch, 3.85)), lead, sep, body, pt)
+                    self.render_path = "column_trio"
+                    return True
+        return False
+
     def draw(self):
         c = self.content
         if c.text_motion:
@@ -451,17 +592,32 @@ class _Stage:
             self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
             self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
             self.render_path = "giant_metric"
-        elif self.spec_rows() or self.point_layout():
+        elif self.spec_rows() or self.structured_points() or self.point_layout():
             return self
         elif (c.content_kind == "auto" and self.spec.slide_index > 1 and c.title.strip()
-              and _line_units(c.summary) > 55 and not (c.points or c.metrics or c.specs)
-              and not self.spec.phrase_actors and len(c.title.splitlines()) == 1
-              and _line_units(c.title) * 34 <= 4.8 * 67 and _required_height(c.summary, 6.3, 21) <= 5.6):
-            # Reuse the split layout only when the headline can stay on one line.
-            title_pt = min(43, int(4.8 * 67 / _line_units(c.title)))
-            self.text((0.86, 1.15, 4.8, 5.2), c.title, title_pt, color=self.accent)
-            self.text((6.18, 0.95, 6.3, 5.6), c.summary, 23, bold=False)
-            self.render_path = "split_feature"
+              and _line_units(c.summary) > 45 and not (c.points or c.metrics or c.specs or c.series or c.assets)
+              and not self.spec.phrase_actors and len(c.title.splitlines()) == 1):
+            fits_split = (
+                _line_units(c.title) * 34 <= 4.8 * 67
+                and _required_height(c.summary, 6.3, 21) <= 5.6
+            )
+            fits_editorial = (
+                _required_height(c.title, 11.39, 44) <= 1.35
+                and _required_height(c.summary, 10.2, 22) <= 3.8
+            )
+            if fits_split and (self.spec.slide_index % 2 == 0 or self.spec.slide_index == self.total_slides or not fits_editorial):
+                title_pt = min(43, int(4.8 * 67 / _line_units(c.title)))
+                self.text((0.86, 1.15, 4.8, 5.2), c.title, title_pt, color=self.accent)
+                self.text((6.18, 0.95, 6.3, 5.6), c.summary, 23, bold=False)
+                self.render_path = "split_feature"
+            elif fits_editorial and self.spec.slide_index % 2 == 1:
+                self.text((0.97, 1.75, 11.39, 1.15), c.title, 44)
+                self.deck.rect(self.slide, 0.97, 3.02, 2.20, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_0")
+                self.text((0.97, 3.30, 10.20, 3.10), c.summary, 22, color=self.secondary, bold=False)
+                self.render_path = "editorial_statement"
+            else:
+                self.copy(0.86, 0.8, 11.61, 5.9, center=True, size=56)
+                self.render_path = "centered_title"
         elif c.specs or c.points or c.metrics:
             self.copy(0.97, 0.48, 11.39, 6.54, size=39)
             self.render_path = "stacked_copy"
@@ -522,13 +678,38 @@ def _validate(items):
             validate_picture(path)
 
 
-def _report_motion(stages, plan):
-    """Resolve quiet report pages once the available space and real headings are known."""
+def _norm_val_token(num: float, unit: str) -> str:
+    n_str = str(int(num)) if float(num).is_integer() else f"{num:g}"
+    return f"{n_str}{unit.strip()}".lower()
+
+
+def _text_mentions_value(text: str, value: float, unit: str) -> bool:
+    """Return True if ``text`` explicitly contains the supplied numeric value and unit."""
+    n_str = str(int(value)) if float(value).is_integer() else f"{value:g}"
+    u = unit.strip()
+    if u:
+        pat = re.compile(rf"(?<!\d){re.escape(n_str)}\s*{re.escape(u)}")
+    else:
+        pat = re.compile(rf"(?<!\d){re.escape(n_str)}(?!\d)")
+    return bool(pat.search(text))
+
+
+def _report_motion(stages, plan, *, strategy: str = "focal_anchor"):
+    """Resolve quiet report pages with varied, content-driven choreography and replica bindings.
+
+    Strategies:
+    - ``"focal_anchor"`` (default): data-to-chart value/bar growth, anchored local reflow with
+      stationary accent rules (fewer offstage copies), sparse heading promotes (max 1-2 per deck),
+      horizontal pans reserved for major topic shifts, vertical scrolls for dense detail drill-down,
+      and perceptual anti-repetition guards.
+    - ``"full_canvas"``: same layouts and data-to-chart growth, but stages full outgoing/incoming
+      panels offstage on every non-data transition (used for A/B comparison).
+    """
     if plan.motion_intensity.value == "minimal":
         return
-    # Snapshot just the original native shapes. Never propagate staged copies
-    # through a chain or duplicate media, notes, hyperlinks or animations.
     originals = [list(s.slide.shapes) for s in stages]
+    used_promote = 0
+    max_promote = 2 if len(stages) >= 6 else 1
 
     def eligible(stage):
         c = stage.content
@@ -540,91 +721,409 @@ def _report_motion(stages, plan):
         if not shape.name.startswith("!!"):
             shape.name = f"!!report_{stage.spec.slide_index}_{shape.shape_id}"
         stage.boxes[shape.name] = (shape.left.inches, shape.top.inches, shape.width.inches, shape.height.inches)
+        ensure_source_binding(shape)
         return shape.name
 
     def stage_panel(src, dst, shapes, dx, dy):
-        # Native Morph pans the whole text panel. Keep line breaks and chart
-        # geometry identical, with the resting copy fully outside the viewport.
+        dx_emu = int(round(dx * 914400))
+        dy_emu = int(round(dy * 914400))
         for shape in shapes:
+            if not getattr(shape, "has_text_frame", False) and not shape.name.startswith("!!bar_"):
+                continue
             key = identify(src, shape)
             el = deepcopy(shape._element)
             el.xpath("./p:nvSpPr/p:cNvPr")[0].set("id", str(dst.slide.shapes._next_shape_id))
-            el.x, el.y = shape.left + Inches(dx), shape.top + Inches(dy)
+            el.x, el.y = shape.left + Emu(dx_emu), shape.top + Emu(dy_emu)
             dst.slide.shapes._spTree.insert_element_before(el, "p:extLst")
+            dst_shape = dst.slide.shapes[-1]
+            bind_offstage_replica(shape, dst_shape, dx_emu=dx_emu, dy_emu=dy_emu)
             x, y, w, h = src.boxes[key]
             dst.boxes[key] = (x + dx, y + dy, w, h)
 
-    previous = ""
+    def try_data_to_chart(left, right, a, b):
+        """If ``left`` mentions >=2 values from ``right``'s chart, glide values into chart and grow bars."""
+        if not right.chart_bars or left.content.series != [] or not eligible(left):
+            return None
+        left_blob = "\n".join([left.content.title, left.content.summary, *left.content.points, *(v for pair in left.content.specs for v in pair)])
+        matched = [item for item in right.chart_bars if item[1] is not None and _text_mentions_value(left_blob, item[2], right.content.unit)]
+        if len(matched) < 2:
+            return None
+        n = len(right.chart_bars)
+        chip_w = min(2.0, 9.6 / max(1, n))
+        # Position each bar seed vertically stacked in a compact bottom strip at x=5.92
+        # and each value preview right beside it at its chart x (10.47), so trajectories run parallel!
+        chip_y_base = left.h - 0.14 - n * 0.28
+        rule_y = chip_y_base - 0.12
+        bottom = max(s.top.inches + s.height.inches for s in a)
+        if bottom > rule_y - 0.08:
+            return None
+        rule_key = f"!!anchor_rule_{left.spec.slide_index}_{right.spec.slide_index}"
+        ry_chart = max(0.35, min(s.top.inches for s in b[1:]) - 0.16)
+        left_rule = left.deck.rect(left.slide, 5.92, rule_y, 4.29, 0.025, fill=left.accent, radius=0, name=rule_key)
+        right_rule = right.deck.rect(right.slide, 5.92, ry_chart, 4.29, 0.025, fill=right.accent, radius=0, name=rule_key)
+        left.boxes[rule_key] = (left_rule.left.inches, left_rule.top.inches, left_rule.width.inches, left_rule.height.inches)
+        right.boxes[rule_key] = (right_rule.left.inches, right_rule.top.inches, right_rule.width.inches, right_rule.height.inches)
+        moved_keys = []
+        # Ensure clean vertical spacing between left_rule and right_rule so heading/rule paths don't collide
+        bar_order = sorted(range(n), key=lambda idx: right.chart_bars[idx][0].top.inches)
+        for rank, idx_c in enumerate(bar_order):
+            bar, val_sh, _val, val_text, _label = right.chart_bars[idx_c]
+            y_seed = left.h - 0.14 - (n - rank) * 0.28
+            bkey = bar.name
+            seed_bar = left.deck.rect(
+                left.slide,
+                bar.left.inches,
+                y_seed + 0.08,
+                0.24,
+                bar.height.inches,
+                fill=left.deck.theme.gradient("brand_grad"),
+                radius=0.05,
+                name=bkey,
+            )
+            left.boxes[bkey] = (seed_bar.left.inches, seed_bar.top.inches, seed_bar.width.inches, seed_bar.height.inches)
+            moved_keys.append(bkey)
+            if val_sh is not None:
+                vkey = val_sh.name
+                ensure_source_binding(val_sh)
+                vx = val_sh.left.inches
+                vw = min(chip_w, left.w - vx - 0.3)
+                left.text((vx, y_seed, vw, 0.26), val_text, 16, key=vkey, color=left.accent)
+                prv_sh = left.slide.shapes[-1]
+                bind_preview_replica(
+                    val_sh,
+                    prv_sh,
+                    anchor_side="left",
+                    anchor_edge_emu=int(round(vx * 914400)),
+                    max_w_emu=int(round(vw * 914400)),
+                    base_pt=16,
+                )
+                moved_keys.append(vkey)
+        # Keep the chart title entering cleanly from the bottom quadrant (parallel with seeds)
+        key = identify(right, b[0])
+        stage_panel(right, left, [b[0]], 0, left.h)
+        lead_key = moved_keys[0] if moved_keys else key
+        ms = 920
+        return {
+            "action": "number_to_chart",
+            "family_tag": "data_chart",
+            "key": lead_key,
+            "ms": ms,
+            "all_keys": [*moved_keys, key, rule_key],
+        }
+
+    def try_local_reflow(left, right, a, b, is_grid_target=False):
+        """Keep a margin accent rail/rule anchored while staggering content along non-crossing paths."""
+        if not b or not getattr(b[0], "has_text_frame", False):
+            return None
+        key = identify(right, b[0])
+        left_title = a[0] if a and getattr(a[0], "has_text_frame", False) else None
+        if left_title is None:
+            return None
+
+        # Check whether the slide background is dark so outgoing/incoming ink avoids black_frames
+        def _is_dark_canvas(stage) -> bool:
+            bg = stage.deck.theme.color("bg") if hasattr(stage.deck, "theme") else None
+            if bg is None:
+                return False
+            try:
+                r, g, bl = bg[0], bg[1], bg[2]
+                return (r + g + bl) / 3.0 < 40.0
+            except Exception:
+                return False
+
+        dark_canvas = _is_dark_canvas(left) or _is_dark_canvas(right)
+
+        # Content-driven matched spec label previews (only on light canvases so unmatched exits never flash black)
+        left_bottom = max(s.top.inches + s.height.inches for s in a)
+        spec_matches: list[tuple[str, Any]] = []
+        if not is_grid_target and not dark_canvas and right.content.specs and left_bottom <= left.h - 1.05:
+            left_blob = "\n".join([left.content.title, left.content.summary, *left.content.points])
+            for label, _val in right.content.specs:
+                lbl = label.strip()
+                if 2 <= len(lbl) <= 10 and lbl in left_blob:
+                    target_sh = next((s for s in b[1:] if getattr(s, "has_text_frame", False) and s.text.strip() == lbl), None)
+                    if target_sh is not None:
+                        spec_matches.append((lbl, target_sh))
+
+        # Dedicated margin accent rule/rail (never reuse mid-slide rules that cross moving text)
+        rule_key = f"!!anchor_rule_{left.spec.slide_index}_{right.spec.slide_index}"
+        use_left_rail = (is_grid_target or bool(spec_matches)) and min(s.left.inches for s in (*a, *b)) >= 0.62
+        if use_left_rail:
+            l_rule = left.deck.rect(left.slide, 0.42, 0.82, 0.04, 1.10, fill=left.accent, radius=0, name=rule_key)
+            r_rule = right.deck.rect(right.slide, 0.42, 0.82, 0.04, 3.00, fill=right.accent, radius=0, name=rule_key)
+        else:
+            rx = max(0.65, min(0.97, b[0].left.inches))
+            ly = 0.24 if use_left_rail or is_grid_target or spec_matches else 0.28
+            l_rule = left.deck.rect(left.slide, rx, ly, 2.60, 0.03, fill=left.accent, radius=0, name=rule_key)
+            r_rule = right.deck.rect(right.slide, rx, ly, 4.20, 0.03, fill=right.accent, radius=0, name=rule_key)
+        left.boxes[rule_key] = (l_rule.left.inches, l_rule.top.inches, l_rule.width.inches, l_rule.height.inches)
+        right.boxes[rule_key] = (r_rule.left.inches, r_rule.top.inches, r_rule.width.inches, r_rule.height.inches)
+
+        moved_keys = [key, rule_key]
+        anchor_id = int(r_rule.shape_id)
+        matched_target_ids: set[int] = set()
+
+        if spec_matches:
+            chip_y = left.h - 0.78
+            next_chip_x = 0.97
+            for lbl, target_sh in spec_matches[:2]:
+                skey = identify(right, target_sh)
+                cw = _line_units(lbl) * 18 / 70 + 0.34
+                chip_x = max(next_chip_x, target_sh.left.inches)
+                if chip_x + cw > left.w - 0.97:
+                    chip_x = next_chip_x
+                if chip_x + cw > left.w - 0.97:
+                    break
+                left.text((chip_x, chip_y, cw, 0.44), lbl, 18, key=skey, color=left.accent)
+                prv_sh = left.slide.shapes[-1]
+                bind_preview_replica(
+                    target_sh,
+                    prv_sh,
+                    anchor_side="left",
+                    anchor_edge_emu=int(round(chip_x * 914400)),
+                    max_w_emu=int(round(max(cw, 2.4) * 914400)),
+                    base_pt=18,
+                )
+                moved_keys.insert(0, skey)
+                matched_target_ids.add(int(target_sh.shape_id))
+                next_chip_x = chip_x + cw + 0.35
+
+        # Strictly enforce quadrant invariant: outgoing in TOP/LEFT, incoming in BOTTOM/RIGHT.
+        if is_grid_target:
+            stage_panel(left, right, a, 0, -left.h)
+            stage_panel(right, left, [b[0]], 0, left.h)
+            cols: dict[float, list[Any]] = {}
+            for sh in b[1:]:
+                if int(sh.shape_id) == anchor_id or not getattr(sh, "has_text_frame", False):
+                    continue
+                cols.setdefault(round(sh.left.inches, 1), []).append(sh)
+            for col_idx, col_key in enumerate(sorted(cols)):
+                dy = left.h + 0.30 + col_idx * 0.85
+                stage_panel(right, left, cols[col_key], 0, dy)
+                for sh in cols[col_key]:
+                    if sh.name and sh.name not in moved_keys:
+                        moved_keys.append(sh.name)
+        elif matched_target_ids:
+            ref_bot = max(s.top.inches + s.height.inches for s in b[1:] if int(s.shape_id) in matched_target_ids)
+            stage_panel(right, left, [b[0]], left.w, 0)
+            for sh in b[1:]:
+                if int(sh.shape_id) == anchor_id or int(sh.shape_id) in matched_target_ids:
+                    continue
+                if not getattr(sh, "has_text_frame", False):
+                    continue
+                if sh.top.inches >= ref_bot - 0.05:
+                    stage_panel(right, left, [sh], 0, left.h)
+                else:
+                    stage_panel(right, left, [sh], left.w, 0)
+                if sh.name and sh.name not in moved_keys:
+                    moved_keys.append(sh.name)
+        else:
+            stage_panel(left, right, a, -left.w, 0)
+            stage_panel(right, left, [b[0]], left.w, 0)
+            bands: dict[float, list[Any]] = {}
+            for sh in b[1:]:
+                if int(sh.shape_id) == anchor_id or not getattr(sh, "has_text_frame", False):
+                    continue
+                bands.setdefault(round(sh.top.inches * 2) / 2, []).append(sh)
+            for row_idx, row_key in enumerate(sorted(bands)):
+                dx = left.w + 0.55 * (row_idx + 1)
+                stage_panel(right, left, bands[row_key], dx, 0)
+                for sh in bands[row_key]:
+                    if sh.name and sh.name not in moved_keys:
+                        moved_keys.append(sh.name)
+
+        action = "bento_magnetic_merge" if is_grid_target else "multi_actor_reflow"
+        family_tag = "grid_assemble" if is_grid_target else "local_reflow"
+        lead = moved_keys[0] if matched_target_ids else key
+        return {
+            "action": action,
+            "family_tag": family_tag,
+            "key": lead,
+            "ms": 780 if is_grid_target else 760,
+            "all_keys": moved_keys,
+        }
+
+    history: list[str] = []
+
+    def is_repetitive(tag: str) -> bool:
+        if history and history[-1] == tag:
+            return True
+        if len(history) >= 3 and history[-2] == tag and history[-3] == history[-1]:
+            return True
+        return False
+
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
         if (beat.transition_kind != "fade" or beat.reason not in ("research_reading", "reading", "new_subject")
                 or beat.persisting_actors or not eligible(left) or not eligible(right)):
-            previous = ""
+            history.clear()
             continue
-        a, b = originals[i:i+2]
+        a, b = originals[i : i + 2]
         title = right.content.title
         if (not a or len(b) < 2 or left.content.title == title or beat.duration_ms < 280
-                or any(not s.has_text_frame for s in a + b) or b[0].text != title
+                or any(not s.has_text_frame for s in a) or not b[0].has_text_frame or b[0].text != title
                 or set(left.values) & right.boxes.keys() or set(right.values) & left.boxes.keys()):
-            previous = ""
+            history.clear()
             continue
-        # Lead with a real upcoming topic in the available lower margin.
-        # The same editable phrase grows into the next heading.
-        units = _line_units(title)
-        bottom = max(s.top.inches + s.height.inches for s in a)
-        body_left = min(s.left.inches for s in b[1:])
-        side = body_left > left.w * .4
-        width = units * 22 / 70 + .3
-        if (previous != "object_to_typography" and bottom <= left.h - 1.03
+
+        result = None
+        is_closing = i + 1 == len(stages) - 1
+
+        # 1. Data-to-chart whenever left text explicitly names >= 2 chart values
+        if right.render_path == "chart_bars":
+            result = try_data_to_chart(left, right, a, b)
+
+        # 2. Strategy A: focal anchor & local reflow (reduces offstage copies & varies visual motion)
+        if result is None and strategy == "focal_anchor":
+            units = _line_units(title)
+            bottom = max(s.top.inches + s.height.inches for s in a)
+            body_left = min(s.left.inches for s in b[1:])
+            side = body_left > left.w * 0.4
+            width = units * 22 / 70 + 0.3
+            can_promote = (
+                used_promote < max_promote
+                and not is_repetitive("heading_promote")
+                and "heading_promote" not in history[-2:]
+                and bottom <= left.h - 1.03
                 and (not side or width + 1.6 <= body_left)
-                and units <= 16 and not any(s.text == title for s in a)
-                and (right.render_path != "centered_title" or previous == "continuous_horizontal_pan")):
-            key = identify(right, b[0])
-            x = a[0].left.inches + .56 if side else left.w - width - .91
-            y = left.h - .89
-            left.text((x, y, width, .52), title, 22, key=key, color=left.accent)
-            left.text((x - .56, y, .45, .52), "→", 22, color=left.accent)
-            # Move the departing copy clear of the heading. Bring its new
-            # supporting text in behind it, never fading through an empty slide.
-            stage_panel(left, right, a, 0, -left.h)
-            stage_panel(right, left, b[1:], 0, left.h - min(s.top.inches for s in b[1:]) + .25)
-            # Estimate travel from the leading edge to the resting headline.
-            # For a centered chapter, measure between the two text centers.
-            target_x = b[0].left.inches
-            if right.render_path == "centered_title":
-                target_x += (b[0].width.inches - width) / 2
-            distance = math.hypot(x - target_x, y + .26 - b[0].top.inches - b[0].height.inches / 2)
-            action = "object_to_typography"
-            ms = round((740 + 28 * distance) / 10) * 10
-        else:
-            # Move along the reading axis for dense rows. Move across the
-            # canvas to open a chapter or to leave a chart.
-            vertical = right.render_path != "centered_title" and not left.content.series
+                and units <= 16
+                and not any(getattr(s, "has_text_frame", False) and s.text == title for s in a)
+                and (i == 0 or right.render_path == "split_feature")
+            )
+            if is_closing and not is_repetitive("closing_settle"):
+                # Calm, deliberate arrival on closing slide
+                key = identify(right, b[0])
+                stage_panel(left, right, a, 0, -left.h)
+                stage_panel(right, left, b, 0, left.h)
+                result = {
+                    "action": "typography_to_object",
+                    "family_tag": "closing_settle",
+                    "key": key,
+                    "ms": 900,
+                    "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+                }
+            elif right.render_path in ("split_columns", "step_grid", "column_trio") and not is_repetitive("grid_assemble"):
+                result = try_local_reflow(left, right, a, b, is_grid_target=True)
+            elif can_promote:
+                key = identify(right, b[0])
+                x = a[0].left.inches + 0.56 if side else left.w - width - 0.91
+                y = left.h - 0.89
+                left.text((x, y, width, 0.52), title, 22, key=key, color=left.accent)
+                prv_sh = left.slide.shapes[-1]
+                arrow_sh = None
+                if i == 0:
+                    left.text((x - 0.56, y, 0.45, 0.52), "→", 22, color=left.accent)
+                    arrow_sh = left.slide.shapes[-1]
+                bind_preview_replica(
+                    b[0],
+                    prv_sh,
+                    anchor_side="left" if side else "right",
+                    anchor_edge_emu=int(round((x if side else x + width) * 914400)),
+                    max_w_emu=int(round(left.w * 0.55 * 914400)),
+                    base_pt=22,
+                    arrow_shape=arrow_sh,
+                )
+                stage_panel(left, right, a, 0, -left.h)
+                stage_panel(right, left, b[1:], 0, left.h - min(s.top.inches for s in b[1:]) + 0.25)
+                target_x = b[0].left.inches
+                if right.render_path == "centered_title":
+                    target_x += (b[0].width.inches - width) / 2
+                distance = math.hypot(x - target_x, y + 0.26 - b[0].top.inches - b[0].height.inches / 2)
+                used_promote += 1
+                result = {
+                    "action": "object_to_typography",
+                    "family_tag": "heading_promote",
+                    "key": key,
+                    "ms": round((740 + 28 * distance) / 10) * 10,
+                    "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+                }
+            elif (right.render_path in ("centered_title", "editorial_statement") or left.content.series) and not is_repetitive("act_pan_x"):
+                # Major topic / section switch across the horizontal canvas axis
+                stage_panel(left, right, a, -left.w, 0)
+                stage_panel(right, left, b, left.w, 0)
+                key = b[0].name
+                result = {
+                    "action": "continuous_horizontal_pan",
+                    "family_tag": "act_pan_x",
+                    "key": key,
+                    "ms": 960 + (120 if len(a) + len(b) > 12 else 0),
+                    "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+                }
+            elif right.content.specs and not is_repetitive("local_reflow") and any(
+                2 <= len(lbl.strip()) <= 10 and lbl.strip() in "\n".join([left.content.title, left.content.summary, *left.content.points])
+                for lbl, _ in right.content.specs
+            ):
+                result = try_local_reflow(left, right, a, b, is_grid_target=False)
+            elif right.render_path in ("technical_specification", "stacked_copy") and not is_repetitive("deepen_scroll_y"):
+                # Deepen into structured detail rows along reading axis
+                stage_panel(left, right, a, 0, -left.h)
+                stage_panel(right, left, b, 0, left.h)
+                key = b[0].name
+                result = {
+                    "action": "continuous_vertical_scroll",
+                    "family_tag": "deepen_scroll_y",
+                    "key": key,
+                    "ms": 880 + (120 if len(a) + len(b) > 12 else 0),
+                    "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+                }
+            elif not is_repetitive("local_reflow"):
+                result = try_local_reflow(left, right, a, b, is_grid_target=False)
+            else:
+                # Fallback alternation guaranteeing no adjacent perceptual repeat
+                vertical = not history or history[-1] != "deepen_scroll_y"
+                dx, dy = (0, left.h) if vertical else (left.w, 0)
+                stage_panel(left, right, a, -dx, -dy)
+                stage_panel(right, left, b, dx, dy)
+                key = b[0].name
+                result = {
+                    "action": "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan",
+                    "family_tag": "deepen_scroll_y" if vertical else "act_pan_x",
+                    "key": key,
+                    "ms": (860 if vertical else 960),
+                    "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+                }
+
+        # 3. Strategy B (full_canvas): always pan/scroll full panels with direction alternation
+        if result is None:
+            vertical = (not history or history[-1] != "deepen_scroll_y") and not left.content.series
             dx, dy = (0, left.h) if vertical else (left.w, 0)
             stage_panel(left, right, a, -dx, -dy)
             stage_panel(right, left, b, dx, dy)
             key = b[0].name
-            action = "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan"
-            ms = (880 if vertical else 1020) + (150 if len(a) + len(b) > 12 else 0)
-        previous = action
+            result = {
+                "action": "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan",
+                "family_tag": "deepen_scroll_y" if vertical else "act_pan_x",
+                "key": key,
+                "ms": (880 if vertical else 1000) + (120 if len(a) + len(b) > 12 else 0),
+                "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+            }
+
+        history.append(result["family_tag"])
         beat.transition_kind = "morph"
         beat.reason = "report_reading"
-        beat.recommended_transition, beat.duration_ms = action, ms
-        beat.handoff_actor = key
-        beat.persisting_actors = [key] + [k for k in left.boxes if k != key and k in right.boxes]
+        beat.recommended_transition, beat.duration_ms = result["action"], result["ms"]
+        beat.handoff_actor = result["key"]
+        # Ensure lead key is first and all persisted actors exist on both sides
+        persisting = [result["key"]]
+        for k in result["all_keys"]:
+            if k != result["key"] and k in left.boxes and k in right.boxes and k not in persisting:
+                persisting.append(k)
+        beat.persisting_actors = persisting
         for stage in (left, right):
             stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
         if beat.reason == "report_reading":
             beat.exiting_actors = [k for k in left.spec.subjects if k not in beat.persisting_actors]
             beat.entering_actors = [k for k in right.spec.subjects if k not in beat.persisting_actors]
 
 
-def render_brief(deck, items, plan, *, auto_advance, brief=None):
+def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strategy="focal_anchor"):
     """Resolve proposed movement against the actual geometry before encoding timings."""
     _validate(items)
     plan.prism_lenses = prism_focus.resolve(items)
     language = brief.language if brief else ""
-    stages = [_Stage(deck, item, spec, language) for item, spec in zip(items, plan.slides)]
+    total_slides = len(items)
+    stages = [_Stage(deck, item, spec, language, total_slides=total_slides) for item, spec in zip(items, plan.slides)]
     # A run of repeated product poses can make a continuous push, without cropping the source.
     if plan.motion_intensity.value in ("cinematic", "showcase"):
         start = 0
@@ -660,7 +1159,7 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None):
         from .art_director import _profile
 
         if _profile(brief) == "research":
-            _report_motion(stages, plan)
+            _report_motion(stages, plan, strategy=_report_strategy)
     from .morph_engine import inspect_transition
     from .relay_engine import check_actor_identity
     from .transition_planner import motion_family_for

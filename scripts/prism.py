@@ -101,6 +101,353 @@ def match(left, right):
     return None
 
 
+def _edges_gray(rgb: np.ndarray) -> np.ndarray:
+    gray = rgb.mean(axis=2)
+    return np.maximum(
+        np.abs(np.diff(gray, axis=0, append=gray[-1:])),
+        np.abs(np.diff(gray, axis=1, append=gray[:, -1:])),
+    )
+
+
+def _register_vertical_scroll(
+    path_a: str | Path,
+    path_b: str | Path,
+    *,
+    region_a: tuple[float, float, float, float] | None = None,
+    region_b: tuple[float, float, float, float] | None = None,
+) -> dict | None:
+    """Register two same-size UI screenshots under pure vertical scrolling.
+
+    Returns registration metadata (including optional stationary top/bottom chrome heights
+    and vertical shift ``dy`` in pixels where ``b[y] ≈ a[y + dy]``), or ``None`` if the pair
+    cannot be reliably stitched (different aspect ratios, horizontal move, flat screen,
+    cross-page jump, or heavy local UI refresh).
+    """
+    with Image.open(path_a) as raw_a, Image.open(path_b) as raw_b:
+        if raw_a.size != raw_b.size:
+            return None
+        w, h = raw_a.size
+        if min(w, h) < 48:
+            return None
+        arr_a = np.asarray(raw_a.convert("RGB"), dtype=np.float32)
+        arr_b = np.asarray(raw_b.convert("RGB"), dtype=np.float32)
+
+    row_diff = np.abs(arr_a - arr_b).mean(axis=(1, 2))
+    row_p90 = np.percentile(np.abs(arr_a - arr_b).mean(axis=2), 90, axis=1)
+
+    # Detect optional stationary top/bottom chrome bars (only if textured & capped < 25% height)
+    cap = max(0, int(h * 0.25))
+    top_y = 0
+    while top_y < cap and row_diff[top_y] < 3.5 and row_p90[top_y] < 12.0:
+        top_y += 1
+    if top_y > 0 and (top_y < 8 or arr_a[:top_y].std() < 6.0):
+        top_y = 0
+
+    bot_count = 0
+    while bot_count < cap and row_diff[h - 1 - bot_count] < 3.5 and row_p90[h - 1 - bot_count] < 12.0:
+        bot_count += 1
+    if bot_count > 0 and (bot_count < 8 or arr_a[h - bot_count :].std() < 6.0):
+        bot_count = 0
+    bot_y = h - bot_count
+
+    scroll_h = bot_y - top_y
+    if scroll_h < max(40, int(h * 0.45)):
+        return None
+
+    sa = arr_a[top_y:bot_y]
+    sb = arr_b[top_y:bot_y]
+    min_dy = max(4, int(round(scroll_h * 0.04)))
+    max_dy = int(round(scroll_h * 0.65))
+    if max_dy <= min_dy:
+        return None
+
+    # Coarse search on downsampled grayscale (~160px wide) for speed
+    ds = max(1, w // 160)
+    ca = sa[::ds, ::ds].mean(axis=2)
+    cb = sb[::ds, ::ds].mean(axis=2)
+    ch = ca.shape[0]
+    c_min = max(1, min_dy // ds)
+    c_max = min(ch - max(10, int(ch * 0.35)), max_dy // ds)
+    if c_max <= c_min:
+        return None
+
+    best_score = float("inf")
+    best_cdy = 0
+    for cdy in range(-c_max, c_max + 1):
+        if abs(cdy) < c_min:
+            continue
+        if cdy > 0:
+            err = float(np.abs(ca[cdy:] - cb[:-cdy]).mean())
+        else:
+            d = -cdy
+            err = float(np.abs(ca[:-d] - cb[d:]).mean())
+        if err < best_score:
+            best_score = err
+            best_cdy = cdy
+
+    if best_cdy == 0:
+        return None
+
+    # Fine search ±ds*2 at full resolution
+    est_dy = best_cdy * ds
+    lo_dy = max(-max_dy, est_dy - max(4, ds * 2))
+    hi_dy = min(max_dy, est_dy + max(4, ds * 2))
+    dy = est_dy
+    best_err = float("inf")
+    for cand in range(lo_dy, hi_dy + 1):
+        if abs(cand) < min_dy:
+            continue
+        if cand > 0:
+            if scroll_h - cand < int(scroll_h * 0.35):
+                continue
+            ov_err = float(np.abs(sa[cand:] - sb[:-cand]).mean())
+        else:
+            d = -cand
+            if scroll_h - d < int(scroll_h * 0.35):
+                continue
+            ov_err = float(np.abs(sa[:-d] - sb[d:]).mean())
+        if ov_err < best_err:
+            best_err = ov_err
+            dy = cand
+
+    if abs(dy) < min_dy:
+        return None
+
+    # Respect ui_region hints when both sides provide a coherent vertical displacement
+    if region_a is not None and region_b is not None:
+        dx_hint = abs((region_a[0] - region_b[0]) * w)
+        dy_hint = (region_a[1] - region_b[1]) * h
+        if dx_hint <= 3.0 and abs(dy_hint) >= min_dy and abs(dy - dy_hint) > max(8.0, 0.025 * h):
+            return None
+
+    # Reject static chrome false positives: verify chrome band really stays fixed better than scrolling
+    if top_y > 0:
+        fixed_err = float(np.abs(arr_a[:top_y] - arr_b[:top_y]).mean())
+        if dy > 0 and top_y + dy <= h:
+            scroll_err = float(np.abs(arr_a[dy : dy + top_y] - arr_b[:top_y]).mean())
+            if scroll_err < fixed_err + 2.0:
+                top_y = 0
+    if bot_count > 0:
+        fixed_err = float(np.abs(arr_a[bot_y:] - arr_b[bot_y:]).mean())
+        if dy > 0 and bot_y - dy >= 0:
+            scroll_err = float(np.abs(arr_a[bot_y:] - arr_b[bot_y - dy : h - dy]).mean())
+            if scroll_err < fixed_err + 2.0:
+                bot_y = h
+                bot_count = 0
+
+    scroll_h = bot_y - top_y
+    sa, sb = arr_a[top_y:bot_y], arr_b[top_y:bot_y]
+    if dy > 0:
+        ov_a, ov_b = sa[dy:], sb[:-dy]
+    else:
+        d = -dy
+        ov_a, ov_b = sa[:-d], sb[d:]
+
+    ov_h = ov_a.shape[0]
+    if ov_h < max(24, int(scroll_h * 0.35)):
+        return None
+
+    diff = np.abs(ov_a - ov_b).mean(axis=2)
+    mean_err = float(diff.mean())
+    median_err = float(np.median(diff))
+    inlier_frac = float((diff < 12.0).mean())
+    err_zero = float(np.abs(sa - sb).mean())
+
+    # Overlap must have real texture (prevent flat-background false stitching)
+    ea, eb = _edges_gray(ov_a), _edges_gray(ov_b)
+    if float(ea.mean()) < 2.2 or float(ov_a.std()) < 15.0:
+        return None
+
+    # Strict global registration accuracy & clear improvement over static overlay
+    if median_err > 5.0 or mean_err > 10.0 or inlier_frac < 0.72:
+        return None
+    if mean_err >= 0.55 * err_zero or (err_zero - mean_err) < 6.0:
+        return None
+
+    # Reject horizontal pan/misalignment: dx=0 must clearly beat shifted dx
+    for dx in (-8, -4, 4, 8):
+        if w <= abs(dx) + 8:
+            continue
+        if dx > 0:
+            s_err = float(np.abs(ov_a[:, dx:] - ov_b[:, :-dx]).mean())
+        else:
+            s_err = float(np.abs(ov_a[:, :dx] - ov_b[:, -dx:]).mean())
+        if s_err <= mean_err + 0.5:
+            return None
+
+    # Reject local refresh / popup / cross-page differences using edge agreement
+    strong = (ea > 35.0) | (eb > 35.0)
+    if strong.sum() < 40:
+        return None
+    agree = np.abs(ea - eb) <= 35.0
+    edge_agreement = float(agree[strong].mean())
+    if edge_agreement < 0.85:
+        return None
+    # Check interior grid patches for localized popups or refreshed charts
+    # (exclude the outer 24px border rows/cols where scrolling backdrop edge effects live)
+    gy0 = min(24, ov_h // 10)
+    gx0 = min(24, w // 10)
+    core_s = strong[gy0 : ov_h - gy0, gx0 : w - gx0]
+    core_ag = agree[gy0 : ov_h - gy0, gx0 : w - gx0]
+    if core_s.size > 0:
+        th, tw = max(1, core_s.shape[0] // 6), max(1, core_s.shape[1] // 3)
+        for r in range(6):
+            for c in range(3):
+                ts = core_s[r * th : (r + 1) * th, c * tw : (c + 1) * tw]
+                ta = core_ag[r * th : (r + 1) * th, c * tw : (c + 1) * tw]
+                if ts.sum() >= 200 and float((~ta[ts]).mean()) > 0.48:
+                    return None
+
+    return {
+        "w": w,
+        "h": h,
+        "top_y": top_y,
+        "bot_y": bot_y,
+        "scroll_h": scroll_h,
+        "dy": int(dy),
+        "mean_err": round(mean_err, 3),
+        "median_err": round(median_err, 3),
+        "inlier_frac": round(inlier_frac, 3),
+        "edge_agreement": round(edge_agreement, 3),
+    }
+
+
+def _stitch_scroll_chain(paths: list[Path], regs: list[dict]) -> dict | None:
+    """Stitch a verified same-direction vertical scroll chain into one lossless PNG strip."""
+    if not paths or not regs or len(regs) != len(paths) - 1:
+        return None
+    w, h = regs[0]["w"], regs[0]["h"]
+    top_y = max(r["top_y"] for r in regs)
+    bot_y = min(r["bot_y"] for r in regs)
+    scroll_h = bot_y - top_y
+    if scroll_h < max(40, int(h * 0.45)):
+        return None
+    # Require consistent scroll direction across the entire chain
+    signs = {1 if r["dy"] > 0 else -1 for r in regs}
+    if len(signs) != 1:
+        return None
+    direction = next(iter(signs))
+
+    # Compute each frame's top offset inside the canonical strip coordinate system
+    raw_offsets = [0]
+    for r in regs:
+        raw_offsets.append(raw_offsets[-1] + r["dy"])
+    min_off = min(raw_offsets)
+    offsets = [o - min_off for o in raw_offsets]
+    strip_h = max(offsets) + scroll_h
+    if strip_h > int(h * 4.5):
+        return None
+
+    with Image.open(paths[0]) as raw0:
+        im0 = np.asarray(raw0.convert("RGB"), dtype=np.uint8)
+    frames = [np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)[top_y:bot_y] for p in paths]
+
+    # Order frames in increasing vertical offset order for clean seam placement
+    order = sorted(range(len(frames)), key=lambda i: offsets[i])
+    canvas = np.zeros((strip_h, w, 3), dtype=np.float32)
+    first_i = order[0]
+    canvas[offsets[first_i] : offsets[first_i] + scroll_h] = frames[first_i].astype(np.float32)
+
+    for prev_i, cur_i in zip(order, order[1:]):
+        y_prev_end = offsets[prev_i] + scroll_h
+        y_cur_start = offsets[cur_i]
+        ov_len = y_prev_end - y_cur_start
+        cur_f = frames[cur_i].astype(np.float32)
+        if ov_len < 16:
+            canvas[y_cur_start : y_cur_start + scroll_h] = cur_f
+            continue
+        ov_existing = canvas[y_cur_start:y_prev_end]
+        ov_new = cur_f[:ov_len]
+        row_err = np.abs(ov_existing - ov_new).mean(axis=(1, 2))
+        ksize = min(17, max(3, ov_len // 6))
+        if ksize % 2 == 0:
+            ksize += 1
+        kernel = np.ones(ksize, dtype=np.float32) / ksize
+        smoothed = np.convolve(row_err, kernel, mode="valid")
+        pad = min(24, max(0, (len(smoothed) - 4) // 2))
+        if pad > 0 and len(smoothed) > 2 * pad:
+            seam_local = int(np.argmin(smoothed[pad:-pad])) + pad + ksize // 2
+        else:
+            seam_local = int(np.argmin(smoothed)) + ksize // 2
+        half_f = min(8, seam_local, ov_len - seam_local)
+        if half_f > 0:
+            lo = seam_local - half_f
+            hi = seam_local + half_f
+            alpha = np.linspace(0.0, 1.0, hi - lo, dtype=np.float32)[:, None, None]
+            canvas[y_cur_start + lo : y_cur_start + hi] = (
+                ov_existing[lo:hi] * (1.0 - alpha) + ov_new[lo:hi] * alpha
+            )
+            canvas[y_cur_start + hi : y_cur_start + scroll_h] = cur_f[hi:]
+        else:
+            canvas[y_cur_start + seam_local : y_cur_start + scroll_h] = cur_f[seam_local:]
+
+    strip_buf = BytesIO()
+    Image.fromarray(np.clip(canvas + 0.5, 0, 255).astype(np.uint8), mode="RGB").save(
+        strip_buf, format="PNG", compress_level=3
+    )
+    top_bytes = None
+    if top_y > 0:
+        tbuf = BytesIO()
+        Image.fromarray(im0[:top_y], mode="RGB").save(tbuf, format="PNG", compress_level=3)
+        top_bytes = tbuf.getvalue()
+    bot_bytes = None
+    if bot_y < h:
+        bbuf = BytesIO()
+        Image.fromarray(im0[bot_y:], mode="RGB").save(bbuf, format="PNG", compress_level=3)
+        bot_bytes = bbuf.getvalue()
+
+    return {
+        "png_bytes": strip_buf.getvalue(),
+        "strip_h": strip_h,
+        "full_w": w,
+        "full_h": h,
+        "top_y": top_y,
+        "bot_y": bot_y,
+        "scroll_h": scroll_h,
+        "offsets": offsets,
+        "direction": direction,
+        "top_bytes": top_bytes,
+        "bot_bytes": bot_bytes,
+    }
+
+
+def place_scroll_strip(stage, gate):
+    """Place a single shared lossless scroll strip with native OOXML srcRect crop window."""
+    info = stage.ui_scroll
+    actor = info["actor"]
+    ox, oy, width, height = gate
+    full_h = info["full_h"]
+    top_y = info["top_y"]
+    bot_y = info["bot_y"]
+    scroll_h = info["scroll_h"]
+    strip_h = info["strip_h"]
+    off_y = info["offset_y"]
+
+    scroll_gate = (
+        ox,
+        oy + height * (top_y / full_h),
+        width,
+        height * (scroll_h / full_h),
+    )
+    pic = stage.slide.shapes.add_picture(BytesIO(info["png_bytes"]), *(Inches(v) for v in scroll_gate))
+    pic.name = actor
+    pic.crop_left = 0.0
+    pic.crop_right = 0.0
+    pic.crop_top = off_y / strip_h
+    pic.crop_bottom = (strip_h - off_y - scroll_h) / strip_h
+
+    if info["top_bytes"] is not None:
+        t_gate = (ox, oy, width, height * (top_y / full_h))
+        t_pic = stage.slide.shapes.add_picture(BytesIO(info["top_bytes"]), *(Inches(v) for v in t_gate))
+        t_pic.name = f"!!shell_{actor[2:]}_top::screen"
+    if info["bot_bytes"] is not None:
+        b_gate = (ox, oy + height * (bot_y / full_h), width, height * ((full_h - bot_y) / full_h))
+        b_pic = stage.slide.shapes.add_picture(BytesIO(info["bot_bytes"]), *(Inches(v) for v in b_gate))
+        b_pic.name = f"!!shell_{actor[2:]}_bot::screen"
+
+    return pic, scroll_gate
+
+
 def prepare(stages, plan, *, interface_only=False):
     """Find a single consistent focus per slide before drawing. Leave existing full-image moves intact."""
     if plan.motion_intensity.value == "minimal":
@@ -170,6 +517,74 @@ def prepare(stages, plan, *, interface_only=False):
             beat.prev_hero, beat.next_hero = left.spec.visual_hero, right.spec.visual_hero
             beat.exiting_actors = [a for a in left.spec.subjects if a not in beat.persisting_actors]
             beat.entering_actors = [a for a in right.spec.subjects if a not in beat.persisting_actors]
+
+    # Upgrade contiguous same-layout interface chains to a single shared lossless scroll strip
+    # when every consecutive screenshot pair passes strict vertical-scroll registration.
+    chains: list[list[int]] = []
+    idx = 0
+    while idx < len(stages) - 1:
+        if stages[idx].ui and stages[idx + 1].ui and stages[idx].ui[0] == stages[idx + 1].ui[0]:
+            actor = stages[idx].ui[0]
+            chain = [idx]
+            j = idx + 1
+            while j < len(stages) and stages[j].ui and stages[j].ui[0] == actor:
+                chain.append(j)
+                j += 1
+            chains.append(chain)
+            idx = j
+        else:
+            idx += 1
+
+    for chain in chains:
+        if any(stages[k].spec.layout != "interface" or stages[k].content.ui_panel or stages[k].content.ui_lens for k in chain):
+            continue
+        paths = [Path(stages[k].content.assets[0]) for k in chain]
+        regs = []
+        ok_chain = True
+        for a_i, b_i in zip(chain, chain[1:]):
+            reg = _register_vertical_scroll(
+                stages[a_i].content.assets[0],
+                stages[b_i].content.assets[0],
+                region_a=stages[a_i].content.ui_region,
+                region_b=stages[b_i].content.ui_region,
+            )
+            if reg is None:
+                ok_chain = False
+                break
+            regs.append(reg)
+        if not ok_chain:
+            continue
+        stitched = _stitch_scroll_chain(paths, regs)
+        if stitched is None:
+            continue
+        actor = stages[chain[0]].ui[0]
+        for pos, k in enumerate(chain):
+            stages[k].ui_scroll = {
+                "actor": actor,
+                "png_bytes": stitched["png_bytes"],
+                "strip_h": stitched["strip_h"],
+                "full_w": stitched["full_w"],
+                "full_h": stitched["full_h"],
+                "top_y": stitched["top_y"],
+                "bot_y": stitched["bot_y"],
+                "scroll_h": stitched["scroll_h"],
+                "offset_y": stitched["offsets"][pos],
+                "top_bytes": stitched["top_bytes"],
+                "bot_bytes": stitched["bot_bytes"],
+            }
+        # Record scroll_strip mode in prism_matches and keep beat action accurate
+        edge_set = {(a_i + 1, b_i + 1): reg for (a_i, b_i), reg in zip(zip(chain, chain[1:]), regs)}
+        for rec in plan.prism_matches:
+            pair_key = (rec["from_slide"], rec["to_slide"])
+            if pair_key in edge_set:
+                reg = edge_set[pair_key]
+                rec["mode"] = "scroll_strip"
+                rec["shift_px"] = reg["dy"]
+                rec["registration_err"] = reg["mean_err"]
+                rec["edge_agreement"] = reg["edge_agreement"]
+                beat = plan.storyboard[pair_key[0] - 1]
+                beat.recommended_transition = "continuous_vertical_scroll"
+                beat.reason = "prism_scroll"
 
 
 def split_picture(stage, path, gate):

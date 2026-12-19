@@ -28,6 +28,7 @@ from .morph_engine import (
     read_deck_meta,
     slide_has_video,
 )
+from .replica_sync import inspect_replicas
 from .trajectory import trajectory_conflicts
 
 EMU = 914400
@@ -592,6 +593,21 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
                     shapes=names, details=group,
                 ))
 
+    replica_info = inspect_replicas(prs)
+    for rf in replica_info.get("findings", []):
+        findings.append(
+            AuditFinding(
+                1,
+                rf["code"],
+                rf["severity"],
+                rf.get("certainty", "deterministic"),
+                rf.get("slide"),
+                rf["message"],
+                shapes=rf.get("shapes", []),
+                autofixable=bool(rf.get("autofixable", False)),
+            )
+        )
+
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
@@ -600,6 +616,7 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
         "verification_level": "structural_xml",
         "composition_mode": deck_meta.get("composition_mode", "unknown"),
         "layout_evidence": layout_evidence(prs),
+        "replica_sync": replica_info,
         "slides": len(prs.slides),
         "canvas_in": [round(sw, 3), round(sh, 3)],
         "fonts_used": sorted(fonts_used),

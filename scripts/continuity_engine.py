@@ -126,6 +126,9 @@ def save_live_copy(source: Path, output: Path) -> Path:
             if tr.get("advTm") is not None:
                 del tr.attrib["advTm"]
             tr.set("advClick", "1")
+    from .replica_sync import sync_replicas
+
+    sync_replicas(prs)
     prs.save(str(output))
     return output
 
