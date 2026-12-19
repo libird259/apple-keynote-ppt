@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import unicodedata
+from copy import deepcopy
 from pathlib import Path
 
 from PIL import Image
@@ -521,6 +522,103 @@ def _validate(items):
             validate_picture(path)
 
 
+def _report_motion(stages, plan):
+    """Resolve quiet report pages once the available space and real headings are known."""
+    if plan.motion_intensity.value == "minimal":
+        return
+    # Snapshot just the original native shapes. Never propagate staged copies
+    # through a chain or duplicate media, notes, hyperlinks or animations.
+    originals = [list(s.slide.shapes) for s in stages]
+
+    def eligible(stage):
+        c = stage.content
+        return bool(not (c.must_be_static or c.assets or c.text_motion or c.metrics)
+                and c.title.strip() and len(c.title.splitlines()) == 1
+                and (c.summary or c.points or c.specs or c.series))
+
+    def identify(stage, shape):
+        if not shape.name.startswith("!!"):
+            shape.name = f"!!report_{stage.spec.slide_index}_{shape.shape_id}"
+        stage.boxes[shape.name] = (shape.left.inches, shape.top.inches, shape.width.inches, shape.height.inches)
+        return shape.name
+
+    def stage_panel(src, dst, shapes, dx, dy):
+        # Native Morph pans the whole text panel. Keep line breaks and chart
+        # geometry identical, with the resting copy fully outside the viewport.
+        for shape in shapes:
+            key = identify(src, shape)
+            el = deepcopy(shape._element)
+            el.xpath("./p:nvSpPr/p:cNvPr")[0].set("id", str(dst.slide.shapes._next_shape_id))
+            el.x, el.y = shape.left + Inches(dx), shape.top + Inches(dy)
+            dst.slide.shapes._spTree.insert_element_before(el, "p:extLst")
+            x, y, w, h = src.boxes[key]
+            dst.boxes[key] = (x + dx, y + dy, w, h)
+
+    previous = ""
+    for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
+        if (beat.transition_kind != "fade" or beat.reason not in ("research_reading", "reading", "new_subject")
+                or beat.persisting_actors or not eligible(left) or not eligible(right)):
+            previous = ""
+            continue
+        a, b = originals[i:i+2]
+        title = right.content.title
+        if (not a or len(b) < 2 or left.content.title == title or beat.duration_ms < 280
+                or any(not s.has_text_frame for s in a + b) or b[0].text != title
+                or set(left.values) & right.boxes.keys() or set(right.values) & left.boxes.keys()):
+            previous = ""
+            continue
+        # Lead with a real upcoming topic in the available lower margin.
+        # The same editable phrase grows into the next heading.
+        units = _line_units(title)
+        bottom = max(s.top.inches + s.height.inches for s in a)
+        body_left = min(s.left.inches for s in b[1:])
+        side = body_left > left.w * .4
+        width = units * 22 / 70 + .3
+        if (previous != "object_to_typography" and bottom <= left.h - 1.03
+                and (not side or width + 1.6 <= body_left)
+                and units <= 16 and not any(s.text == title for s in a)
+                and (right.render_path != "centered_title" or previous == "continuous_horizontal_pan")):
+            key = identify(right, b[0])
+            x = a[0].left.inches + .56 if side else left.w - width - .91
+            y = left.h - .89
+            left.text((x, y, width, .52), title, 22, key=key, color=left.accent)
+            left.text((x - .56, y, .45, .52), "→", 22, color=left.accent)
+            # Move the departing copy clear of the heading. Bring its new
+            # supporting text in behind it, never fading through an empty slide.
+            stage_panel(left, right, a, 0, -left.h)
+            stage_panel(right, left, b[1:], 0, left.h - min(s.top.inches for s in b[1:]) + .25)
+            # Estimate travel from the leading edge to the resting headline.
+            # For a centered chapter, measure between the two text centers.
+            target_x = b[0].left.inches
+            if right.render_path == "centered_title":
+                target_x += (b[0].width.inches - width) / 2
+            distance = math.hypot(x - target_x, y + .26 - b[0].top.inches - b[0].height.inches / 2)
+            action = "object_to_typography"
+            ms = round((740 + 28 * distance) / 10) * 10
+        else:
+            # Move along the reading axis for dense rows. Move across the
+            # canvas to open a chapter or to leave a chart.
+            vertical = right.render_path != "centered_title" and not left.content.series
+            dx, dy = (0, left.h) if vertical else (left.w, 0)
+            stage_panel(left, right, a, -dx, -dy)
+            stage_panel(right, left, b, dx, dy)
+            key = b[0].name
+            action = "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan"
+            ms = (880 if vertical else 1020) + (150 if len(a) + len(b) > 12 else 0)
+        previous = action
+        beat.transition_kind = "morph"
+        beat.reason = "report_reading"
+        beat.recommended_transition, beat.duration_ms = action, ms
+        beat.handoff_actor = key
+        beat.persisting_actors = [key] + [k for k in left.boxes if k != key and k in right.boxes]
+        for stage in (left, right):
+            stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+    for left, right, beat in zip(stages, stages[1:], plan.storyboard):
+        if beat.reason == "report_reading":
+            beat.exiting_actors = [k for k in left.spec.subjects if k not in beat.persisting_actors]
+            beat.entering_actors = [k for k in right.spec.subjects if k not in beat.persisting_actors]
+
+
 def render_brief(deck, items, plan, *, auto_advance, brief=None):
     """Resolve proposed movement against the actual geometry before encoding timings."""
     _validate(items)
@@ -558,6 +656,11 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None):
     prism_glass.link_lenses(stages, plan, auto_advance)
     if plan.prism_enabled:
         prism.link_panels(stages, plan)
+    if brief:
+        from .art_director import _profile
+
+        if _profile(brief) == "research":
+            _report_motion(stages, plan)
     from .morph_engine import inspect_transition
     from .relay_engine import check_actor_identity
     from .transition_planner import motion_family_for

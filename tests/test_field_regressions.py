@@ -7,7 +7,10 @@ from pptx import Presentation
 
 from scripts import DeckBuilder, PresentationBrief, SlideInput
 from scripts.audit_motion import _screen_loss
+from scripts.audit_visual import audit_visual
 from scripts.exceptions import InvalidParameterError
+from scripts.morph_engine import inspect_transition
+from scripts.relay_qa import check_live_deck_click_discipline
 
 
 def make(*items, minutes=2):
@@ -63,6 +66,70 @@ def test_spec_fields_align_and_dense_rows_fall_back_intact():
 def test_impossible_timing_never_silently_cuts():
     with pytest.raises(InvalidParameterError, match="Slide 2:.*duration_min"):
         make(SlideInput("One"), SlideInput("Two"), minutes=.002)
+
+
+@pytest.mark.parametrize("profile", [dict(product_type="research"), dict(occasion="academic_defense")])
+def test_report_handoffs_are_real_saved_motion(tmp_path, profile):
+    items = [
+        SlideInput("方案", summary="计划与评审"),
+        SlideInput("进度", specs=[("第一期", "完成"), ("第二期", "待评审")]),
+        SlideInput("本周结果", points=["评审", "复核", "交付"]),
+        SlideInput("完成量", series=[("第一期", 30), ("第二期", 10)]),
+        SlideInput("下一阶段", summary="下一次评审"),
+    ]
+    deck = DeckBuilder.from_brief(PresentationBrief("Demo", slides_input=items, **profile))
+    path = tmp_path / "report.pptx"
+    deck.save(path)
+    prs = Presentation(path)
+    assert check_live_deck_click_discipline(path)["passed"]
+    assert len(prs.slides) == len(items)
+    plan = deck.direction_plan
+    assert len({b.recommended_transition for b in plan.storyboard}) >= 3
+    for i, beat in enumerate(plan.storyboard):
+        a, b = prs.slides[i], prs.slides[i + 1]
+        tr = inspect_transition(b)
+        assert tr.is_morph and tr.duration_ms == beat.duration_ms
+        assert beat.handoff_actor in beat.persisting_actors
+        old, new = [[s for s in slide.shapes if s.name == beat.handoff_actor] for slide in (a, b)]
+        assert len(old) == len(new) == 1
+        assert old[0].text == new[0].text == items[i+1].title
+        assert (old[0].left, old[0].top) != (new[0].left, new[0].top)
+    for i, slide in enumerate(prs.slides):
+        assert len({s.shape_id for s in slide.shapes}) == len(slide.shapes)
+        assert len({s.name for s in slide.shapes}) == len(slide.shapes)
+        for s in slide.shapes:
+            if s.name.startswith("!!report_"):
+                assert abs(int(s.name.split("_")[1]) - (i + 1)) <= 1
+
+
+def test_report_respects_static_and_reduced_motion():
+    pages = [SlideInput(k, summary="Body") for k in ("First", "Second", "Third")]
+    for reduced in (True, False):
+        pages[1].must_be_static = not reduced
+        deck = DeckBuilder.from_brief(PresentationBrief(
+            "Test", product_type="research", slides_input=pages, reduced_motion=reduced))
+        assert not any(inspect_transition(s).is_morph for s in deck.prs.slides)
+        assert all(len(s.shapes) == 2 for s in deck.prs.slides)
+
+
+def test_offstage_text_does_not_create_a_false_alignment_warning(tmp_path):
+    from PIL import Image
+    from pptx.util import Inches
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    for x, y in [(1, 2), (1.1, -2)]:
+        slide.shapes.add_textbox(Inches(x), Inches(y), Inches(3), Inches(1)).text = "Topic"
+    slides = tmp_path / "slides"
+    slides.mkdir()
+    # A uniform image is sufficient to isolate the geometry-only alignment rule.
+    Image.new("RGB", (400, 300), "white").save(slides / "s01.png")
+    path = tmp_path / "motion.pptx"
+    for top, jitter in [(-2, False), (4, True)]:
+        slide.shapes[1].top = Inches(top)
+        prs.save(path)
+        issues = audit_visual(path, png_dir=slides)["findings"]
+        assert any(f["code"] == "ALIGNMENT_JITTER" for f in issues) == jitter
 
 
 def test_dark_screen_detection_is_local_to_a_stationary_workspace():

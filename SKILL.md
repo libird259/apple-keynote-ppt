@@ -25,7 +25,7 @@ Run Python from the skill root. If multiple copies exist, check `scripts.__file_
 | New talk, report or launch | Build a `PresentationBrief` with one `SlideInput` per page. Use `DeckBuilder.from_brief(brief)`. | With only a topic, use `ArtDirector().design(brief)` for an outline. Obtain the facts before rendering. [Story and layout](./references/art_direction.md) |
 | Software walkthrough | Set `product_type="software"` and use `content_kind="interface"` with one screenshot per state. | Name the shared region or panel, vary `ui_pace` by gesture and check the workspace stays legible. [UI guide](./references/prism.md) |
 | Existing deck or partial edit | Open `DeckBuilder.from_existing(path)`. Modify only requested slides and set transitions on incoming slides. | Check both boundaries of the edited range. For a timed source, see the live conversion below. [Continuity](./references/motion_continuity.md) |
-| Defense, technical or low-motion talk | Use `occasion="academic_defense"` or `"technical_talk"`. | A defense defaults to the education theme. Set `reduced_motion=True` separately to suppress Morph. [Writing](./references/copywriting.md) |
+| Defense, research report or competition | Use `occasion="academic_defense"` for a defense or `product_type="research"` for a report. | Check the [heading handoffs and panel pans](./references/art_direction.md#report-motion). Set `reduced_motion=True` for quiet fades. |
 
 For an audit alone, skip generation and go straight to verification.
 

@@ -71,6 +71,16 @@ Run `python examples/directed/build_relay_demo.py` to generate both playback
 editions and their plan under `build/relay_demo`. Slides 2–4 show the picture
 handoff. Slides 13–16 show both text directions.
 
+### Report motion
+
+Use `occasion="academic_defense"` or `product_type="research"` for a live report. Include a distinct title and supporting text, specification rows or chart data on each page. The renderer measures the actual layouts before choosing a move.
+
+- With room below the copy, the next topic can appear in the margin and grow into the next heading. The supporting material follows it into view.
+- Dense rows scroll together. A chapter change or the end of a chart can move the canvas horizontally. These moves bring content in from outside the slide. Count them separately from headings visible at both endpoints.
+- Review `deck.direction_plan` after rendering. The outline alone cannot predict available space. Use `must_be_static=True` on a fixed page or `reduced_motion=True` for a quiet deck.
+
+Text and bars are native PowerPoint shapes. Morph uses copies just outside the neighboring slides. After changing a figure or passage, rebuild from the brief or update the matching copies in PowerPoint's Selection Pane. Check the midpoint as well as the resting page.
+
 ### Timing and verification
 
 For long reports, use `specs` for label–value pairs and `points` for paragraphs. The renderer uses two editable columns when the pairs fit. It falls back to a full-width stack for dense rows. Split a crowded page when the body remains too small for the venue.

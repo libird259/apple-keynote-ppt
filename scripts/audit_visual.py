@@ -206,7 +206,9 @@ def audit_visual(
         col_xs: list[float] = []
 
         for f in flat:
-            if not f.is_text:
+            # Reject fully staged text before clamping to a four-pixel sample.
+            # Otherwise negative coordinates turn into a crop at the top left.
+            if not f.is_text or f.x + f.w <= 0 or f.y + f.h <= 0:
                 continue
             txt = (f.shape.text_frame.text or "").strip()
             px0 = max(0, int(round(f.x / sw * pw)))
