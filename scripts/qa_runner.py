@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -19,7 +20,9 @@ from pptx.oxml.ns import qn
 
 from .audit_motion import audit_motion
 from .audit_structure import CHROME_PREFIXES, audit_structure, flatten_slide_shapes
+from .audit_sweep import bytes_to_rgb
 from .audit_visual import audit_visual
+from .exceptions import PowerPointComError
 from .morph_engine import P_NS, inspect_transition, read_deck_meta, set_morph, slide_has_video
 from .powerpoint_com import is_powerpoint_available, run_com_pipeline
 
@@ -119,6 +122,55 @@ def apply_deterministic_autofixes(pptx_in: Path, pptx_out: Path) -> list[str]:
     return applied
 
 
+def _specialists(t3, sweep_requested, slideshow, slides):
+    """Summarize existing evidence, keeping detailed results under their original keys."""
+    checks = {}
+
+    def record(name, status, reason):
+        checks[name] = {"status": status, "reason": reason}
+
+    relay = t3.get("relay_qa")
+    if relay:
+        reason = f"{relay['detected_motion_windows']}/{relay['expected_transitions']} motion windows"
+        missing = relay["unverified_checks"]
+        state = "PASS" if relay["passed"] else ("PARTIAL" if missing else "NEEDS_VISUAL_REVIEW")
+        record("relay", state, ", ".join([reason, *missing]))
+    else:
+        record("relay", "SKIPPED", "Requires decoded video of an all-Morph deck without movies or bridges")
+
+    turns = [t["strata_qa"] for t in t3.get("timeline", []) if t.get("strata_qa")]
+    if turns:
+        failed = sorted({key for t in turns for key in t["failed_checks"]})
+        missing = sorted({key for t in turns for key in t.get("unverified_checks", [])})
+        reason = f"{len(turns)} spatial windows, flagged {failed}, unverified {missing}"
+        record("strata", "PARTIAL" if missing else ("NEEDS_VISUAL_REVIEW" if failed else "PASS"), reason)
+    else:
+        record("strata", "SKIPPED", "No measurable spatial transition window")
+
+    sweep = t3.get("sweep_qa")
+    if sweep and sweep["continuous"] is not None:
+        msg = f"Repeated positions {sweep['repeated_positions']}, reversals {sweep['reversals']}"
+        record("sweep", "PASS" if sweep["continuous"] else "NEEDS_VISUAL_REVIEW", msg)
+    elif sweep_requested:
+        record("sweep", "PARTIAL", (sweep or {}).get("reason", "No decoded video"))
+    else:
+        record("sweep", "SKIPPED", "No playhead color requested")
+
+    if slideshow is not None:
+        if not slideshow:
+            record("slideshow", "PARTIAL", "No PowerPoint navigation evidence")
+        else:
+            ok = (slideshow.get("forward_visited") == list(range(1, slides + 1))
+                  and slideshow.get("reverse_ok") and slideshow.get("goto_ok") and not slideshow.get("errors"))
+            record("slideshow", "PASS" if ok else "FAIL", "Forward, reverse and GoToSlide navigation")
+    return checks
+
+
+def _skipped(tier, reason):
+    return dict(tier=tier, skipped=True, passed=False, verification_level="unverified",
+                errors=0, warnings=0, findings=[], reason=reason)
+
+
 def _format_markdown_report(rep: dict[str, Any]) -> str:
     t1 = rep["tier1"]
     t2 = rep["tier2"]
@@ -143,6 +195,11 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
         f"| Tier 3 | Dynamic Motion (MP4) | {'SKIPPED' if t3.get('skipped') else ('PASS' if t3['passed'] else 'FAIL')} | {t3['errors']} | {t3['warnings']} | {t3_note} |",
         "",
     ]
+
+    lines.extend(["## Specialist checks", "", "| Check | Status | Evidence |", "|---|---|---|"])
+    for name, item in rep["checks"].items():
+        lines.append(f"| {name} | {item['status']} | {item['reason']} |")
+    lines.append("")
 
     coverage = rep.get("qa_coverage")
     if coverage:
@@ -207,6 +264,17 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _validate_sweep(sweep_color, sweep_window, mp4_path, export_com):
+    if sweep_color is not None:
+        bytes_to_rgb(sweep_color)
+        if not (mp4_path or export_com):
+            raise ValueError("Sweep analysis requires --mp4 or --export-com")
+    if sweep_window is not None and (not sweep_color or len(sweep_window) != 2
+                                     or not all(isinstance(i, int) for i in sweep_window)
+                                     or not 0 <= sweep_window[0] < sweep_window[1]):
+        raise ValueError("Sweep window requires a color and 0 <= start < stop")
+
+
 def run_qa(
     pptx_path: str | Path,
     *,
@@ -222,8 +290,11 @@ def run_qa(
     visual_reviewed: bool = False,
     continuity_profile: str | None = None,
     movie_boundaries: dict[int, int] | None = None,
+    sweep_color: str | None = None,
+    sweep_window: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Run Tier 1 -> optional bounded auto-fix -> optional COM export -> Tier 2 -> Tier 3 QA."""
+    _validate_sweep(sweep_color, sweep_window, mp4_path, export_com)
     src = Path(pptx_path).resolve()
     odir = Path(out_dir).resolve() if out_dir else (src.parent / f"{src.stem}_qa")
     odir.mkdir(parents=True, exist_ok=True)
@@ -233,7 +304,7 @@ def run_qa(
     rounds = 0
 
     t1 = audit_structure(current_pptx)
-    if auto_fix and max_fix_rounds > 0:
+    if auto_fix and max_fix_rounds > 0 and t1.get("slides"):
         while rounds < max_fix_rounds:
             has_fixable = any(f.get("autofixable") for f in t1.get("findings", []))
             if not has_fixable:
@@ -251,22 +322,39 @@ def run_qa(
     eff_mp4_path = Path(mp4_path).resolve() if mp4_path else None
 
     com_report: dict[str, Any] | None = None
-    if export_com and is_powerpoint_available():
-        com_png_dir = eff_png_dir or (odir / "slides_png")
+    readable = t1.get("slides", 0) > 0
+    # Evidence exported before a repair cannot establish the state of the repaired file.
+    if fixes_log:
+        eff_png_dir = eff_mp4_path = None
+    if readable and export_com and is_powerpoint_available():
+        com_png_dir = eff_png_dir or (odir / f"{current_pptx.stem}_png" if fixes_log else odir / "slides_png")
         com_mp4 = eff_mp4_path or (odir / f"{current_pptx.stem}.mp4")
-        com_report = run_com_pipeline(
-            current_pptx,
-            export_png_dir=com_png_dir,
-            export_mp4_path=com_mp4,
-            use_timings=use_timings,
-            verify_slideshow=verify_slideshow,
-        )
-        eff_png_dir = com_png_dir
-        eff_mp4_path = com_mp4
+        try:
+            com_report = run_com_pipeline(
+                current_pptx, export_png_dir=com_png_dir, export_mp4_path=com_mp4,
+                use_timings=use_timings, verify_slideshow=verify_slideshow,
+            )
+            eff_png_dir, eff_mp4_path = com_png_dir, com_mp4
+        except (PowerPointComError, subprocess.SubprocessError, OSError) as exc:
+            com_report = {"ok": False, "errors": [str(exc)]}
+            eff_png_dir = eff_mp4_path = None
 
-    t2 = audit_visual(current_pptx, png_dir=eff_png_dir, out_dir=odir)
-    t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir, export_clips=export_clips,
-                      png_files=t2.get("png_files"))
+    reason = None
+    if not readable:
+        reason = "Cannot read presentation"
+    elif com_report and not com_report["ok"]:
+        reason = "PowerPoint export failed"
+    elif fixes_log and not com_report:
+        reason = "Re-export PNG and MP4 from the repaired copy"
+    if reason:
+        t2, t3 = _skipped(2, reason), _skipped(3, reason)
+    else:
+        t2 = audit_visual(current_pptx, png_dir=eff_png_dir, out_dir=odir)
+        t3 = audit_motion(current_pptx, mp4_path=eff_mp4_path, out_dir=odir, export_clips=export_clips,
+                          png_files=t2.get("png_files"), sweep_color=sweep_color, sweep_window=sweep_window)
+    ss = (com_report or {}).get("slideshow_verification") or {}
+    checks = _specialists(t3, sweep_color is not None, ss if verify_slideshow else None, t1["slides"])
+    states = {c["status"] for c in checks.values()}
 
     # Human sign-off cannot replace a missing or incomplete evidence tier.
     png_complete = t2.get("verification_level") == "rendered_png_frames" and t2.get("png_count") == t1["slides"]
@@ -284,13 +372,16 @@ def run_qa(
         for f in tier.get("findings", [])
     )
 
+    has_error |= "FAIL" in states or bool(com_report and not com_report["ok"])
+    needs_review |= "NEEDS_VISUAL_REVIEW" in states
     continuity = None
-    if continuity_profile is not None or movie_boundaries:
+    if readable and (continuity_profile is not None or movie_boundaries):
         from .transition_audit import audit_continuity
 
         continuity = audit_continuity(
             current_pptx, profile=continuity_profile or "standard", out_json=odir / "continuity_audit.json",
-            mp4_path=eff_mp4_path, movie_boundaries=movie_boundaries,
+            mp4_path=eff_mp4_path if video_decoded else None, movie_boundaries=movie_boundaries,
+            _measured_timing=t3.get("measured_timing_summary"),
         )
         has_error |= not continuity["passed"]
         needs_review |= continuity["needs_visual_review"]
@@ -303,11 +394,14 @@ def run_qa(
         entry["to"] for entry in t1.get("direct_entries", [])
         if entry["after_video"] and not entry["intent"] and entry["to"] not in matched
     ]
+    relay = t3.get("relay_qa") or {}
+    unresolved_motion = (relay.get("jump_frame_indices") or relay.get("black_frames")
+                         or (t3.get("sweep_qa") or {}).get("continuous") is False)
     if has_error:
         status = "FAIL"
-    elif t2_skip or t3_skip or not png_complete or not video_decoded:
+    elif t2_skip or t3_skip or not png_complete or not video_decoded or "PARTIAL" in states:
         status = "PARTIAL" if t1_ok else "SKIPPED"
-    elif not video_consistent or pending_movies or (needs_review and not visual_reviewed):
+    elif not video_consistent or pending_movies or unresolved_motion or (needs_review and not visual_reviewed):
         status = "NEEDS_VISUAL_REVIEW"
     else:
         status = "PASS"
@@ -347,6 +441,7 @@ def run_qa(
         "full_verification_passed": full_verification_passed,
         "passed": overall_passed,
         "qa_coverage": qa_coverage,
+        "checks": checks,
         "tier1": t1,
         "tier2": t2,
         "tier3": t3,
@@ -363,7 +458,12 @@ def run_qa(
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run 3-tier Apple Keynote PPT QA.")
-    ap.add_argument("pptx", type=Path, help="Input .pptx deck path")
+    ap.add_argument("--check-env", action="store_true", help="Probe optional tools without starting them")
+    ap.add_argument("--sweep-color", help="Measure a vertical playhead in rendered video (RRGGBB)")
+    ap.add_argument("--sweep-window", nargs=2, type=int, metavar=("START", "STOP"),
+                    help="Frame window, zero-based, exclusive stop")
+    ap.add_argument("--verify-slideshow", action="store_true", help="Check live navigation with --export-com")
+    ap.add_argument("pptx", nargs="?", type=Path, help="Input .pptx deck path")
     ap.add_argument("--out-dir", type=Path, default=None, help="Directory for reports, contact sheets, and strips")
     ap.add_argument("--png-dir", type=Path, default=None, help="Existing slide PNG export directory")
     ap.add_argument("--mp4", type=Path, default=None, help="Existing rendered MP4 preview video")
@@ -374,6 +474,25 @@ def main() -> None:
     ap.add_argument("--max-fix-rounds", type=int, default=3, help="Max auto-fix iterations")
     ap.add_argument("--export-com", action="store_true", help="Export PNG & MP4 via Windows PowerPoint COM before Tier 2/3")
     args = ap.parse_args()
+    if args.check_env:
+        if len(sys.argv) != 2:
+            ap.error("--check-env is standalone")
+        from importlib.util import find_spec
+
+        from .blender_renderer import detect_blender
+
+        print(json.dumps(dict(powerpoint_com=is_powerpoint_available(), blender=bool(detect_blender()),
+                              pyav=find_spec("av") is not None, ffmpeg=bool(shutil.which("ffmpeg")),
+                              ffprobe=bool(shutil.which("ffprobe")))))
+        return
+    if not args.pptx:
+        ap.error("Provide a PPTX or use --check-env")
+    if args.verify_slideshow and not args.export_com:
+        ap.error("--verify-slideshow requires --export-com")
+    try:
+        _validate_sweep(args.sweep_color, args.sweep_window, args.mp4, args.export_com)
+    except ValueError as exc:
+        ap.error(str(exc))
     boundaries = dict(args.movie_boundary or [])
     if len(boundaries) != len(args.movie_boundary or []):
         ap.error("Only one frame index may be supplied per movie boundary")
@@ -388,6 +507,9 @@ def main() -> None:
         auto_fix=args.auto_fix,
         max_fix_rounds=args.max_fix_rounds,
         export_com=args.export_com,
+        verify_slideshow=args.verify_slideshow,
+        sweep_color=args.sweep_color,
+        sweep_window=tuple(args.sweep_window) if args.sweep_window else None,
     )
     t2_s = "skip" if rep["tier2"].get("skipped") else f"err={rep['tier2']['errors']}"
     t3_s = "skip" if rep["tier3"].get("skipped") else f"err={rep['tier3']['errors']}"

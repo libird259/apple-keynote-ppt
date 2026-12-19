@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from os import PathLike
 from typing import Any
 
 from .animation_engine import MotionLevel
@@ -44,6 +45,44 @@ class SlideInput:
     ui_pace: float = 1.0
     relay_scan: tuple[float, float, float, float] | None = None  # normalized x, y, width, height
     relay_turn: tuple[float, float] | None = None  # native yaw, pitch in degrees
+
+    def _normalized(self, index):
+        """Clean pasted line endings without modifying the caller's data."""
+        def text(value, field):
+            if not isinstance(value, str):
+                raise InvalidParameterError(f"Slide {index}: {field} requires text")
+            return value.replace("\r\n", "\n").replace("\r", "\n")
+
+        def lines(value, field):
+            values = [value] if isinstance(value, str) else value
+            if not isinstance(values, (list, tuple)):
+                raise InvalidParameterError(f"Slide {index}: {field} needs text or a list of strings")
+            return [s for s in (text(line, field) for line in values) if s.strip()]
+
+        if not isinstance(self.assets, (list, tuple)) or not all(isinstance(a, (str, PathLike)) for a in self.assets):
+            raise InvalidParameterError(f"Slide {index}: assets must be a list of image paths")
+        if not isinstance(self.specs, (list, tuple)) or not all(
+            isinstance(pair, (tuple, list)) and len(pair) == 2 for pair in self.specs
+        ):
+            raise InvalidParameterError(f"Slide {index}: specs must contain label/value pairs")
+        if not isinstance(self.series, (list, tuple)) or not all(
+            isinstance(pair, (tuple, list)) and len(pair) == 2 and isinstance(pair[1], (int, float))
+            for pair in self.series
+        ):
+            raise InvalidParameterError(f"Slide {index}: series must contain label/number pairs")
+        return replace(
+            self,
+            series=[(text(k, "series"), v) for k, v in self.series],
+            content_kind=text(self.content_kind, "content_kind"),
+            metric_label=text(self.metric_label, "metric_label"),
+            unit=text(self.unit, "unit"),
+            title=text(self.title, "title"),
+            summary=text(self.summary, "summary"),
+            points=lines(self.points, "points"),
+            metrics=lines(self.metrics, "metrics"),
+            specs=[(text(k, "specs"), text(v, "specs")) for k, v in self.specs],
+            speaker_notes=text(self.speaker_notes, "speaker_notes"),
+        )
 
     def series_text(self):
         return [f"{value} {self.unit}".strip() for _, value in self.series]

@@ -200,6 +200,10 @@ print(audit_continuity("continuity_demo.pptx")["metrics"])
 
 ## 快速安装
 
+**分包安装**　使用拆分包时，只需把 `*-runtime.zip` 解压到技能目录，在 `apple-keynote-ppt` 下执行 `python -m pip install -e .` 和 `python -m scripts.qa_runner --check-env`。需要构建示例、查看离线预览或运行测试时，将同版本的 `*-examples.zip` 解压至同一父目录。两个包没有重复文件。
+
+从 Git 工作区运行 `python .github/package_skill.py` 可在 `build/dist/` 生成两个 ZIP 和校验清单。运行包保留内置转场所需的素材，文档中的可选示例链接指向 GitHub。已发布的 v3.3.0 仍使用下文的单包安装方式。
+
 ### macOS / Linux (Bash)
 
 ```bash

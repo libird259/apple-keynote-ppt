@@ -14,7 +14,7 @@ from .continuity_engine import is_bridge_slide
 from .crop_motion import matched_crop
 from .morph_engine import inspect_transition, slide_has_video
 from .movie_handoff import verify_movie_handoffs
-from .relay_engine import is_decorative_actor
+from .relay_engine import is_decorative_actor, scene3d_rot_delta_deg
 from .trajectory import trajectory_conflicts
 from .transition_planner import motion_family_for
 
@@ -49,14 +49,9 @@ def _is_decorative_or_stationary(
     # stationary when its crop window is also unchanged. A crop shift
     # (camera move delivered through crop change) is a real spatial move.
     if max(dx, dy) < 0.10 and max(dw, dh) < 0.10 and drot < 1.0:
-        if fa.is_picture and fb.is_picture:
-            a, b = (f.shape._element.find(".//{*}scene3d/{*}camera/{*}rot") for f in (fa, fb))
-            if a is not None and b is not None:
-                turn = 360 * 60000
-                for axis in ("lat", "lon", "rev"):
-                    delta = (int(a.get(axis, "0")) - int(b.get(axis, "0"))) % turn
-                    if min(delta, turn - delta) >= 60000 and fa.shape.image.sha1 == fb.shape.image.sha1:
-                        return False, "camera_rotation_3d"
+        if (fa.is_picture and fb.is_picture and scene3d_rot_delta_deg(fa.shape, fb.shape) >= 1
+                and fa.shape.image.sha1 == fb.shape.image.sha1):
+            return False, "camera_rotation_3d"
         if motion := matched_crop(fa, fb):
             return False, motion
         if fa.is_text and fb.is_text:
@@ -75,6 +70,7 @@ def audit_continuity(
     out_json: str | Path | None = None,
     mp4_path: str | Path | None = None,
     movie_boundaries: dict[int, int] | None = None,
+    _measured_timing: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Audit slide pairs. movie_boundaries maps target slide (1-based) to first render frame (0-based)."""
     if profile not in ("standard", "showcase"):
@@ -456,31 +452,16 @@ def audit_continuity(
         "in_1050_1150_count": sum(1 for d in durations if 1050 <= d <= 1150),
         "total_declared_ms": sum(durations),
     }
-    measured_timing_summary: dict[str, Any] | None = None
-    if mp4_path is not None and Path(mp4_path).is_file():
+    measured_timing_summary = _measured_timing
+    if _measured_timing is None and mp4_path is not None and Path(mp4_path).is_file():
         try:
-            import numpy as np
+            from .frame_scan import REVIEW_WIDTH, iter_frames
+            from .relay_qa import _MotionTrace
 
-            from .frame_scan import iter_frames
-
-            prev_rgb = None
-            last_pts = 0.0
-            total_frames = 0
-            active = 0
-            for _, pts, rgb in iter_frames(Path(mp4_path), width=320):
-                cur = rgb.astype(np.float32)
-                if prev_rgb is not None and float(np.mean(np.abs(cur - prev_rgb))) > 1.2:
-                    active += 1
-                prev_rgb = cur
-                last_pts = float(pts)
-                total_frames += 1
-            measured_timing_summary = {
-                "source": "measured_video_frames",
-                "total_frames": total_frames,
-                "duration_sec": round(last_pts, 3),
-                "approx_fps": round(total_frames / max(0.01, last_pts), 2) if last_pts > 0 else None,
-                "active_motion_frames": active,
-            }
+            trace = _MotionTrace(measure_windows=False)
+            for i, pts, rgb in iter_frames(Path(mp4_path), width=REVIEW_WIDTH):
+                trace.observe(i, pts, rgb)
+            measured_timing_summary = trace.timing_summary()
         except Exception as exc:
             measured_timing_summary = {"source": "unverified_video_decode_error", "error": str(exc)}
 

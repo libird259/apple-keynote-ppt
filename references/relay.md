@@ -28,6 +28,11 @@ print(verify_saved_relay_pptx("scan.pptx")["transitions"])
 
 ## Build and check
 
+Install the matching examples archive to run the demo commands below. For a user
+deck, start with the [unified QA runner](./quality_standards.md). It measures the
+motion windows of native all-Morph decks during video inspection. Use the
+standalone helpers for calibration or detailed diagnostics.
+
 ```powershell
 python examples/motion_showcase/build_motion_showcase.py --relay --no-blender --no-com --out-dir build/relay
 python examples/relay/build_relay_demos.py --no-blender --out-dir build/330-review/candidate --proof-dir build/330-review/proof

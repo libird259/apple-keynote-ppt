@@ -106,40 +106,56 @@ jobs:
                   assert resolved.exists(), f"Broken relative link in {fp}: {link} -> {resolved}"
           print("All internal markdown links & repository URLs verified.")
 
-      - name: Package skill ZIP & verify clean-directory install
+      - name: Package runtime and optional examples
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: python .github/package_skill.py
+
+      - name: Verify clean-directory install and examples overlay
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         shell: python
         run: |
-          import shutil, subprocess, sys, tempfile, zipfile
+          import hashlib, re, subprocess, sys, tempfile, zipfile
           from pathlib import Path
 
-          bundle_items = [
-              "SKILL.md", "LICENSE", "README.md", "README.en.md", "pyproject.toml",
-              "agents", "assets", "references", "scripts", "examples", "docs", "tests", "CHANGELOG.md",
-          ]
-          from scripts import __version__
-          zip_path = Path(f"build/apple-keynote-ppt-v{__version__}.zip")
-          zip_path.parent.mkdir(parents=True, exist_ok=True)
-          with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-              tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *bundle_items])
-              for item in tracked.decode("utf-8").split("\0"):
-                  if item:
-                      zf.write(item, f"apple-keynote-ppt/{item}")
-
+          dist = Path("build/dist")
           with tempfile.TemporaryDirectory() as td:
-              with zipfile.ZipFile(zip_path, "r") as zf:
-                  zf.extractall(td)
               root = Path(td) / "apple-keynote-ppt"
-              assert (root / "SKILL.md").is_file()
-              out_pptx = Path(td) / "clean_smoke.pptx"
-              code = (
-                  f"import sys; sys.path.insert(0, {str(root)!r}); "
-                  "from scripts import DeckBuilder; "
-                  "from scripts.audit_structure import audit_structure; "
-                  "d = DeckBuilder('Clean Install', theme='dark'); "
-                  "d.render_layout('hero_product', {'title': 'Clean Verify'}); "
-                  f"d.save({str(out_pptx)!r}); "
-                  f"assert audit_structure({str(out_pptx)!r})['passed']"
-              )
-              subprocess.run([sys.executable, "-c", code], check=True)
-          print("Clean-directory skill package smoke test passed.")
+              for line in (dist / "SHA256SUMS.txt").read_text().splitlines():
+                  sha, filename = line.split()
+                  path = dist / filename
+                  with path.open("rb") as fp:
+                      assert hashlib.file_digest(fp, "sha256").hexdigest() == sha
+                  with zipfile.ZipFile(path) as bundle:
+                      assert all(not (Path(td) / name).exists() for name in bundle.namelist())
+                      bundle.extractall(td)
+                  if filename.endswith("-runtime.zip"):
+                      assert (root / "SKILL.md").is_file()
+                      assert not any((root / f).exists() for f in ("examples", "docs", "tests"))
+                      for doc in root.rglob("*.md"):
+                          for url in re.findall(r"\]\(([^)#\s]+)", doc.read_text("utf8")):
+                              if not url.startswith(("http://", "https://", "mailto:")):
+                                  assert (doc.parent / url).exists(), f"{doc} points to missing {url}"
+                      smoke = """
+          import sys
+          from pathlib import Path
+          root = Path.cwd()
+          sys.path.insert(0, str(root))
+          sys.modules["av"] = None
+          import scripts
+          from scripts import DeckBuilder, PresentationBrief, SlideInput, list_transitions
+          from scripts.audit_structure import audit_structure
+
+          assert Path(scripts.__file__).resolve().parent.parent == root
+          d = DeckBuilder.from_brief(PresentationBrief("Smoke", slides_input=[SlideInput("Report")]))
+          d.save("../test.pptx")
+          assert audit_structure("../test.pptx")["passed"]
+          assert len(list_transitions()) == 36
+          for name in list_transitions():
+              deck = DeckBuilder()
+              deck.sequence(scenes=[{"actor": "x"}, {"actor": "x", "effect": name}])
+          """
+                      subprocess.run([sys.executable, "-I", "-c", smoke], cwd=root, check=True)
+              assert (root / "examples/relay/build_relay_demos.py").is_file()
+              assert (root / "docs/previews/relay.gif").is_file()
+              assert (root / "tests/test_maintenance.py").is_file()
+          print("Runtime and optional examples verified.")

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68.0"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "apple-keynote-ppt"
 version = "3.3.0"
 description = "An AI agent skill and Python OOXML toolkit for creating cinematic, editable PowerPoint presentations with spatial Morph transitions, intelligent motion choreography, and automated visual QA."
 readme = "README.en.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "libird259" }]
 keywords = ["powerpoint", "pptx", "morph", "keynote", "agent-skill", "presentation"]

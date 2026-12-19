@@ -10,6 +10,9 @@ from pathlib import Path
 
 import numpy as np
 
+# Keep pixel-dependent motion thresholds identical across standalone and combined reports.
+REVIEW_WIDTH = 480
+
 
 def iter_frames(path: Path, width=640, wanted=None):
     """Yield (display index, relative PTS, RGB). Skip conversion of unrequested frames."""
@@ -126,11 +129,13 @@ def _dropout(a, b, c):
     return [x0, y0, x1, y1]
 
 
-def scan(path, width=320):
+def scan(path, width=320, *, observe=None):
     """Keep only three luminance planes, scalar time series and candidate coordinates."""
     times, means, stds, mads, hits = [], [], [], [], []
     older = previous = None
     for i, ts, rgb in iter_frames(path, width):
+        if observe is not None:
+            observe(i, ts, rgb)
         current = rgb[:, :, 0] * np.float32(0.299) + rgb[:, :, 1] * np.float32(0.587) + rgb[:, :, 2] * np.float32(0.114)
         times.append(ts)
         means.append(current.mean())

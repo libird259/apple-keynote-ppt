@@ -574,7 +574,7 @@ def build_software_ui_relay_demo(out_dir: Path, *, reduced_motion: bool = False)
         pt = resolve_anchor_to_slide(canvas, (659 / w, 688 / h))
         scale = canvas.w / (deck.sw * canvas.crop_w)
         label = deck.text(page, pt["x"] - 1.49 * scale, pt["y"] - 0.29 * scale, 2.98 * scale, 0.58 * scale,
-                          "14.2 ms", size=round(26 * scale), bold=True, color="193847" if page is s1 else "5AC8FA",
+                          "14.2 ms", size=round(26 * scale), bold=True, color="50829C" if page is s1 else "5AC8FA",
                           align="c", anchor="m", name="!!soft_kpi")
         label.rotation = canvas.rotation_deg
 

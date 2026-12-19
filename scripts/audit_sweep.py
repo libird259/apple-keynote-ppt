@@ -6,37 +6,37 @@ from pathlib import Path
 
 import numpy as np
 
-from .audit_motion import decode_video_frames
+from .frame_scan import REVIEW_WIDTH, iter_frames
 
 
 def track(frames, color="FF933C", tolerance=78, height_fraction=0.39):
     """Find one narrow vertical strip in each frame, rejecting ambiguous candidates."""
-    rgb = np.array(bytes_to_rgb(color), dtype=np.int16)
-    xs = []
-    for frame in frames:
-        h, w = frame.shape[:2]
-        mask = np.ones((h, w), bool)
-        for channel, v in enumerate(rgb):
-            values = frame[:, :, channel]
-            mask &= (values >= max(0, int(v) - tolerance)) & (values <= min(255, int(v) + tolerance))
-        cols = np.flatnonzero(mask.sum(0) >= height_fraction * h)
-        if not len(cols) or cols[-1] - cols[0] >= 0.04 * w or np.max(np.diff(cols), initial=0) > 2:
-            xs.append(None)
-        else:
-            xs.append(float(cols.mean()))
-    return xs
+    rgb = bytes_to_rgb(color)
+    return [_marker_x(frame, rgb, tolerance, height_fraction) for frame in frames]
+
+
+def _marker_x(frame, rgb, tolerance=78, height_fraction=0.39):
+    h, w = frame.shape[:2]
+    mask = np.ones((h, w), bool)
+    for channel, v in enumerate(rgb):
+        values = frame[:, :, channel]
+        mask &= (values >= max(0, v - tolerance)) & (values <= min(255, v + tolerance))
+    cols = np.flatnonzero(mask.sum(0) >= height_fraction * h)
+    if not len(cols) or cols[-1] - cols[0] >= 0.04 * w or np.max(np.diff(cols), initial=0) > 2:
+        return None
+    return float(cols.mean())
 
 
 def bytes_to_rgb(color):
-    data = bytes.fromhex(color.lstrip("#"))
-    if len(data) != 3:
+    spec = color.removeprefix("#")
+    if len(spec) != 6 or not all(ch in "0123456789abcdefABCDEF" for ch in spec):
         raise ValueError("Use a six-digit hex color")
-    return list(data)
+    return list(bytes.fromhex(spec))
 
 
 def analyze(xs, width, *, start=0, stop=None):
     """Report duplicate positions and reversals over the interior 80% of a traverse."""
-    if start < 0 or (stop is not None and stop > len(xs)):
+    if not 0 <= start < len(xs) or (stop is not None and not start < stop <= len(xs)):
         raise ValueError("Frame window outside clip")
     points = [(i, x) for i, x in enumerate(xs[start:stop], start) if x is not None]
     if len(points) < 8 or abs(points[-1][1] - points[0][1]) < width * 0.25:
@@ -68,10 +68,14 @@ def analyze(xs, width, *, start=0, stop=None):
 
 
 def audit_sweep(path, color="FF933C", **window):
-    frames, rate = decode_video_frames(Path(path), target_width=480)
-    if not frames:
+    rgb = bytes_to_rgb(color)
+    xs = []
+    for _, pts, frame in iter_frames(Path(path), width=REVIEW_WIDTH):
+        xs.append(_marker_x(frame, rgb))
+    if not xs:
         raise ValueError("Video has no frames")
-    return dict(fps=rate, **analyze(track(frames, color), frames[0].shape[1], **window))
+    rate = (len(xs) - 1) / pts if pts > 0 else 30.0
+    return dict(fps=rate, **analyze(xs, frame.shape[1], **window))
 
 
 if __name__ == "__main__":

@@ -232,19 +232,19 @@ def audit_structure(
 ) -> dict[str, Any]:
     """Run Tier 1 structural, OOXML, geometry, and Morph trajectory audit on a `.pptx`."""
     p = Path(pptx_path).resolve()
-    pol = policy or ExemptionPolicy()
     findings: list[AuditFinding] = []
-    fonts_used: set[str] = set()
+
+    def unreadable(code, message):
+        findings.append(AuditFinding(1, code, "error", "deterministic", None, message))
+        return {
+            "pptx": str(p), "tier": 1, "passed": False, "verification_level": "unverified",
+            "errors": sum(f.severity == "error" for f in findings),
+            "warnings": sum(f.severity == "warning" for f in findings), "slides": 0,
+            "findings": [f.to_dict() for f in findings],
+        }
 
     if not p.is_file():
-        return {
-            "pptx": str(p),
-            "tier": 1,
-            "passed": False,
-            "errors": 1,
-            "warnings": 0,
-            "findings": [AuditFinding(1, "FILE_MISSING", "error", "deterministic", None, f"File not found: {p}").to_dict()],
-        }
+        return unreadable("FILE_MISSING", f"File not found: {p}")
 
     # 1. ZIP & XML well-formedness + embedded image integrity
     try:
@@ -264,20 +264,25 @@ def audit_structure(
                             im.verify()
                     except Exception as exc:
                         findings.append(AuditFinding(1, "IMAGE_CORRUPT", "error", "deterministic", None, f"Corrupt media image {name}: {exc}"))
-    except zipfile.BadZipFile as exc:
-        findings.append(AuditFinding(1, "BAD_PPTX_ZIP", "error", "deterministic", None, f"Not a valid PPTX archive: {exc}"))
-        return {
-            "pptx": str(p),
-            "tier": 1,
-            "passed": False,
-            "errors": 1,
-            "warnings": 0,
-            "findings": [f.to_dict() for f in findings],
-        }
+    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+        return unreadable("BAD_PPTX_ZIP", f"Not a valid PPTX archive: {exc}")
 
-    prs = Presentation(str(p))
-    deck_meta = read_deck_meta(prs)
-    sw, sh = prs.slide_width / EMU, prs.slide_height / EMU
+    try:
+        prs = Presentation(str(p))
+        if not prs.slides:
+            return unreadable("EMPTY_DECK", "The presentation has no slides")
+        deck_meta = read_deck_meta(prs)
+        sw, sh = prs.slide_width / EMU, prs.slide_height / EMU
+        if min(sw, sh) <= 0:
+            raise ValueError("Slide dimensions must be positive")
+        # python-pptx resolves some malformed parts only when iterating shapes.
+        return _audit_slides(prs, p, policy or ExemptionPolicy(), findings, deck_meta, sw, sh)
+    except (KeyError, IndexError, TypeError, AttributeError, ValueError, OSError, ArithmeticError, etree.XMLSyntaxError) as exc:
+        return unreadable("BAD_PPTX_PARTS", f"Cannot read presentation parts: {exc}")
+
+
+def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
+    fonts_used: set[str] = set()
     slide_shapes: list[list[FlattenedShape]] = []
     slide_transitions = []
 
@@ -589,7 +594,6 @@ def audit_structure(
 
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
-    deck_meta = read_deck_meta(prs)
     return {
         "pptx": str(p),
         "tier": 1,

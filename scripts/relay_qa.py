@@ -12,7 +12,7 @@ from pptx import Presentation
 
 from .audit_structure import flatten_slide_shapes
 from .continuity_engine import is_bridge_slide
-from .frame_scan import double_edges, iter_frames
+from .frame_scan import REVIEW_WIDTH, double_edges, iter_frames
 from .morph_engine import P_NS, inspect_transition, slide_has_video
 
 
@@ -39,34 +39,50 @@ def measure_all_transitions_pts(
     pptx_path: str | Path,
     mp4_path: str | Path,
     *,
-    decode_width: int = 480,
+    decode_width: int = REVIEW_WIDTH,
 ) -> dict[str, Any]:
     """Measure every transition window using actual decoded PTS and frame-to-frame MAD, including the final slide."""
     prs = Presentation(str(pptx_path))
     transitions_meta = [inspect_transition(s) for s in prs.slides]
-    expected_count = max(0, len(prs.slides) - 1)
-
-    pts_list: list[float] = []
-    mads: list[float] = []
-    activity: list[float] = []
-    lumas: list[float] = []
-    black_frames: list[int] = []
-    jump_frames: list[int] = []
-    # Keep only a rolling triple. A one-frame excursion is two large differences
-    # with a near return to the position *before* the spike, even mid-transition.
-    older = previous = None
-    recent: deque[tuple[float, np.ndarray]] = deque(maxlen=30)
+    trace = _MotionTrace()
     for i, pts, rgb in iter_frames(Path(mp4_path), width=decode_width):
-        pts_list.append(float(pts))
-        mean_lu = float(rgb.mean())
-        lumas.append(mean_lu)
-        if mean_lu < 4.0 and np.percentile(rgb, 99.0) < 18.0:
-            black_frames.append(i)
+        trace.observe(i, pts, rgb)
+    windows = trace.windows()
+    wanted = {i for a, b in windows for i in (a, (a + b) // 2, b)}
+    frames = {i: rgb for i, _, rgb in iter_frames(Path(mp4_path), width=decode_width, wanted=wanted)} if wanted else {}
+    return _window_report(pptx_path, mp4_path, transitions_meta, trace, windows, frames)
+
+
+class _MotionTrace:
+    """Collect the same RGB evidence in the standalone and Tier 3 decoders."""
+
+    def __init__(self, measure_windows=True):
+        self.measure_windows = measure_windows
+        self.pts_list: list[float] = []
+        self.mads: list[float] = []
+        self.activity: list[float] = []
+        self.lumas: list[float] = []
+        self.black_frames: list[int] = []
+        self.jump_frames: list[int] = []
+        # Track a rolling triple for spikes, and downsampled history for slow turns.
+        self.older = self.previous = None
+        self.recent: deque[tuple[float, np.ndarray]] = deque(maxlen=30)
+
+    def observe(self, i, pts, rgb):
+        self.pts_list.append(float(pts))
         current = rgb.astype(np.int16)
-        if previous is not None:
-            diff = np.abs(current - previous)
+        if self.previous is not None:
+            diff = np.abs(current - self.previous)
             mad = float(diff.mean())
-            mads.append(mad)
+            self.mads.append(mad)
+        if not self.measure_windows:
+            self.previous = current
+            return
+        mean_lu = float(rgb.mean())
+        self.lumas.append(mean_lu)
+        if mean_lu < 4.0 and np.percentile(rgb, 99.0) < 18.0:
+            self.black_frames.append(i)
+        if self.previous is not None:
             # A small, slowly turning object can be invisible in a slide-wide
             # average. Pool local evidence without changing cut/jump thresholds.
             th, tw = diff.shape[0] // 3, diff.shape[1] // 3
@@ -76,36 +92,52 @@ def measure_all_transitions_pts(
                 score = max(mad, float(tiles.mean(axis=(1, 3, 4)).max()) / 3)
             # Low-contrast camera turns can accumulate substantial movement
             # over 100 ms even when no individual frame is conspicuous.
-            while recent and pts - recent[0][0] > 0.11:
-                recent.popleft()
-            if recent and pts - recent[0][0] >= 0.075 and 0.12 <= mad <= 0.45:
-                sustained = float(np.abs(current[::2, ::2] - recent[0][1]).mean())
+            while self.recent and pts - self.recent[0][0] > 0.11:
+                self.recent.popleft()
+            if self.recent and pts - self.recent[0][0] >= 0.075 and 0.12 <= mad <= 0.45:
+                sustained = float(np.abs(current[::2, ::2] - self.recent[0][1]).mean())
                 score = max(score, sustained / 1.6)
-            activity.append(score)
-            if older is not None and min(mads[-2:]) >= 8.0:
-                if np.abs(current - older).mean() < 0.3 * min(mads[-2:]):
-                    jump_frames.append(i - 1)
-        recent.append((pts, current[::2, ::2].copy()))
-        older, previous = previous, current
+            self.activity.append(score)
+            if self.older is not None and min(self.mads[-2:]) >= 8.0:
+                if np.abs(current - self.older).mean() < 0.3 * min(self.mads[-2:]):
+                    self.jump_frames.append(i - 1)
+        self.recent.append((pts, current[::2, ::2].copy()))
+        self.older, self.previous = self.previous, current
 
-    # Group short decelerations inside the same gesture by elapsed time.
-    raw_islands: list[tuple[int, int]] = []
-    for start, stop in _motion_islands(activity, merge_gap=0):
-        if raw_islands and pts_list[start] - pts_list[raw_islands[-1][1]] <= 0.32:
-            raw_islands[-1] = (raw_islands[-1][0], stop)
-        else:
-            raw_islands.append((start, stop))
-    islands: list[tuple[int, int]] = []
-    for a, b in raw_islands:
-        seg = mads[a:b]
-        active_cnt = sum(1 for v in activity[a:b] if v > 0.45)
-        peak = max(seg) if seg else 0.0
-        if active_cnt >= 3 or peak >= 8.0:
-            islands.append((a, min(len(pts_list) - 1, b)))
+    def timing_summary(self):
+        frames = len(self.pts_list)
+        last = self.pts_list[-1] if frames else 0.0
+        return {
+            "source": "measured_video_frames",
+            "total_frames": frames,
+            "duration_sec": round(last, 3),
+            "approx_fps": round(frames / max(.01, last), 2) if last > 0 else None,
+            "active_motion_frames": sum(mad > 1.2 for mad in self.mads),
+        }
 
-    # Re-decode just the three samples needed for each contour estimate.
-    wanted = {i for a, b in islands for i in (a, (a + b) // 2, b)}
-    frames = {i: rgb for i, _, rgb in iter_frames(Path(mp4_path), width=decode_width, wanted=wanted)} if wanted else {}
+    def windows(self):
+        activity, pts_list, mads = self.activity, self.pts_list, self.mads
+        # Group short decelerations inside the same gesture by elapsed time.
+        raw_islands: list[tuple[int, int]] = []
+        for start, stop in _motion_islands(activity, merge_gap=0):
+            if raw_islands and pts_list[start] - pts_list[raw_islands[-1][1]] <= 0.32:
+                raw_islands[-1] = (raw_islands[-1][0], stop)
+            else:
+                raw_islands.append((start, stop))
+        islands: list[tuple[int, int]] = []
+        for a, b in raw_islands:
+            seg = mads[a:b]
+            active_cnt = sum(1 for v in activity[a:b] if v > 0.45)
+            peak = max(seg) if seg else 0.0
+            if active_cnt >= 3 or peak >= 8.0:
+                islands.append((a, min(len(pts_list) - 1, b)))
+        return islands
+
+
+def _window_report(pptx_path, mp4_path, transitions_meta, trace, islands, frames):
+    expected_count = max(0, len(transitions_meta) - 1)
+    pts_list, mads, lumas = trace.pts_list, trace.mads, trace.lumas
+    activity, black_frames, jump_frames = trace.activity, trace.black_frames, trace.jump_frames
     aligned = len(islands) == expected_count
     window_reports: list[dict[str, Any]] = []
     for idx in range(expected_count):

@@ -17,6 +17,7 @@ from pptx.util import Inches, Pt
 
 from .audit_structure import EMU, FlattenedShape, flatten_slide_shapes
 from .crop_motion import classify as classify_crop
+from .exceptions import InvalidParameterError
 from .morph_engine import inspect_transition, set_morph, slide_has_video
 from .motion_timeline import EasingCurve, MotionTimeline, TimelineAction, TimelineStage, TimingRelation
 
@@ -319,6 +320,12 @@ def compute_scan_crop(
     ct = v0 + (vh - zh) * 0.5
     cr = 1.0 - (cl + zw)
     cb = 1.0 - (ct + zh)
+    # OOXML stores crop fractions in 100000ths. A positive float can
+    # round away completely when it is written to the presentation.
+    if (round(cl * 100000) + round(cr * 100000) >= 100000
+            or round(ct * 100000) + round(cb * 100000) >= 100000
+            or min(Inches(v) for v in (ww, wh, bw, bh)) < 1):
+        raise InvalidParameterError("Scan window is too small for a PowerPoint crop")
     return {
         "crop_left": float(cl),
         "crop_top": float(ct),
@@ -356,6 +363,9 @@ def add_optical_scan_slide(
     base_path = Path(base_image)
 
     crop = compute_scan_crop(base_box, scan_box, base_crop=base_crop, zoom=zoom)
+    if top_path != base_path:
+        with Image.open(top_path) as image:
+            image.verify()
     base_pic = slide.shapes.add_picture(str(base_path), *(Inches(v) for v in base_box))
     base_pic.name = f"!!{clean}::base"
     if any(abs(a - b) > 1e-6 for a, b in zip(base_crop, (0.0, 0.0, 1.0, 1.0))):
@@ -565,11 +575,44 @@ def add_canvas_glide_chapter(
     with Image.open(art_path) as im:
         iw, ih = im.size
 
-    for idx, stop in enumerate(stops):
-        slide = deck.new_slide(notes=stop.get("notes", ""))
-        u, v = stop.get("focus", (0.5, 0.5))
-        zoom = max(1.0, float(stop.get("zoom", 1.35)))
-        tilt = 0.0 if (reduced_motion or stop.get("at_rest", False)) else float(stop.get("tilt_deg", 0.0))
+    from .directed_slides import _fit_size
+
+    if not all(isinstance(x, (float, int)) and math.isfinite(x) for x in (overscan, parallax_factor)) or overscan < 1:
+        raise InvalidParameterError("Invalid canvas overscan or parallax factor")
+    if parallax_artwork is not None:
+        with Image.open(parallax_artwork) as im:
+            im.verify()
+    # Check the complete chapter before appending its first slide.
+    poses = []
+    for idx, stop in enumerate(stops, 1):
+        if not isinstance(stop, dict):
+            raise InvalidParameterError(f"Canvas stop {idx} must be a mapping")
+        try:
+            u, v = stop.get("focus", (0.5, 0.5))
+            zoom = float(stop.get("zoom", 1.35))
+            tilt = float(stop.get("tilt_deg", 0))
+            duration = int(stop.get("duration_ms", 850))
+            if (not all(math.isfinite(x) for x in (u, v, zoom, tilt))
+                    or not 0 <= u <= 1 or not 0 <= v <= 1 or zoom < 1 or duration <= 0):
+                raise ValueError
+            for field in ("box", "fg_box"):
+                if stop.get(field) is not None:
+                    bx, by, bw, bh = stop[field]
+                    if (not all(math.isfinite(x) for x in (bx, by, bw, bh))
+                            or min(Inches(bw), Inches(bh)) < 1):
+                        raise ValueError
+            stop = stop.copy()
+            for key in ("title", "caption", "notes", "eyebrow"):
+                if key in stop and not isinstance(stop[key], str):
+                    raise ValueError(f"{key} must be text")
+                if key in stop:
+                    stop[key] = stop[key].replace("\r\n", "\n").replace("\r", "\n")
+            title = _fit_size(stop.get("title") or "", 11.4, 0.82, 32)
+            caption = _fit_size(stop.get("caption") or "", 11.4, 0.55, 16)
+        except (TypeError, ValueError, OverflowError, AttributeError) as exc:
+            raise InvalidParameterError(f"Invalid canvas stop {idx}. Check focus, dimensions, timing and text. {exc}") from exc
+        if reduced_motion or stop.get("at_rest", False):
+            tilt = 0.0
         tilt = max(-4.0, min(4.0, tilt))
         box = stop.get("box")
         if box is None:
@@ -579,13 +622,20 @@ def add_canvas_glide_chapter(
             bw, bh = sw * pad_scale, sh * pad_scale
             box = ((sw - bw) * 0.5, (sh - bh) * 0.5, bw, bh)
         x, y, w, h = box
-        pic = slide.shapes.add_picture(str(art_path), Inches(x), Inches(y), Inches(w), Inches(h))
-        pic.name = f"!!{clean}::canvas"
         ratio = (w / h) / (iw / ih)
         cw = min(1.0, ratio) / zoom
         ch = min(1.0, 1.0 / ratio) / zoom
+        if min(cw, ch) < 1e-5:
+            raise InvalidParameterError(f"Canvas stop {idx} crop is too small for PowerPoint")
         cu = min(1.0 - cw, max(0.0, u - cw * 0.5))
         cv = min(1.0 - ch, max(0.0, v - ch * 0.5))
+        poses.append((stop, box, (cu, cv, cw, ch), tilt, title, caption, duration))
+
+    for idx, (stop, box, (cu, cv, cw, ch), tilt, title, caption, dur) in enumerate(poses):
+        u, _ = stop.get("focus", (0.5, 0.5))
+        slide = deck.new_slide(notes=stop.get("notes", ""))
+        pic = slide.shapes.add_picture(str(art_path), *(Inches(v) for v in box))
+        pic.name = f"!!{clean}::canvas"
         pic.crop_left = cu
         pic.crop_right = 1.0 - (cu + cw)
         pic.crop_top = cv
@@ -623,7 +673,7 @@ def add_canvas_glide_chapter(
                 11.4,
                 0.82,
                 stop["title"],
-                size=32,
+                size=title,
                 bold=True,
                 color=deck.theme.color("fg"),
                 name=f"!!{clean}_title_{idx + 1}",
@@ -647,13 +697,12 @@ def add_canvas_glide_chapter(
                 11.4,
                 0.55,
                 stop["caption"],
-                size=16,
+                size=caption,
                 bold=False,
                 color=deck.theme.color("fg_secondary"),
                 name=f"!!{clean}_cap_{idx + 1}",
             )
         if idx > 0:
-            dur = int(stop.get("duration_ms", 850))
             if reduced_motion:
                 deck.set_transition(slide, kind="fade", dur=min(350, dur))
             else:
@@ -671,7 +720,12 @@ _PRODUCT_CODE_RE = re.compile(r"\b[A-Za-z]{2,}[A-Za-z0-9]*(?:[-_\s]+[A-Za-z]*\d+
 
 
 def _has_combining_marks(text: str) -> bool:
-    return any(unicodedata.category(ch).startswith("M") or ch == "\u200d" for ch in text)
+    # Character Morph may separate base glyphs from emoji modifiers or split flags.
+    return any(
+        unicodedata.category(ch).startswith("M") or ch == "\u200d"
+        or "\U0001f3fb" <= ch <= "\U0001f3ff" or "\U0001f1e6" <= ch <= "\U0001f1ff"
+        for ch in text
+    )
 
 
 def _char_overlap_ratio(a: str, b: str) -> float:
@@ -717,7 +771,7 @@ def analyze_type_relay(
             block_by_char_reasons.append("ambiguous_text_names")
         for f in items:
             text = f.shape.text_frame.text
-            if _NUMERIC_UNIT_RE.search(text) or _has_combining_marks(text) or "\n" in text:
+            if _NUMERIC_UNIT_RE.search(text) or _has_combining_marks(text) or len(text.splitlines()) > 1:
                 block_by_char_reasons.append(f"{f.name}:protected_sibling")
     for nm in shared_names:
         ta = (fa[nm].shape.text_frame.text or "").strip()
@@ -729,7 +783,7 @@ def analyze_type_relay(
         overlap = _char_overlap_ratio(ta, tb)
         has_num_a, has_num_b = bool(_NUMERIC_UNIT_RE.search(ta)), bool(_NUMERIC_UNIT_RE.search(tb))
         has_code = bool(_PRODUCT_CODE_RE.search(ta) or _PRODUCT_CODE_RE.search(tb))
-        multiline = ("\n" in ta) or ("\n" in tb)
+        multiline = len(ta.splitlines()) > 1 or len(tb.splitlines()) > 1
         combining = _has_combining_marks(ta) or _has_combining_marks(tb)
         toks_a, toks_b = set(_word_tokens(ta)), set(_word_tokens(tb))
         word_overlap = len(toks_a & toks_b) / max(1, max(len(toks_a), len(toks_b)))

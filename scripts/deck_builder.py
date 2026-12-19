@@ -18,7 +18,7 @@ from pptx.util import Inches, Pt
 
 from .actor_registry import ActorRegistry
 from .animation_engine import AnimationSpec, MotionDirector, MotionLevel
-from .art_director import ArtDirectionPlan, ArtDirector, PresentationBrief
+from .art_director import ArtDirectionPlan, ArtDirector, PresentationBrief, SlideInput
 from .camera_engine import CameraEngine, CameraMovePlan
 from .continuity_engine import BridgeSlideManager, ContinuityEngine
 from .exceptions import InvalidParameterError, ProtectedInputError
@@ -605,8 +605,16 @@ class DeckBuilder:
         Stamps ``composition_mode="from_brief"`` into the deck metadata so callers and
         ``audit_structure`` can distinguish automatic builds from hand-tuned examples.
         """
+        from dataclasses import replace
+
         from .directed_slides import render_brief
 
+        items = []
+        for i, entry in enumerate(brief.slides_input, 1):
+            if not isinstance(entry, SlideInput):
+                raise InvalidParameterError(f"Slide {i}: expected a SlideInput")
+            items.append(entry._normalized(i))
+        brief = replace(brief, slides_input=items)
         plan = ArtDirector().design(brief)
         deck = cls(brief.goal, theme=plan.theme, motion_intensity=plan.motion_intensity,
                    copy_mode=plan.copy_mode, allow_bridge_slides=brief.allow_bridge_slides,

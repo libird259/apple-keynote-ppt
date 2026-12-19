@@ -18,10 +18,14 @@ from PIL import Image, ImageDraw, ImageFont
 from pptx import Presentation
 
 from .audit_structure import AuditFinding, flatten_slide_shapes
+from .audit_sweep import _marker_x, bytes_to_rgb
+from .audit_sweep import analyze as analyze_sweep
 from .continuity_engine import is_bridge_slide
 from .crop_motion import matched_crop
-from .frame_scan import double_edges, iter_frames, scan
-from .morph_engine import P_NS, inspect_transition
+from .frame_scan import REVIEW_WIDTH, double_edges, iter_frames, scan
+from .morph_engine import P_NS, inspect_transition, slide_has_video
+from .relay_engine import scene3d_rot_delta_deg
+from .relay_qa import _MotionTrace, _window_report
 from .strata_native import read_strata_meta
 from .strata_qa import audit_spatial_transition
 from .video_alignment import compare_poses, sample_holds, visible_area
@@ -264,6 +268,9 @@ def audit_motion(
     out_dir: str | Path | None = None,
     export_clips: bool = False,
     png_files: list[str] | None = None,
+    *,
+    sweep_color: str | None = None,
+    sweep_window: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Run Tier 3 dynamic MP4 video analysis and extract 10-frame transition inspection strips."""
     p = Path(pptx_path).resolve()
@@ -297,16 +304,40 @@ def audit_motion(
             "findings": [AuditFinding(3, "MP4_MISSING", "error", "deterministic", None, f"MP4 missing or empty: {mp4}").to_dict()],
         }
 
-    try:
-        pts, lumas, stds, mads, dropouts = scan(mp4)
-        if len(pts) >= 4 and (not np.isfinite(pts).all() or pts[-1] <= 0 or np.any(np.diff(pts) < 0)):
-            raise ValueError("Expected finite video timestamps in display order")
-    except (OSError, RuntimeError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+    tr_infos = [inspect_transition(sl) for sl in prs.slides]
+    bridge_flags = [is_bridge_slide(sl) is not None for sl in prs.slides]
+    movie_flags = [slide_has_video(sl) for sl in prs.slides]
+    # Motion islands are meaningful only when each adjacent pair has a native
+    # moving transition. Movies and bridge slides have independent timelines.
+    check_relay = (
+        len(tr_infos) > 1 and all(t.is_morph for t in tr_infos[1:])
+        and not any(bridge_flags) and not any(movie_flags)
+    )
+    trace = _MotionTrace(measure_windows=check_relay)
+    marker = bytes_to_rgb(sweep_color) if sweep_color else None
+    positions = []
+    width = 0
+
+    def observe(i, ts, rgb):
+        nonlocal width
+        width = rgb.shape[1]
+        trace.observe(i, ts, rgb)
+        if marker is not None:
+            positions.append(_marker_x(rgb, marker))
+
+    def decode_failure(exc):
         return {
             "pptx": str(p), "tier": 3, "verification_level": "unverified", "skipped": False,
             "errors": 1, "warnings": 0, "passed": False, "transition_strips": [],
             "findings": [AuditFinding(3, "MP4_DECODE_FAILED", "error", "deterministic", None, str(exc)).to_dict()],
         }
+
+    try:
+        pts, lumas, stds, mads, dropouts = scan(mp4, width=REVIEW_WIDTH, observe=observe)
+        if len(pts) >= 4 and (not np.isfinite(pts).all() or pts[-1] <= 0 or np.any(np.diff(pts) <= 0)):
+            raise ValueError("Expected finite video timestamps in display order")
+    except (OSError, RuntimeError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        return decode_failure(exc)
     n_frames = len(pts)
     if n_frames < 4:
         return {
@@ -329,12 +360,18 @@ def audit_motion(
 
     findings: list[AuditFinding] = []
     n_slides = len(prs.slides)
-    tr_infos = [inspect_transition(sl) for sl in prs.slides]
     slide_shapes = [flatten_slide_shapes(sl) for sl in prs.slides]
-    strata_meta = read_strata_meta(prs)
-    is_strata_deck = strata_meta.get("render_mode", "unknown") != "unknown" or any(
-        f.name.startswith("!!strata") for fs in slide_shapes for f in fs
-    )
+    # Brief-generated native turns may lack deck-wide STRATA metadata.
+    # Scope each comparison to the pair so unrelated slides stay out of spatial QA.
+    declared_spatial = read_strata_meta(prs)["render_mode"] != "unknown"
+    pictures = [{f.name: f.shape for f in shapes if f.is_picture} for shapes in slide_shapes]
+    spatial = [
+        tr.is_morph and (declared_spatial or any(
+            name.startswith("!!strata") or scene3d_rot_delta_deg(a[name], b[name]) >= 1
+            for name in a.keys() & b.keys()
+        ))
+        for a, b, tr in zip(pictures, pictures[1:], tr_infos[1:])
+    ]
 
     # Check transition durations sanity in PPTX
     for idx, tr in enumerate(tr_infos):
@@ -360,8 +397,6 @@ def audit_motion(
     strips_dir = (out_path_dir / "motion_strips") if out_path_dir is not None else None
     clips_dir = (out_path_dir / "motion_clips") if (out_path_dir is not None and export_clips) else None
     n_transitions = max(0, n_slides - 1)
-    bridge_flags = [is_bridge_slide(sl) is not None for sl in prs.slides]
-    movie_flags = [sl._element.find(f".//{{{P_NS}}}video") is not None for sl in prs.slides]
 
     timed_audio = [
         info.adv_tm_ms is not None and sl._element.find(f".//{{{P_NS}}}audio") is not None
@@ -473,6 +508,9 @@ def audit_motion(
     # Second pass converts only the sample frames. All other pixels are released during the scan.
     poses = sample_holds(cum_ends, tr_infos, bridge_flags, movie_flags, at) if png_files else {}
     wanted = {0}
+    relay_windows = trace.windows() if check_relay else []
+    for a, b in relay_windows[:n_transitions]:
+        wanted.update((a, (a + b) // 2, b))
     for indices in poses.values():
         wanted.update(indices)
     keyframes = []
@@ -482,16 +520,42 @@ def audit_motion(
         keyframes.append(keys)
         if any(s.name.startswith("!!level_slider_") for s in slide_shapes[k]):
             wanted.update(range(t0,t1+1,max(1,(t1-t0)//22)))
-        if is_strata_deck and tr_infos[k + 1].is_morph:
+        if spatial[k]:
             wanted.update(range(t0, t1 + 1))
         wanted.update((t0, t1))
         wanted.update(idx for _,idx in keys)
     for i, _, _ in dropouts:
         if check[i]:
             wanted.update((i-1,i,i+1))
-    frames = {i: image for i, _, image in iter_frames(mp4, 480, wanted)}
-    if wanted.difference(frames):
-        raise ValueError("Missing requested review frames during second decode")
+    try:
+        frames = {i: image for i, _, image in iter_frames(mp4, REVIEW_WIDTH, wanted)}
+        if wanted.difference(frames):
+            raise ValueError("Missing requested review frames during second decode")
+    except (OSError, RuntimeError, ValueError, IndexError, subprocess.SubprocessError) as exc:
+        return decode_failure(exc)
+    relay = None
+    if check_relay:
+        relay = _window_report(p, mp4, tr_infos, trace, relay_windows, frames)
+        if not relay["passed"]:
+            findings.append(AuditFinding(
+                3, "RELAY_MOTION_REVIEW", "warning", "needs_visual_review", None,
+                f"Measured {len(relay_windows)}/{n_transitions} motion windows. "
+                f"Hard cut targets {relay['hard_cut_targets']}, single-frame jumps {trace.jump_frames[:10]}, "
+                f"black frames {trace.black_frames[:10]}. Check the saved transition timings.",
+            ))
+            review_timestamps.extend(stamp(i) for i in trace.jump_frames)
+    sweep = None
+    if sweep_color is not None:
+        start, stop = sweep_window or (0, None)
+        try:
+            sweep = analyze_sweep(positions, width, start=start, stop=stop)
+        except ValueError as exc:
+            sweep = {"continuous": None, "reason": str(exc)}
+        if not sweep["continuous"]:
+            findings.append(AuditFinding(
+                3, "SWEEP_MOTION_REVIEW", "warning", "needs_visual_review", None,
+                sweep.get("reason", "Sweep marker stopped or reversed."), details=sweep,
+            ))
     alignment = compare_poses(png_files, poses, frames) if poses else None
     if alignment and alignment["unmatched"]:
         findings.append(AuditFinding(3, "MP4_POSE_MISMATCH", "warning", "needs_visual_review", None,
@@ -644,9 +708,16 @@ def audit_motion(
             review_timestamps.append(stamp(t50))
 
         strata_res = None
-        if is_strata_deck and tr_b.is_morph and span >= 2:
+        if spatial[k] and span < 2:
+            strata_res = {"passed": False, "failed_checks": [], "unverified_checks": ["short_spatial_window"]}
+        elif spatial[k]:
+            refs = {}
+            if png_files and len(png_files) == n_slides:
+                for key, path in zip(("start_ref", "end_ref"), png_files[k:k + 2]):
+                    with Image.open(path) as ref:
+                        refs[key] = ref.convert("RGB")
             strata_res = audit_spatial_transition(
-                [frames[i] for i in range(t0, t1 + 1)], window=(0, t1 - t0), expected_3d=True
+                [frames[i] for i in range(t0, t1 + 1)], window=(0, t1 - t0), expected_3d=True, **refs
             )
             strata_res["frame_origin"] = t0
             if not strata_res["checks"].get("crossfade_detection", True) or not strata_res["checks"].get("ghosting_detection", True):
@@ -844,6 +915,9 @@ def audit_motion(
         "scheduled_duration_sec": scheduled,
         "duration_consistent": duration_ok,
         "video_alignment": alignment,
+        "relay_qa": relay,
+        "sweep_qa": sweep,
+        "measured_timing_summary": trace.timing_summary(),
         "skipped": False,
         "frames": n_frames,
         "fps": round(fps, 3),

@@ -21,12 +21,20 @@ def _line_units(text):
     return sum(1.04 if unicodedata.east_asian_width(c) in "WF" else 0.61 for c in text)
 
 
+def _text_height(lengths, width, pt):
+    lines = sum(max(1, math.ceil(n * pt / (width * 70))) for n in lengths)
+    return lines * pt * 1.4 / 72
+
+
+def _minimum_height(text, width):
+    return _text_height(map(_line_units, text.split("\n")), width, 12)
+
+
 def _fit_size(text, width, height, size):
     """Reserve more room for full-width glyphs and explicitly broken lines."""
     lengths = [_line_units(line) for line in text.split("\n")]
     for pt in range(size, 11, -1):
-        lines = sum(max(1, math.ceil(n * pt / (width * 70))) for n in lengths)
-        if lines * pt * 1.4 <= height * 72:
+        if _text_height(lengths, width, pt) <= height + 1e-8:
             return pt
     raise InvalidParameterError(f"Text exceeds the available space. Split this passage: {text[:45]}")
 
@@ -93,15 +101,26 @@ class _Stage:
             return
         header = min(1.32, h * 0.40) if c.title else 0
         row_h = min((h - header) / total, 1.32 if metrics else 0.82)
-        top = y + (h - header - row_h * total) / 2
-        self.text((x, top, w, header), c.title, size, center=center)
-        top += header
-        for line in rows:
-            self.text((x, top, w, row_h), line, 21, color=self.secondary, bold=False, center=center)
-            top += row_h
-        for metric, key in metrics:
-            self.text((x, top, w, row_h), metric, 42, key=key, color=self.accent, center=center)
-            top += row_h
+        heights = [header] + [row_h] * total
+        # Reclaim unused canvas and short-row space before asking for a split.
+        # Keep normal layouts identical when their original allocations fit.
+        content = [c.title, *rows, *c.metrics]
+        required = [_minimum_height(t, w) if t else 0 for t in content]
+        if any(need > have for need, have in zip(required, heights)):
+            free = h - sum(required)
+            if free < -1e-8:
+                raise InvalidParameterError("Text exceeds the available space at 12 pt. Split this slide.")
+            weights = [max(a, b) for a, b in zip(heights, required)]
+            heights = [need + max(0, free) * weight / sum(weights) for need, weight in zip(required, weights)]
+        top = y + (h - sum(heights)) / 2
+        self.text((x, top, w, heights[0]), c.title, size, center=center)
+        top += heights[0]
+        for line, height in zip(rows, heights[1:]):
+            self.text((x, top, w, height), line, 21, color=self.secondary, bold=False, center=center)
+            top += height
+        for (metric, key), height in zip(metrics, heights[len(rows) + 1:]):
+            self.text((x, top, w, height), metric, 42, key=key, color=self.accent, center=center)
+            top += height
 
     def photo(self, i, gate, *, zoom=None, frame=False):
         path = self.content.assets[i]
@@ -363,7 +382,8 @@ class _Stage:
         elif c.assets:
             self.photos()
             # render_path is set inside photos() per layout branch
-        elif len(c.metrics) == 1 and not (c.points or c.specs):
+        elif (len(c.metrics) == 1 and not (c.points or c.specs)
+              and _minimum_height(c.summary, 10.41) <= 1.3 and _minimum_height(c.title, 11.63) <= 1.27):
             self.text((0.85, 0.88, 11.63, 1.27), c.title, 32, center=True)
             self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
             self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
@@ -391,13 +411,15 @@ def _validate(items):
             )):
                 raise InvalidParameterError("RELAY takes one picture, an optional title and exactly one pose")
             if c.relay_scan is not None:
-                if len(c.relay_scan) != 4 or not all(math.isfinite(v) for v in c.relay_scan):
-                    raise InvalidParameterError("relay_scan needs normalized x, y, width, height")
-                x, y, w, h = c.relay_scan
-                if min(x, y) < 0 or min(w, h) <= 0 or x + w > 1 or y + h > 1:
-                    raise InvalidParameterError("relay_scan must lie inside the picture")
-            if c.relay_turn is not None and (len(c.relay_turn) != 2 or not all(math.isfinite(v) for v in c.relay_turn)):
-                raise InvalidParameterError("relay_turn needs finite yaw and pitch angles")
+                try:
+                    prism._box(c.relay_scan)
+                except InvalidParameterError as exc:
+                    raise InvalidParameterError(f"Slide {i}: invalid relay_scan. {exc}") from exc
+            if c.relay_turn is not None and (
+                not isinstance(c.relay_turn, (list, tuple)) or len(c.relay_turn) != 2
+                or not all(isinstance(v, (float, int)) and math.isfinite(v) for v in c.relay_turn)
+            ):
+                raise InvalidParameterError(f"Slide {i}: relay_turn needs finite yaw and pitch angles")
         if c.content_kind.lower().strip() == "interface" and (len(c.assets) != 1 or c.series):
             raise InvalidParameterError("An interface slide needs exactly one screenshot")
         if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
@@ -417,9 +439,10 @@ def _validate(items):
             or c.metrics
         ):
             raise InvalidParameterError("text_motion needs a title-only slide and cascade, tracking or spring")
-        if len(c.focus) != 2 or any(not 0 <= v <= 1 for v in c.focus):
+        if (not isinstance(c.focus, (list, tuple)) or len(c.focus) != 2
+                or any(not isinstance(v, (float, int)) or not 0 <= v <= 1 for v in c.focus)):
             raise InvalidParameterError(f"Slide {i} needs a normalized picture focus")
-        if not math.isfinite(c.detail_zoom) or c.detail_zoom < 1:
+        if not isinstance(c.detail_zoom, (float, int)) or not math.isfinite(c.detail_zoom) or c.detail_zoom < 1:
             raise InvalidParameterError(f"Slide {i} requires detail_zoom >= 1")
         if c.series and (c.assets or any(not math.isfinite(v) or v < 0 for _, v in c.series)):
             raise InvalidParameterError(f"Slide {i} needs a separate, finite, nonnegative chart series")
@@ -454,7 +477,10 @@ def render_brief(deck, items, plan, *, auto_advance):
     if plan.prism_enabled:
         prism.prepare(stages, plan)
     for stage in stages:
-        stage.draw()
+        try:
+            stage.draw()
+        except InvalidParameterError as exc:
+            raise InvalidParameterError(f"Slide {stage.spec.slide_index}: {exc}") from exc
         prism.draw_panel(stage)
         prism_glass.draw_native(stage)
     prism_glass.link_lenses(stages, plan, auto_advance)

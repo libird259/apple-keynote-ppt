@@ -191,6 +191,10 @@ print(audit_continuity("continuity_demo.pptx")["metrics"])
 
 ## Quick Install
 
+**Split packages** — Extract `*-runtime.zip` into the skills directory. From `apple-keynote-ppt`, run `python -m pip install -e .` and `python -m scripts.qa_runner --check-env`. For example builds, offline previews or tests, extract the matching `*-examples.zip` into the same parent directory. The archives have no files in common.
+
+Run `python .github/package_skill.py` from a Git checkout to produce both ZIPs and checksums under `build/dist/`. The runtime retains assets used by the built-in transitions. Links to optional examples in runtime documentation point to GitHub. The published v3.3.0 release still uses the single ZIP described below.
+
 ### macOS / Linux (Bash)
 
 ```bash
