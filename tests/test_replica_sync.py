@@ -438,4 +438,3 @@ def test_legacy_chart_mismatch_persists_after_other_group_migration(tmp_path):
     assert info_after["mode"] == "bound"
     assert any(f["code"] == "CHART_DATA_GRAPHIC_MISMATCH" for f in info_after["findings"])
     assert int(next(s for s in prs.slides[1].shapes if s.name == "!!report_2_5").width) == orig_w
-

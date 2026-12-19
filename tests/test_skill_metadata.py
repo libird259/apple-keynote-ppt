@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+import scripts
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -21,6 +23,9 @@ def test_skill_md_frontmatter_codex_rules():
     allowed = {"name", "description", "license", "allowed-tools", "metadata"}
     assert set(fm.keys()) <= allowed
     assert fm["name"] == "apple-keynote-ppt"
+    project = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    version = re.search(r'^version = "([^"]+)"$', project, flags=re.MULTILINE)
+    assert version and version[1] == fm["metadata"]["version"] == scripts.__version__
     desc = fm["description"].strip()
     assert 40 <= len(desc) <= 1024
     assert "<" not in desc and ">" not in desc
