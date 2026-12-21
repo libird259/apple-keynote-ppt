@@ -255,6 +255,18 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
             f"Direct entries {stats['direct_cut_count']} · To review {stats['11_unexpected_hard_cut_count']}",
             "",
         ])
+        if continuity.get("advisories"):
+            lines.extend([
+                "## Motion Rhythm & Sweep Advisories",
+                "",
+                f"- Observed motion classes: `{stats.get('observed_motion_distribution', {})}` · Whole-slide sweeps: `{stats.get('whole_slide_sweep_count', 0)}`",
+            ])
+            for adv in continuity["advisories"]:
+                code = adv.get("code", "")
+                span = f"S{adv['from']:02d}→S{adv['to']:02d}" if ("from" in adv and "to" in adv) else "Deck"
+                cert = adv.get("certainty", "heuristic")
+                lines.append(f"- `{code}` ({cert}, {span}): `{adv}`")
+            lines.append("")
         failed = [key for key, ok in continuity["showcase_checks"].items() if not ok]
         if failed:
             lines.extend(["## Failed showcase checks", "", *(f"- {name}" for name in failed), ""])

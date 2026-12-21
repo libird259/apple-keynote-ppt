@@ -21,6 +21,153 @@ from .transition_planner import motion_family_for
 DECORATIVE_PREFIXES = ("!!glow", "!!foot", "!!num", "!!eyebrow", "!!title", "!!bg_")
 
 
+def _shape_prst_geom(shape) -> str:
+    try:
+        from pptx.oxml.ns import qn
+
+        el = shape._element
+        prst = el.find(f".//{qn('a:prstGeom')}")
+        if prst is not None:
+            return prst.get("prst") or ""
+    except Exception:
+        pass
+    return ""
+
+
+def _is_on_canvas(f, sw: float, sh: float) -> bool:
+    return f.obb_x1 > 0.0 and f.obb_y1 > 0.0 and f.obb_x0 < sw and f.obb_y0 < sh
+
+
+def _classify_observed_motion(
+    flat_a: list[Any],
+    flat_b: list[Any],
+    fa_map: dict[str, Any],
+    fb_map: dict[str, Any],
+    pair_meaningful: list[str],
+    sw: float,
+    sh: float,
+    *,
+    is_morph: bool,
+    morph_option: str | None = None,
+) -> dict[str, Any]:
+    """Classify actual saved-OOXML visible motion independently of strict meaningful_actors.
+
+    Never relaxes ``meaningful_actors``; instead measures entry/exit and on-canvas
+    vectors separately so whole-slide sweep runs and pacing plateaus cannot hide.
+    """
+    vis_a = [f for f in flat_a if (f.is_text or f.is_picture) and not is_decorative_actor(f.name) and _is_on_canvas(f, sw, sh)]
+    vis_b = [f for f in flat_b if (f.is_text or f.is_picture) and not is_decorative_actor(f.name) and _is_on_canvas(f, sw, sh)]
+    total_area = sum(max(0.05, f.w * f.h) for f in vis_a) + sum(max(0.05, f.w * f.h) for f in vis_b)
+    matched_keys = {k for k in (set(fa_map) & set(fb_map)) if not is_decorative_actor(k) and (fa_map[k].is_text or fa_map[k].is_picture)}
+    matched_area = (
+        sum(max(0.05, f.w * f.h) for f in vis_a if f.name in matched_keys)
+        + sum(max(0.05, f.w * f.h) for f in vis_b if f.name in matched_keys)
+    )
+    unmatched_ratio = round(max(0.0, 1.0 - matched_area / total_area), 3) if total_area > 0 else 0.0
+
+    if not is_morph:
+        return {
+            "observed_motion_class": "non_morph",
+            "observed_direction": "none",
+            "directional_coherence": 0.0,
+            "unmatched_visible_ratio": unmatched_ratio,
+        }
+
+    vectors = []
+    has_metric_or_type_relay = False
+    has_explicit_camera = False
+    has_pic_scale_camera = False
+    speeds: list[float] = []
+    scales: list[float] = []
+    for k in sorted(matched_keys):
+        a, b = fa_map[k], fb_map[k]
+        if not (_is_on_canvas(a, sw, sh) or _is_on_canvas(b, sw, sh)):
+            continue
+        dx_n = (b.center[0] - a.center[0]) / max(1e-6, sw)
+        dy_n = (b.center[1] - a.center[1]) / max(1e-6, sh)
+        mag = math.hypot(dx_n, dy_n)
+        w_ratio = max(b.w / max(0.05, a.w), a.w / max(0.05, b.w))
+        h_ratio = max(b.h / max(0.05, a.h), a.h / max(0.05, b.h))
+        sc_ratio = max(w_ratio, h_ratio)
+        a_on, b_on = _is_on_canvas(a, sw, sh), _is_on_canvas(b, sw, sh)
+        same_pic = a.is_picture and b.is_picture
+        crop_mv = bool(matched_crop(a, b)) if same_pic else False
+        rot3d = (scene3d_rot_delta_deg(a.shape, b.shape) >= 1.0) if same_pic else False
+        geom_a, geom_b = _shape_prst_geom(a.shape), _shape_prst_geom(b.shape)
+        aperture_changed = same_pic and geom_a != geom_b and bool({geom_a, geom_b} & {"ellipse", "roundRect", "oval"})
+
+        if same_pic and (crop_mv or rot3d or aperture_changed):
+            has_explicit_camera = True
+        elif same_pic and a_on and b_on and sc_ratio >= 1.12:
+            has_pic_scale_camera = True
+        if (a.is_text and b.is_text) and a_on and b_on and (sc_ratio >= 1.22 or mag >= 0.04 or morph_option in ("byWord", "byChar")):
+            if k.startswith(("!!metric_", "!!entity_", "!!value_", "!!phrase_")) or sc_ratio >= 1.22:
+                has_metric_or_type_relay = True
+        if mag < 0.015 and not crop_mv and not rot3d and not aperture_changed and sc_ratio < 1.08:
+            continue
+        weight = max(0.05, max(a.w * a.h, b.w * b.h))
+        vectors.append((weight, dx_n, dy_n, mag, sc_ratio, a_on, b_on, a.is_picture and b.is_picture))
+        speeds.append(mag)
+        scales.append(sc_ratio)
+
+    if not vectors:
+        return {
+            "observed_motion_class": "static_or_unmatched",
+            "observed_direction": "none",
+            "directional_coherence": 0.0,
+            "unmatched_visible_ratio": unmatched_ratio,
+        }
+
+    # Weighted directional coherence R in [0, 1]
+    w_sum = sum(v[0] for v in vectors)
+    rx = sum(v[0] * (v[1] / max(1e-6, v[3])) for v in vectors)
+    ry = sum(v[0] * (v[2] / max(1e-6, v[3])) for v in vectors)
+    coherence = math.hypot(rx, ry) / max(1e-6, w_sum)
+
+    # Dominant axis direction label
+    if abs(rx) >= 1.8 * abs(ry):
+        obs_dir = "right" if rx > 0 else "left"
+    elif abs(ry) >= 1.8 * abs(rx):
+        obs_dir = "down" if ry > 0 else "up"
+    else:
+        obs_dir = f"diag_{'r' if rx >= 0 else 'l'}{'d' if ry >= 0 else 'u'}"
+
+    med_mag = sorted(speeds)[len(speeds) // 2]
+    speed_spread = (max(speeds) / max(0.01, min(speeds))) if len(speeds) >= 2 else 1.0
+    scale_spread = (max(scales) - min(scales)) if len(scales) >= 2 else 0.0
+    has_pic_vec = any(v[7] for v in vectors)
+    has_txt_vec = any(not v[7] for v in vectors)
+
+    if has_metric_or_type_relay:
+        cls = "metric_or_type_relay"
+    elif has_explicit_camera:
+        cls = "crop_or_scale_camera"
+    elif len(vectors) >= 2 and (
+        (has_pic_vec and has_txt_vec and (speed_spread >= 1.28 or scale_spread >= 0.08))
+        or (speed_spread >= 1.38 and coherence >= 0.72 and med_mag >= 0.35)
+    ):
+        cls = "layered_parallax"
+    elif has_pic_scale_camera:
+        cls = "crop_or_scale_camera"
+    elif len(vectors) >= 2 and coherence < 0.72:
+        cls = "convergent_or_divergent"
+    elif coherence >= 0.82 and med_mag >= 0.55 and all(v[4] < 1.12 for v in vectors):
+        cls = "whole_slide_sweep"
+    elif pair_meaningful:
+        cls = "local_reflow"
+    elif coherence >= 0.82 and med_mag >= 0.45:
+        cls = "whole_slide_sweep"
+    else:
+        cls = "local_reflow"
+
+    return {
+        "observed_motion_class": cls,
+        "observed_direction": obs_dir,
+        "directional_coherence": round(coherence, 3),
+        "unmatched_visible_ratio": unmatched_ratio,
+    }
+
+
 def _is_decorative_or_stationary(
     fa,
     fb,
@@ -254,6 +401,17 @@ def audit_continuity(
             p_dir = "reflow"
         else:
             p_dir = pair_dirs[0] if pair_dirs else "neutral"
+        observed = _classify_observed_motion(
+            flat_per_slide[idx],
+            flat_per_slide[idx + 1],
+            fa_map,
+            fb_map,
+            pair_meaningful,
+            sw,
+            sh,
+            is_morph=tr_b.is_morph,
+            morph_option=tr_b.morph_option,
+        )
         per_pair.append(
             {
                 "from": sa_num,
@@ -269,6 +427,10 @@ def audit_continuity(
                 "motion_pattern": geo_pattern,
                 "motion_family": fam,
                 "motion_direction": p_dir,
+                "observed_motion_class": observed["observed_motion_class"],
+                "observed_direction": observed["observed_direction"],
+                "directional_coherence": observed["directional_coherence"],
+                "unmatched_visible_ratio": observed["unmatched_visible_ratio"],
                 "trajectory_conflicts": conflicts,
                 "duration_ms": tr_b.duration_ms,
                 "meaningful_actors": pair_meaningful,
@@ -336,6 +498,8 @@ def audit_continuity(
         "12_trajectory_collision_count": collisions,
         "13_meaningless_bg_match_count": meaningless_bg_matches,
         "distinct_choreography_variants": len(distinct_patterns),
+        "observed_motion_distribution": dict(Counter(p["observed_motion_class"] for p in per_pair)),
+        "whole_slide_sweep_count": sum(1 for p in per_pair if p["observed_motion_class"] == "whole_slide_sweep"),
         "physical_slides": n_phys,
         "content_slides": len(content_slides),
     }
@@ -442,6 +606,82 @@ def audit_continuity(
             local_advisories.append(entry)
             if not global_uniform:
                 advisories.append(entry)
+
+    # Independent visible-motion sweep & pacing-plateau checks (includes entry/exit Morph edges)
+    morph_edges = [p for p in per_pair if p["transition"] == "morph"]
+    sweep_edges = [p for p in morph_edges if p["observed_motion_class"] == "whole_slide_sweep"]
+    i = 0
+    while i < len(per_pair):
+        if per_pair[i]["observed_motion_class"] != "whole_slide_sweep":
+            i += 1
+            continue
+        j = i + 1
+        while j < len(per_pair) and per_pair[j]["observed_motion_class"] == "whole_slide_sweep":
+            j += 1
+        run = per_pair[i:j]
+        dirs = [r["observed_direction"] for r in run]
+        same_dir_run = any(
+            dirs[k] == dirs[k + 1] == dirs[k + 2] for k in range(len(dirs) - 2)
+        )
+        if len(run) >= 4 or same_dir_run:
+            entry = {
+                "code": "WHOLE_SLIDE_SWEEP_RUN",
+                "from": run[0]["from"],
+                "to": run[-1]["to"],
+                "length": len(run),
+                "directions": dirs,
+                "same_direction_3plus": same_dir_run,
+                "certainty": "deterministic",
+            }
+            local_advisories.append(entry)
+            advisories.append(entry)
+        i = j
+
+    if len(morph_edges) >= 6 and (len(sweep_edges) / len(morph_edges)) >= 0.65:
+        dom_entry = {
+            "code": "SWEEP_DOMINANCE",
+            "sweep_count": len(sweep_edges),
+            "morph_edges": len(morph_edges),
+            "sweep_ratio": round(len(sweep_edges) / len(morph_edges), 3),
+            "certainty": "deterministic",
+        }
+        local_advisories.append(dom_entry)
+        advisories.append(dom_entry)
+
+    timed_morph = [p for p in per_pair if p["transition"] == "morph" and p["duration_ms"]]
+    if len(timed_morph) >= 5:
+        best_vis: list[tuple[int, int]] = []
+        idx = 0
+        while idx <= len(timed_morph) - 5:
+            win = [int(timed_morph[k]["duration_ms"]) for k in range(idx, idx + 5)]
+            if timed_morph[idx + 4]["from"] - timed_morph[idx]["from"] == 4 and max(win) - min(win) <= 100:
+                end = idx + 5
+                while end < len(timed_morph):
+                    cand = [int(timed_morph[k]["duration_ms"]) for k in range(idx, end + 1)]
+                    if timed_morph[end]["from"] == timed_morph[end - 1]["to"] and max(cand) - min(cand) <= 100:
+                        end += 1
+                    else:
+                        break
+                best_vis.append((idx, end))
+                idx = end
+            else:
+                idx += 1
+        for a_idx, b_idx in best_vis:
+            span = timed_morph[a_idx:b_idx]
+            durs = [int(s["duration_ms"]) for s in span]
+            entry = {
+                "code": "PACING_PLATEAU_VISIBLE",
+                "from": span[0]["from"],
+                "to": span[-1]["to"],
+                "count": len(span),
+                "min_ms": min(durs),
+                "max_ms": max(durs),
+                "spread_ms": max(durs) - min(durs),
+                "durations_ms": durs,
+                "certainty": "deterministic",
+            }
+            local_advisories.append(entry)
+            advisories.append(entry)
 
     declared_timing_summary: dict[str, Any] = {
         "source": "pptx_transition_declarations",
