@@ -597,6 +597,27 @@ class ArtDirector:
                 )
             )
 
+        # Scope picture actor names by maximal contiguous run so distinct runs
+        # of the same image (e.g. ABA, BAAB, ABBA) never collide across offstage
+        # handoffs, while keeping the first run's canonical name unchanged.
+        run_counter: dict[str, int] = {}
+        active_prev: set[str] = set()
+        active_map: dict[str, str] = {}
+        for spec in slides:
+            asset_names = [nm for nm in spec.subjects if nm.startswith("!!asset_")]
+            cur_set = set(asset_names)
+            for base_nm in asset_names:
+                if base_nm not in active_prev:
+                    run_counter[base_nm] = run_counter.get(base_nm, 0) + 1
+                    r = run_counter[base_nm]
+                    active_map[base_nm] = base_nm if r == 1 else f"{base_nm}_r{r}"
+            new_subjects = [active_map.get(nm, nm) if nm.startswith("!!asset_") else nm for nm in spec.subjects]
+            if new_subjects != spec.subjects:
+                if spec.visual_hero in active_map and spec.visual_hero.startswith("!!asset_"):
+                    spec.visual_hero = active_map[spec.visual_hero]
+                spec.subjects = new_subjects
+            active_prev = cur_set
+
         profile = _profile(brief)
         if (brief.slides_input and intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE)
                 and profile != "research"):

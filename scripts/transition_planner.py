@@ -192,8 +192,8 @@ class TransitionPlanner:
                 action = "object_to_object"
                 ms, reason = (820 if self.intensity == MotionIntensity.CINEMATIC else 940), "phrase_relay"
             elif (shared and dest.layout == "closing_statement"
-                  and self.intensity in (MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE)):
-                action, ms, reason = "object_to_object", 980, "closing_reframe"
+                  and self.intensity in (MotionIntensity.BALANCED, MotionIntensity.CINEMATIC, MotionIntensity.SHOWCASE)):
+                action, ms, reason = "object_to_object", (860 if self.intensity == MotionIntensity.BALANCED else 980), "closing_reframe"
             elif not outline and not shared:
                 action, ms, reason = "fade", min(490, ms), "new_subject"
             elif shared and action == "fade" and dest.layout not in ("closing_statement", "data_visualization"):

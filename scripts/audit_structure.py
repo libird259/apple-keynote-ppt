@@ -603,13 +603,23 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
                         "while the dominant pictures change. Inspect the background at midpoint.",
                         shapes=heroes,
                     ))
-            # Detect distinct dual-picture handoff (separate !!img_out / !!img_in shapes, zero asset swap)
-            has_dual_pic = (
+            # Detect distinct dual-picture handoff (legacy !!img_out/!!img_in OR run-scoped !!asset_* pairs, zero asset swap)
+            def _is_off_canvas(item):
+                return item.obb_x1 <= 0.0 or item.obb_x0 >= sw or item.obb_y1 <= 0.0 or item.obb_y0 >= sh
+
+            legacy_dual_pic = (
                 any(k.startswith("!!img_out_") for k in fa)
                 and any(k.startswith("!!img_in_") for k in fb)
                 and any(fa[k].is_picture for k in fa if k.startswith("!!img_out_"))
                 and any(fb[k].is_picture for k in fb if k.startswith("!!img_in_"))
             )
+            matched_pics = [k for k in heroes if fa[k].is_picture and fb[k].is_picture]
+            run_scoped_dual_pic = (
+                len(matched_pics) >= 2
+                and any(_is_off_canvas(fb[k]) and not _is_off_canvas(fa[k]) for k in matched_pics)
+                and any(_is_off_canvas(fa[k]) and not _is_off_canvas(fb[k]) for k in matched_pics)
+            )
+            has_dual_pic = legacy_dual_pic or run_scoped_dual_pic
             has_crop_pic = any(
                 fa[k].is_picture and fb[k].is_picture
                 and getattr(fa[k].shape, "image", None) is not None

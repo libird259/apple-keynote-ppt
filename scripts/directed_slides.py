@@ -1550,7 +1550,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         }
 
     def try_distinct_photo_handoff(left, right, a, b, match):
-        """Stage distinct dominant pictures as separate outgoing/incoming actors (zero asset swap)."""
+        """Stage distinct dominant pictures via run-scoped names (zero asset swap, preserves same-image runs)."""
         if match is None or not match.distinct_pictures:
             return None
         if any(
@@ -1563,28 +1563,26 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             return None
         if any(s.name.startswith(("!!prism_", "!!shell_", "!!lens_")) for s in (*left.photo_shapes, *right.photo_shapes)):
             return None
-        # Only take over clean single-dominant-picture transitions without an already-shared actor
         if len(left.photo_shapes) != 1 or len(right.photo_shapes) != 1:
             return None
 
-        l_idx, r_idx = left.spec.slide_index, right.spec.slide_index
         lp = left.photo_shapes[0]
         rp = right.photo_shapes[0]
-        out_name = f"!!img_out_{l_idx}_{r_idx}"
-        in_name = f"!!img_in_{l_idx}_{r_idx}"
-        old_ln, old_rn = lp.name, rp.name
-        # Preserve original SHA-1 on both pictures by giving each side its OWN unique name!
+        out_name, in_name = lp.name, rp.name
+        if not out_name or not in_name or out_name == in_name:
+            return None
+        if out_name in {s.name for s in right.slide.shapes} or in_name in {s.name for s in left.slide.shapes}:
+            return None
+
+        # Keep each home picture's canonical run-scoped name & boxes intact so
+        # adjacent same-image runs (AAB, BAA, BAAB, ABB, ABBA) stay unbroken!
         stage_picture(left, right, lp, -left.w, 0, out_name)
         stage_picture(right, left, rp, left.w, 0, in_name)
-        if old_ln in left.boxes:
-            left.boxes.pop(old_ln, None)
-        if old_rn in right.boxes:
-            right.boxes.pop(old_rn, None)
 
         moved_keys = [in_name, out_name]
         # Coordinate non-table native copy along the same horizontal handoff
-        l_txt = _movable_shapes(a)
-        r_txt = _movable_shapes(b)
+        l_txt = [s for s in _movable_shapes(a) if s.name not in {sh.name for sh in right.slide.shapes}]
+        r_txt = [s for s in _movable_shapes(b) if s.name not in {sh.name for sh in left.slide.shapes}]
         if l_txt:
             stage_panel(left, right, l_txt, -left.w, 0)
             for s in l_txt:
@@ -1606,6 +1604,64 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             "ms": ms,
             "all_keys": moved_keys,
             "timing_basis": f"dual_photo_handoff:distance_paced({ms}ms)",
+        }
+
+    def try_text_photo_handoff(left, right, a, b, *, vertical=False):
+        """Coordinate a one-side photo <-> text/table boundary without renaming home pictures or touching native tables."""
+        l_pics = left.photo_shapes
+        r_pics = right.photo_shapes
+        if bool(l_pics) == bool(r_pics):
+            return None
+        pic = (l_pics or r_pics)[0]
+        if len(l_pics or r_pics) != 1:
+            return None
+        if pic.name.startswith(("!!prism_", "!!shell_", "!!lens_")):
+            return None
+        if any(
+            s.content.must_be_static or s.content.text_motion or s.content.ui_lens
+            or s.content.ui_region is not None or s.content.ui_panel is not None
+            or s.content.relay_scan is not None or s.content.relay_turn is not None
+            for s in (left, right)
+        ):
+            return None
+        pic_name = pic.name
+        if not pic_name:
+            return None
+        if l_pics and pic_name in {s.name for s in right.slide.shapes}:
+            return None
+        if r_pics and pic_name in {s.name for s in left.slide.shapes}:
+            return None
+
+        dx, dy = (0.0, left.h) if vertical else (left.w, 0.0)
+        if l_pics:
+            stage_picture(left, right, pic, -dx, -dy, pic_name)
+        else:
+            stage_picture(right, left, pic, dx, dy, pic_name)
+
+        moved_keys = [pic_name]
+        l_txt = [s for s in _movable_shapes(a) if s.name not in {sh.name for sh in right.slide.shapes}]
+        r_txt = [s for s in _movable_shapes(b) if s.name not in {sh.name for sh in left.slide.shapes}]
+        if l_txt:
+            stage_panel(left, right, l_txt, -dx, -dy)
+            for s in l_txt:
+                if s.name and s.name not in moved_keys:
+                    moved_keys.append(s.name)
+        if r_txt:
+            stage_panel(right, left, r_txt, dx, dy)
+            for s in r_txt:
+                if s.name and s.name not in moved_keys:
+                    moved_keys.append(s.name)
+
+        l_box = left.boxes.get(pic_name)
+        r_box = right.boxes.get(pic_name)
+        ms = distance_paced_duration_ms("dual_photo_handoff", l_box, r_box, slide_w=left.w, slide_h=left.h)
+        return {
+            "action": "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan",
+            "family_tag": "text_photo_y" if vertical else "text_photo_x",
+            "key": pic_name,
+            "ms": ms,
+            "all_keys": moved_keys,
+            "timing_basis": f"text_photo_handoff:distance_paced({ms}ms)",
         }
 
     def reveal_top_rows(left, right, outgoing, incoming):
@@ -1853,7 +1909,23 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     for stage in (left, right):
                         stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
                     continue
-            # 2. Metric/entity semantic relay across plain hybrid pages (zero PRISM/image interference)
+            # 2. One-side photo <-> text/table boundary -> coordinate photo + non-table text cleanly
+            if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 240
+                    and (bool(left.photo_shapes) != bool(right.photo_shapes))):
+                tp_res = try_text_photo_handoff(left, right, originals[i], originals[i + 1], vertical=bool(history and history[-1] == "text_photo_x"))
+                if tp_res is not None:
+                    history.append(tp_res["family_tag"])
+                    beat.transition_kind = "morph"
+                    beat.reason = "text_photo_handoff"
+                    beat.recommended_transition = tp_res["action"]
+                    beat.duration_ms = tp_res["ms"]
+                    beat.timing_basis = tp_res["timing_basis"]
+                    beat.handoff_actor = tp_res["key"]
+                    beat.persisting_actors = [tp_res["key"], *(k for k in tp_res["all_keys"] if k != tp_res["key"] and k in left.boxes and k in right.boxes)]
+                    for stage in (left, right):
+                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    continue
+            # 3. Metric/entity semantic relay across plain hybrid pages (zero PRISM/image interference)
             if (beat.transition_kind == "fade" and match is not None and match.kind in ("quantity", "entity")
                     and not left.content.assets and not right.content.assets
                     and not left.content.must_be_static and not right.content.must_be_static
@@ -1912,8 +1984,8 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
             continue
 
-        # Research / general report profile: handle distinct-photo handoffs cleanly before text-only gate
-        if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 280
+        # Research / general report profile: handle distinct-photo and one-side text<->photo handoffs
+        if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 240
                 and match is not None and match.distinct_pictures
                 and not left.content.must_be_static and not right.content.must_be_static
                 and not left.content.text_motion and not right.content.text_motion):
@@ -1927,6 +1999,22 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 beat.timing_basis = dres["timing_basis"]
                 beat.handoff_actor = dres["key"]
                 beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
+                for stage in (left, right):
+                    stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                continue
+
+        if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 240
+                and (bool(left.photo_shapes) != bool(right.photo_shapes))):
+            tp_res = try_text_photo_handoff(left, right, originals[i], originals[i + 1], vertical=bool(history and history[-1] == "text_photo_x"))
+            if tp_res is not None:
+                history.append(tp_res["family_tag"])
+                beat.transition_kind = "morph"
+                beat.reason = "text_photo_handoff"
+                beat.recommended_transition = tp_res["action"]
+                beat.duration_ms = tp_res["ms"]
+                beat.timing_basis = tp_res["timing_basis"]
+                beat.handoff_actor = tp_res["key"]
+                beat.persisting_actors = [tp_res["key"], *(k for k in tp_res["all_keys"] if k != tp_res["key"] and k in left.boxes and k in right.boxes)]
                 for stage in (left, right):
                     stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
                 continue
@@ -2182,7 +2270,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
 
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
-        if beat.reason in ("report_reading", "semantic_quantity_relay", "semantic_entity_relay", "dual_photo_handoff"):
+        if beat.reason in ("report_reading", "semantic_quantity_relay", "semantic_entity_relay", "dual_photo_handoff", "text_photo_handoff"):
             beat.exiting_actors = [k for k in left.spec.subjects if k not in beat.persisting_actors]
             beat.entering_actors = [k for k in right.spec.subjects if k not in beat.persisting_actors]
 
@@ -2206,15 +2294,15 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
         spec.layout_selection_note = sel_note
         stages.append(_Stage(deck, item, spec, language, total_slides=total_slides, preferred_render_path=pref_path))
     # A run of repeated product poses can make a continuous push, without cropping the source.
-    if plan.motion_intensity.value in ("cinematic", "showcase"):
+    if plan.motion_intensity.value in ("balanced", "cinematic", "showcase"):
         start = 0
         while start < len(stages):
             stop = start + 1
             head = stages[start]
             while (stop < len(stages) and len(head.content.assets) == 1
                    and not head.content.must_be_static
-                   and head.spec.layout in ("device_showcase", "hero_product", "feature_spotlight")
-                   and stages[stop].spec.layout == head.spec.layout
+                   and head.spec.layout in ("device_showcase", "hero_product", "feature_spotlight", "closing_statement")
+                   and (stages[stop].spec.layout == head.spec.layout or stages[stop].spec.layout == "closing_statement")
                    and stages[stop].content.assets == head.content.assets
                    and plan.storyboard[stop-1].transition_kind == "morph"):
                 stop += 1
