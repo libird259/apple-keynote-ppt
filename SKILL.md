@@ -45,6 +45,11 @@ For an audit alone, skip generation and go straight to verification.
    distinct product photos, use an explicit `handoff` with both supplied assets.
    Avoid unplanned cuts. Use a quiet fade when there is no continuing subject.
    Never anchor continuity on decoration, page numbers or `!!title`.
+   For multiple views of one scene, check whether a crop of the same source
+   can show both views. For distinct scenes, stage the outgoing and incoming
+   pictures separately. Moving a caption alone can leave both pictures fading.
+   Review `tier1.transition_mix` and `REPEATED_PAGE_FADES` even when the video
+   specialist skips mixed transitions. Keep intentional reduced motion.
 4. **Render and reopen.** Only `from_brief` fills `deck.direction_plan`.
    Check each Morph beat has a `handoff_actor` and the saved shapes actually move.
    In manual builds use `deck.sequence(scenes=scenes, allow_demo_assets=False)`.

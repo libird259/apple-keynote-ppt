@@ -282,6 +282,23 @@ def audit_structure(
         return unreadable("BAD_PPTX_PARTS", f"Cannot read presentation parts: {exc}")
 
 
+def _dominant_pictures(shapes, sw, sh):
+    """Large visible images only, excluding off-canvas poses and small logos."""
+    hashes = set()
+    for item in shapes:
+        if not item.is_picture:
+            continue
+        x0, y0, x1, y1 = item.obb
+        w = max(0, min(x1, sw) - max(0, x0))
+        h = max(0, min(y1, sh) - max(0, y0))
+        if w * h >= 0.5 * sw * sh:
+            try:
+                hashes.add(item.shape.image.sha1)
+            except (KeyError, ValueError, AttributeError, OSError):
+                continue
+    return hashes
+
+
 def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
     fonts_used: set[str] = set()
     slide_shapes: list[list[FlattenedShape]] = []
@@ -562,6 +579,17 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
                 )
 
         if tr_b.is_morph:
+            if (heroes and not deck_meta.get("reduced_motion")
+                    and all(fa[k].is_text and fb[k].is_text for k in heroes)):
+                old = _dominant_pictures(slide_shapes[idx], sw, sh)
+                new = _dominant_pictures(slide_shapes[idx + 1], sw, sh)
+                if old and new and old.isdisjoint(new):
+                    findings.append(AuditFinding(
+                        1, "TEXT_ONLY_MORPH_OVER_IMAGE_CHANGE", "warning", "needs_visual_review", idx + 2,
+                        f"S{idx+1:02d} → S{idx+2:02d}: only text has explicit subject matches "
+                        "while the dominant pictures change. Inspect the background at midpoint.",
+                        shapes=heroes,
+                    ))
             swapped_pics: list[str] = []
             for nm in heroes:
                 sa_item, sb_item = fa[nm], fb[nm]
@@ -593,6 +621,26 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
                     shapes=names, details=group,
                 ))
 
+    # Count only the primary transition into each page. Morph's legacy
+    # fallback often contains a fade even when PowerPoint plays a Morph.
+    incoming = slide_transitions[1:]
+    fades = [i for i, tr in enumerate(incoming, 2) if tr.kind == "fade"]
+    streak = longest = 0
+    for tr in incoming:
+        streak = streak + 1 if tr.kind == "fade" else 0
+        longest = max(longest, streak)
+    mix = {"boundaries": len(incoming), "fade_targets": fades,
+           "longest_fade_run": longest, "morph_count": sum(tr.is_morph for tr in incoming)}
+    if (not deck_meta.get("reduced_motion") and
+            (longest >= 4 or (len(incoming) >= 6 and len(fades) * 2 > len(incoming)))):
+        findings.append(AuditFinding(
+            1, "REPEATED_PAGE_FADES", "warning", "needs_visual_review", None,
+            f"Primary fades on {len(fades)}/{len(incoming)} boundaries "
+            f"(longest run {longest}, incoming slides {fades}). Review pacing. "
+            "Carry the same subject by cropping or repositioning, or confirm quiet motion is intentional.",
+            details=mix,
+        ))
+
     replica_info = inspect_replicas(prs)
     for rf in replica_info.get("findings", []):
         findings.append(
@@ -621,6 +669,7 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
         "canvas_in": [round(sw, 3), round(sh, 3)],
         "fonts_used": sorted(fonts_used),
         "morph_pairs": morph_pairs,
+        "transition_mix": mix,
         "direct_entries": direct_entries,
         "errors": errors,
         "warnings": warnings,

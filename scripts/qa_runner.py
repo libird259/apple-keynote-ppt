@@ -209,6 +209,14 @@ def _format_markdown_report(rep: dict[str, Any]) -> str:
         "",
     ]
 
+    mix = t1.get("transition_mix")
+    if mix:
+        lines.extend([
+            f"Primary transitions across {mix['boundaries']} boundaries · "
+            f"Morph {mix['morph_count']} · Fade {len(mix['fade_targets'])} · "
+            f"Longest fade run {mix['longest_fade_run']}. Compatibility fallbacks excluded.",
+            "",
+        ])
     lines.extend(["## Specialist checks", "", "| Check | Status | Evidence |", "|---|---|---|"])
     for name, item in rep["checks"].items():
         lines.append(f"| {name} | {item['status']} | {item['reason']} |")
