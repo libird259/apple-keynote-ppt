@@ -2,6 +2,13 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.4.1] FOLIO · 2026-12-21
+
+- Use content-aware layouts for short covers, steps, parallel items, explanations and closing pages. Check the composition of sparse text against rendered output.
+- Stage editable text across default, research and defense briefs. Avoid repeated heading values, preserve Chinese phase labels and pair captions by their explicit measurements.
+- Keep picture identities stable across adjacent crops and distinct photo handoffs. Connect text and native table slides with picture slides.
+- Retain the 36-transition catalog, reduced motion, static slides and safe fallbacks. Validate layout evidence both with and without replica sync.
+
 ## [3.4.0] CADENCE · 2026-12-21
 
 - Match quantities and technical terms across fields. Reuse standalone text for motion and skip a preview when no clear space remains.

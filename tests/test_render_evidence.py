@@ -26,7 +26,8 @@ def _build(folder):
     return path, deck.direction_plan
 
 
-def test_layout_evidence_survives_live_copy_but_detects_edits(tmp_path):
+@pytest.mark.parametrize("sync", [False, True])
+def test_layout_evidence_survives_live_copy_but_detects_edits(tmp_path, sync):
     timed, plan = _build(tmp_path)
     live = tmp_path / "live.pptx"
     save_live_copy(timed, live)
@@ -37,16 +38,15 @@ def test_layout_evidence_survives_live_copy_but_detects_edits(tmp_path):
     reopened = DeckBuilder.from_existing(live)
     reopened.prs.slides[0].shapes[0].text = "Edited by hand"
     reopened.new_slide()
-    # Default decks now link offstage replicas for continuous pure-text Morph; skip auto-sync
-    # here so this test isolates single-slide layout-evidence drift detection on Slide 1.
-    reopened.save(tmp_path / "edited.pptx", sync_replicas=False)
+    # The default save also updates slide 2's offstage replica of the edited title.
+    reopened.save(tmp_path / "edited.pptx", **({} if sync else {"sync_replicas": False}))
     qa = run_qa(tmp_path / "edited.pptx", out_dir=tmp_path / "qa")
     assert qa["qa_coverage"]["composition_mode"] == "from_brief"
     evidence = qa["qa_coverage"]["layout_evidence"]
-    assert evidence["changed_slides"] == [1]
+    assert evidence["changed_slides"] == ([1, 2] if sync else [1])
     assert evidence["missing_slides"] == [3]
     assert evidence["rendered_layout_diversity_score"] is None
-    assert evidence["rendered_layouts"] == [None, "summary_grid", None]
+    assert evidence["rendered_layouts"] == [None, None if sync else "summary_grid", None]
 
 
 def test_ambiguous_or_unrecognized_source_is_not_automatic(tmp_path):

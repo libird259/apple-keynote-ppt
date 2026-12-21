@@ -8,7 +8,7 @@ description: >-
   适用于苹果发布会风格 PPT、软件演示、答辩、已有演示文稿的转场优化和质量检查。
 license: MIT
 metadata:
-  version: "3.4.0"
+  version: "3.4.1"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
@@ -29,6 +29,8 @@ Run Python from the skill root. If multiple copies exist, check `scripts.__file_
 
 For an audit alone, skip generation and go straight to verification.
 
+For text-only talks, use the default brief. Keep real step markers in the input,
+leave parallel items unnumbered and verify the visible hierarchy at thumbnail size.
 For reports, keep quantities with their units and roles. Put values in `metrics`,
 label/value pairs in `specs` and rows including the header in `table`. Separate
 tables from images, chart series and animated titles. Split overcrowded tables.

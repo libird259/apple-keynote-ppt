@@ -36,6 +36,23 @@ from .replica_sync import (
 from .semantic_relay import as_serializable_dict, match_adjacent_slides
 
 
+def _paired_captions(metrics, points, width):
+    """Pair explicit values one-to-one, or keep ambiguous prose in a full-width block."""
+    if len(points) != len(metrics) or any(_required_height(p, width, 18) > 2.15 for p in points):
+        return None
+    if not any(re.search(r"\d", p) for p in points):
+        return points
+    mapping = {}
+    for line in points:
+        hits = [idx for idx, metric in enumerate(metrics) if metric.strip() and re.search(
+            r"(?<![\d.+-])" + r"\s*".join(map(re.escape, metric.split())) + r"(?![.\dA-Za-z])", line
+        )]
+        if len(hits) != 1 or hits[0] in mapping:
+            return None
+        mapping[hits[0]] = line
+    return [mapping[i] for i in range(len(metrics))]
+
+
 def _line_units(text):
     return sum(1.04 if unicodedata.east_asian_width(c) in "WF" else 0.61 for c in text)
 
@@ -814,17 +831,17 @@ class _Stage:
             y += sh_h + 0.24
         col_gap = 0.48
         col_w = (11.4 - col_gap * (n_met - 1)) / n_met
-        paired_captions = len(c.points) == n_met and not c.specs
+        captions = _paired_captions(c.metrics, c.points, col_w) if not c.specs else None
         for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
             cx = 0.97 + mi * (col_w + col_gap)
             self.deck.rect(self.slide, cx, y, col_w, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{mi}")
             self.text((cx, y + 0.22, col_w, 1.85), m_txt, 66, key=m_key, color=self.accent)
             self.metric_shapes[mi] = self.slide.shapes[-1]
-            if paired_captions:
+            if captions:
                 cap_y = y + 2.18
-                cap_h = max(0.85, min(2.15, _required_height(c.points[mi], col_w, 22) + 0.35))
-                self.text((cx, cap_y, col_w, cap_h), c.points[mi], 22, color=self.secondary, bold=False)
-        if not paired_captions:
+                cap_h = max(0.85, min(2.15, _required_height(captions[mi], col_w, 22) + 0.35))
+                self.text((cx, cap_y, col_w, cap_h), captions[mi], 22, color=self.secondary, bold=False)
+        if not captions:
             by = y + 2.16
             rows = list(c.points) + [f"{a}    {b}" for a, b in c.specs]
             if rows:
@@ -1280,14 +1297,9 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         ]
 
     def _is_dark_canvas(stage) -> bool:
-        bg = stage.deck.theme.color("bg") if hasattr(stage.deck, "theme") else None
-        if bg is None:
-            return False
-        try:
-            r, g, bl = bg[0], bg[1], bg[2]
-            return (r + g + bl) / 3.0 < 40.0
-        except Exception:
-            return False
+        from .theme_engine import hex_to_rgb_tuple
+
+        return sum(hex_to_rgb_tuple(stage.deck.theme.color("bg"))) < 120
 
     def identify(stage, shape):
         if not shape.name.startswith("!!"):
@@ -1405,6 +1417,24 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             l_src_sh = sole_text(a)
         if r_src_sh is None:
             r_src_sh = sole_text(b)
+        # A number already embedded in a heading should never be printed again
+        # in a corner. Stage the two real text groups as one continuous move.
+        if (l_src_sh is None or r_src_sh is None) and "title" in (match.left_field, match.right_field):
+            outgoing, incoming = _movable_shapes(a), _movable_shapes(b)
+            if not outgoing or not incoming:
+                return None
+            vertical = (r_src_sh is not None and not is_repetitive("deepen_scroll_y")) or is_repetitive("act_pan_x")
+            dx, dy = (0, left.h) if vertical else (left.w, 0)
+            stage_panel(left, right, outgoing, -dx, -dy)
+            stage_panel(right, left, incoming, dx, dy)
+            key = (r_src_sh if r_src_sh is not None else incoming[0]).name
+            return {
+                "action": "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan",
+                "family_tag": "deepen_scroll_y" if vertical else "act_pan_x",
+                "key": key,
+                "ms": distance_paced_duration_ms("canvas_pan", left.boxes[key], right.boxes[key], slide_w=left.w, slide_h=left.h),
+                "all_keys": [sh.name for sh in outgoing + incoming],
+            }
         # Reserve both slots before changing either page. Never cover existing text.
         slots = {}
         for stage, src, other, top in ((left, l_src_sh, r_src_sh, False), (right, r_src_sh, l_src_sh, True)):
@@ -1507,7 +1537,6 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
 
         l_rbox = _obb(left.boxes[relay_key])
         r_rbox = _obb(right.boxes[relay_key])
-        dark = _is_dark_canvas(left) or _is_dark_canvas(right)
         out_shapes = [s for s in _movable_shapes(a) if int(s.shape_id) not in used_l_ids]
         in_shapes = [s for s in _movable_shapes(b) if int(s.shape_id) not in used_r_ids]
 
@@ -1537,16 +1566,14 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     best_lane = (odx, ody, idx_in, idy_in)
         odx, ody, idx_in, idy_in = best_lane
 
-        # On light canvases, omit individual non-relay shapes that would still cross the lead relay actor
-        safe_out = out_shapes if dark else [s for s in out_shapes if not _crosses_relay(s, odx, ody, True)]
-        safe_in = in_shapes if dark else [s for s in in_shapes if not _crosses_relay(s, idx_in, idy_in, False)]
-        if not dark:
-            safe_out = [
-                so for so in safe_out
-                if not any(_overlap_window(_sh_obb(so), _sh_obb(so, odx, ody), _sh_obb(si, idx_in, idy_in), _sh_obb(si)) is not None for si in safe_in)
-            ]
-        # Stage offstage only when clean; on light canvases the relay actor itself leads cleanly
-        if safe_out and (dark or not left.table_shapes):
+        # The moving lead already supplies continuity. Do not send secondary
+        # copy across it (or across another incoming line), even on black.
+        safe_in = [s for s in in_shapes if not _crosses_relay(s, idx_in, idy_in, False)]
+        safe_out = [
+            so for so in out_shapes if not _crosses_relay(so, odx, ody, True)
+            and not any(_overlap_window(_sh_obb(so), _sh_obb(so, odx, ody), _sh_obb(si, idx_in, idy_in), _sh_obb(si)) is not None for si in safe_in)
+        ]
+        if safe_out and not left.table_shapes:
             stage_panel(left, right, safe_out, odx, ody)
             for s in safe_out:
                 if s.name and s.name not in moved_keys:
@@ -1778,16 +1805,6 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             return None
 
         # Check whether the slide background is dark so outgoing/incoming ink avoids black_frames
-        def _is_dark_canvas(stage) -> bool:
-            bg = stage.deck.theme.color("bg") if hasattr(stage.deck, "theme") else None
-            if bg is None:
-                return False
-            try:
-                r, g, bl = bg[0], bg[1], bg[2]
-                return (r + g + bl) / 3.0 < 40.0
-            except Exception:
-                return False
-
         dark_canvas = _is_dark_canvas(left) or _is_dark_canvas(right)
 
         # Content-driven matched spec label previews (only on light canvases so unmatched exits never flash black)
@@ -2143,6 +2160,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                            and "act_pan_x" in history[-3:])
             can_promote = (
                 used_promote < max_promote
+                and (i == 0 or title in left.content.summary or any(title in p for p in left.content.points))
                 and not is_repetitive("heading_promote")
                 and "heading_promote" not in history[-2:]
                 and bottom <= left.h - 1.03

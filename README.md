@@ -1,8 +1,8 @@
 # PRISM · Apple Keynote PPT
 
-**正式版 3.4.0** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
+**正式版 3.4.1** · [软件演示指南](./references/prism.md) · [拾光示例](./examples/prism/build_prism.py)
 
-[运行包](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.0/apple-keynote-ppt-v3.4.0-runtime.zip) · [可选示例包](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.0/apple-keynote-ppt-v3.4.0-examples.zip) · [校验清单](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.0/SHA256SUMS.txt)
+[运行包](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.1/apple-keynote-ppt-v3.4.1-runtime.zip) · [可选示例包](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.1/apple-keynote-ppt-v3.4.1-examples.zip) · [校验清单](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.1/SHA256SUMS.txt)
 
 **RELAY 维护更新** · 在 PowerPoint 改正页并保存，在技能目录运行 `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced`，或在 Windows 把文件拖到 [sync_deck.cmd](./scripts/sync_deck.cmd)。检查输出副本及冲突提示后再放映。本次还改进了文字稿编排和手机滚动接力。下方 AeroCore 样片录制于 v3.3.0。
 
@@ -103,7 +103,9 @@ python -m scripts.prism_pipeline build/prism/aura/story.json --export --check-li
 
 演示版共 20 个内容页。19 次内容页切换都有可见主体移动，最长连续 5 页。审计会分开记录中断后重现的对象，单纯入场或离场不计入连续接力。该指标描述对象轨迹，不能代替观看成片。产品与读数均为演示用。详见[验收记录](./docs/validation-2.1.1.md)。
 
-## v3.4.0 核心能力
+## v3.4.1 核心能力
+
+**FOLIO** 为纯文字开场、并列要点、步骤、数值对比和结尾选择不同版式。默认入口支持跨页文字接力，同源图片能在多页之间保持主体身份。请检查实际放映，静态页、减少动效和无法安全接力的内容仍可使用淡切。
 
 **CADENCE** 让相邻页用相同含义的数值或术语接力。将带单位的数值放入 `metrics`，键值对放入 `specs`，含表头的二维数据放入 `table`。自动编排会比较相邻页版式，表格保留为可编辑对象。图片、图表或动态标题请与表格分开放置，过密的表格请拆页。缺少可靠接力对象时允许淡切，视频只验证了部分转场时会报告 `PARTIAL`。
 
@@ -232,7 +234,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>手动 ZIP 安装、更新与卸载命令</summary>
 
-- **手动 ZIP 安装**：从 [Releases v3.4.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.4.0) 下载 `apple-keynote-ppt-v3.4.0-runtime.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
+- **手动 ZIP 安装**：从 [Releases v3.4.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.4.1) 下载 `apple-keynote-ppt-v3.4.1-runtime.zip`，校验 `SHA256SUMS.txt` 后解压至目标技能目录并运行 `pip install -e .`。
 - **更新**：`git pull --ff-only`。
 - **卸载**：删除 `apple-keynote-ppt` 目录即可。
 

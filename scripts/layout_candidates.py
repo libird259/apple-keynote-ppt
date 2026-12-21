@@ -59,7 +59,7 @@ _NUMERIC_HERO_RE = re.compile(
 
 _ORDINAL_PREFIX_RE = re.compile(
     r"^\s*(?:"
-    r"(第\s*[一二三四五六七八九十\d]+\s*[步阶段项条])|"
+    r"(第\s*[一二三四五六七八九十\d]+\s*(?:阶段|步|项|条|段))|"
     r"((?:Step|Phase|Stage)\s*\d+)|"
     r"(\d{1,2})(?:\.(?!\d)|[、)])|"
     r"([①②③④⑤⑥⑦⑧⑨⑩])|"
@@ -147,7 +147,7 @@ def parse_ordered_steps(points: list[str] | tuple[str, ...]) -> list[tuple[str, 
         elif en_step:
             badge = en_step.strip()
         elif num_step:
-            badge = f"{int(num_step):02d}"
+            badge = raw.strip()[:m.end(3) + 1]
         elif circled:
             badge = circled
         else:
@@ -378,7 +378,7 @@ def _check_candidate(
     if path == "metric_compare":
         if not _compatible_units_for_compare(metrics):
             return LayoutCandidate(path, False, elimination_reason="metric_compare_needs_2plus_metrics")
-        col_gap = 0.42
+        col_gap = 0.48
         col_w = (11.4 - col_gap * (n_met - 1)) / n_met
         if col_w < 2.2:
             return LayoutCandidate(path, False, elimination_reason="metric_compare_cols_too_narrow")
@@ -495,7 +495,12 @@ def _check_candidate(
         parsed_ord = parse_ordered_steps(points)
         if not parsed_ord or specs or metrics or table or assets or not title or has_phrase_actor:
             return LayoutCandidate(path, False, elimination_reason="not_ordered_steps")
-        if _required_height(title, 11.4, 40) > 1.15:
+        width = (11.4 - 0.44 * (len(parsed_ord) - 1)) / len(parsed_ord)
+        if (not _fits_box(summary, 11.4, 0.78, 16)
+                or any(not _fits_box(body, width, 1.95, 16) or not _fits_box(badge, width, 0.78, 18)
+                       for badge, body in parsed_ord)):
+            return LayoutCandidate(path, False, elimination_reason="ordered_steps_copy_overflow")
+        if _required_height(title, 11.4, 40) > 1.10:
             return LayoutCandidate(path, False, elimination_reason="ordered_steps_title_overflow")
         return LayoutCandidate(
             path, True, base_score=0.96,
@@ -550,7 +555,7 @@ def _check_candidate(
                 if _line_units(title) * 28 > 4.8 * 67:
                     return LayoutCandidate(path, False, elimination_reason="split_feature_title_too_long")
                 rows = ([summary] if summary else []) + points + metrics
-                if rows and sum(_required_height(ln, 6.3, 15) + 0.12 for ln in rows) > 5.7:
+                if rows and any(not _fits_box(ln, 6.3, min(1.42, 5.6 / len(rows)), 15) for ln in rows):
                     return LayoutCandidate(path, False, elimination_reason="split_feature_body_overflow")
                 return LayoutCandidate(path, True, base_score=0.89, anchor_box=(0.86, 1.15, 4.8, 2.2), metric_box=(6.18, 4.2, 6.3, 1.2) if metrics else None, score_breakdown={"clarity": 0.89})
             if _line_units(title) * 34 <= 4.8 * 67 and summary and _required_height(summary, 6.3, 21) <= 5.6 and not (specs or table or assets):

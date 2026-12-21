@@ -394,3 +394,44 @@ def test_folio_edit_once_idempotence_and_conflict(tmp_path):
     pc2 = Presentation(str(conflict))
     sync_replicas(pc2)
     assert any(sh.has_text_frame and sh.text.strip() == "manual 9.99 s" for sh in pc2.slides[0].shapes)
+
+
+def test_phase_labels_and_dense_step_fallback(tmp_path):
+    from scripts.layout_candidates import parse_ordered_steps
+
+    parsed = parse_ordered_steps(["第一阶段预热", "第二阶段交付"])
+    assert parsed == [("第一阶段", "预热"), ("第二阶段", "交付")]
+    summary = "说明" * 100
+    pages = [SlideInput("Start"), SlideInput("Plan", summary=summary, points=["第一步准备", "第二步执行"]), SlideInput("End")]
+    deck = DeckBuilder.from_brief(PresentationBrief("Phases", slides_input=pages), cache_dir=tmp_path)
+    assert any(s.has_text_frame and summary in s.text for s in deck.prs.slides[1].shapes)
+
+
+def test_captions_follow_quantities_or_stay_unpaired():
+    from scripts.directed_slides import _paired_captions
+
+    metrics = ["10 ms", "20 ms"]
+    assert _paired_captions(metrics, ["Slow 20 ms", "Fast 10 ms"], 5) == ["Fast 10 ms", "Slow 20 ms"]
+    assert _paired_captions(metrics, ["Slow 120 ms", "Fast 10 ms"], 5) is None
+    assert _paired_captions(metrics, ["10 ms to 20 ms", "Fast 10 ms"], 5) is None
+
+
+def test_embedded_hero_no_duplicate_badge_or_next_heading(tmp_path):
+    pages = [
+        SlideInput("Start", points=["The delay is 28 ms", "Check the response"]),
+        SlideInput("28 ms", summary="Observed during calibration."),
+        SlideInput("Trial", metrics=["14 ms", "42 ms"], points=["Median", "Peak"]),
+        SlideInput("42 ms is too slow", summary="Roll back the last change and retry the same test."),
+        SlideInput("Recheck", points=["Warm up", "Repeat", "Inspect results"]),
+        SlideInput("Finish"),
+    ]
+    deck = DeckBuilder.from_brief(PresentationBrief("Figures", slides_input=pages), cache_dir=tmp_path)
+    dst = tmp_path / "figures.pptx"
+    deck.save(dst)
+    prs = Presentation(dst)
+    for i, forbidden in [(0, {"28 ms"}), (3, {"42 ms", "Recheck"})]:
+        visible = {s.text for s in prs.slides[i].shapes if s.has_text_frame
+                   and s.left + s.width > 0 and s.top + s.height > 0
+                   and s.left < prs.slide_width and s.top < prs.slide_height}
+        assert not visible.intersection(forbidden)
+    assert audit_structure(dst)["transition_mix"]["morph_count"] == 5
