@@ -222,16 +222,17 @@ def is_contrast_pair(si: Any) -> bool:
 
 
 def is_hero_cover(si: Any, idx: int) -> bool:
-    """True for a pure-text cover slide (optionally accompanied by 2-4 concise tags/items)."""
+    """True for a pure-text cover slide accompanied by 2-4 concise tags/items."""
     if idx != 1:
         return False
     if si.assets or si.table or si.specs or si.series or si.metrics:
         return False
-    if not (si.title or "").strip():
+    title = (si.title or "").strip()
+    if not title or _required_height(title, 11.333, 42) > 2.15:
         return False
     if si.summary and _line_units(si.summary.strip()) > 45.0:
         return False
-    if si.points and not (2 <= len(si.points) <= 4 and all("\n" not in p and _line_units(p.strip()) <= 18.0 for p in si.points)):
+    if not (2 <= len(si.points) <= 4 and all("\n" not in p and _line_units(p.strip()) <= 18.0 for p in si.points)):
         return False
     return True
 
@@ -454,11 +455,11 @@ def _check_candidate(
     if path == "hero_cover":
         if assets or table or specs or metrics:
             return LayoutCandidate(path, False, elimination_reason="hero_cover_not_pure_text")
-        if not title:
-            return LayoutCandidate(path, False, elimination_reason="hero_cover_missing_title")
+        if not title or _required_height(title, 11.333, 42) > 2.15:
+            return LayoutCandidate(path, False, elimination_reason="hero_cover_title_too_long")
         if summary and _line_units(summary) > 45.0:
             return LayoutCandidate(path, False, elimination_reason="hero_cover_summary_too_long")
-        if points and not (2 <= n_pts <= 4 and all("\n" not in p and _line_units(p.strip()) <= 18.0 for p in points)):
+        if not (2 <= n_pts <= 4 and all("\n" not in p and _line_units(p.strip()) <= 18.0 for p in points)):
             return LayoutCandidate(path, False, elimination_reason="hero_cover_points_not_concise")
         return LayoutCandidate(
             path, True, base_score=0.96,
@@ -552,7 +553,7 @@ def _check_candidate(
                 if rows and sum(_required_height(ln, 6.3, 15) + 0.12 for ln in rows) > 5.7:
                     return LayoutCandidate(path, False, elimination_reason="split_feature_body_overflow")
                 return LayoutCandidate(path, True, base_score=0.89, anchor_box=(0.86, 1.15, 4.8, 2.2), metric_box=(6.18, 4.2, 6.3, 1.2) if metrics else None, score_breakdown={"clarity": 0.89})
-            if _line_units(title) * 34 <= 4.8 * 67 and _required_height(summary, 6.3, 21) <= 5.6 and not (specs or table or assets):
+            if _line_units(title) * 34 <= 4.8 * 67 and summary and _required_height(summary, 6.3, 21) <= 5.6 and not (specs or table or assets):
                 # Prefer split_feature for punchy short headings paired with substantial prose
                 is_short_head = _line_units(title) <= 6.5 and _line_units(summary) > 45
                 score = 0.94 if is_short_head else 0.85
@@ -571,7 +572,10 @@ def _check_candidate(
         return LayoutCandidate(path, True, base_score=0.91, anchor_box=(0.97, 1.75, 11.39, 1.15), score_breakdown={"clarity": 0.91})
 
     if path == "centered_title":
-        return LayoutCandidate(path, True, base_score=0.82, anchor_box=(0.86, 0.8, 11.61, 1.6), score_breakdown={"clarity": 0.82})
+        if points:
+            return LayoutCandidate(path, False, elimination_reason="centered_title_not_for_bullets")
+        score = 0.90 if _line_units(summary) <= 24.0 else 0.82
+        return LayoutCandidate(path, True, base_score=score, anchor_box=(0.86, 0.8, 11.61, 1.6), score_breakdown={"clarity": score})
 
     if path == "stacked_copy":
         # Universal editable fallback: verify content fits at >= 12pt
@@ -607,12 +611,12 @@ def _propose_names(si: Any, idx: int, total: int, prev_si: Any, next_si: Any, ba
         return ["hero_cover", "centered_title"]
     if idx == total and not (si.points or si.specs or si.metrics):
         return ["centered_close", "editorial_statement", "centered_title"]
-    if parse_ordered_steps(si.points) is not None and not si.specs and not si.metrics and not si.table and not si.assets:
-        return ["ordered_steps", "summary_grid", "split_feature", "stacked_copy"]
     if _is_structured_points(si):
         n_pts = len(si.points)
         primary = {2: "split_columns", 3: "column_trio", 4: "step_grid"}[n_pts]
         return [primary, "summary_grid", "stacked_copy"]
+    if parse_ordered_steps(si.points) is not None and not si.specs and not si.metrics and not si.table and not si.assets:
+        return ["ordered_steps", "summary_grid", "split_feature", "stacked_copy"]
     if is_contrast_pair(si):
         return ["contrast_pair", "split_feature", "stacked_copy"]
     if is_parallel_short_items(si):

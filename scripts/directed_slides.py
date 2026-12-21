@@ -844,8 +844,8 @@ class _Stage:
 
     def render_hero_cover(self):
         c = self.content
-        title = c.title.strip()
-        if not title or c.assets or c.table or c.specs or c.metrics:
+        title = c.title
+        if not title.strip() or c.assets or c.table or c.specs or c.metrics:
             return False
         has_pts = 2 <= len(c.points) <= 4
         if not has_pts and not c.summary:
@@ -884,11 +884,11 @@ class _Stage:
         self.text((0.97, 0.72, 11.4, 1.15), c.title, 42)
         gap = 0.48
         col_w = (11.4 - gap * (n - 1)) / n
-        rule_y = 2.95
+        rule_y = 2.85
         for i, line in enumerate(c.points):
             cx = 0.97 + i * (col_w + gap)
             self.deck.rect(self.slide, cx, rule_y, col_w, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
-            self.text((cx, rule_y + 0.28, col_w, 2.25), line, 36 if n <= 3 else 30, bold=True)
+            self.text((cx, rule_y + 0.24, col_w, 1.35), line, 36 if n <= 3 else 30, bold=True)
         self.render_path = "parallel_columns"
         return True
 
@@ -927,8 +927,8 @@ class _Stage:
             cx = 0.97 + i * (col_w + gap)
             self.deck.rect(self.slide, cx, y_top, col_w, 0.035, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
             badge_pt = 36 if len(badge) <= 4 else 28
-            self.text((cx, y_top + 0.22, col_w, 0.95), badge, badge_pt, color=self.accent, bold=True)
-            self.text((cx, y_top + 1.28, col_w, 2.45), body, 24 if n <= 3 else 20, bold=False)
+            self.text((cx, y_top + 0.20, col_w, 0.78), badge, badge_pt, color=self.accent, bold=True)
+            self.text((cx, y_top + 1.06, col_w, 1.95), body, 24 if n <= 3 else 20, bold=False)
         self.render_path = rendered_name
         return True
 
@@ -940,14 +940,35 @@ class _Stage:
         self.text((0.86, 0.58, 11.7, 1.2), c.title, 41)
         if c.summary:
             self.text((0.86, 1.8, 11.6, 0.75), c.summary, 19, color=self.secondary, bold=False)
+        lead_items = parse_lead_detail_points(c.points)
         rows = math.ceil(n / 2)
         stride = 4.22 / rows
         for i, line in enumerate(c.points):
             x = 0.86 + (i % 2) * 6
-            y = 2.73 + (i // 2) * stride
+            y = 2.68 + (i // 2) * stride
             width = 11.5 if n == 3 and i == 2 else 5.5
-            self.deck.rect(self.slide, x, y, width, 0.025, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
-            self.text((x, y + 0.08, width, stride - 0.22), line, 29)
+            self.deck.rect(self.slide, x, y, width, 0.03, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+            if lead_items is not None:
+                lead, sep, body = lead_items[i]
+                pt = 26 if n <= 2 else 22
+                runs = [
+                    (lead + sep, {"bold": True, "color": self.accent, "size": pt}),
+                    (body, {"bold": False, "color": self.secondary, "size": pt}),
+                ]
+                shape = self.deck.text(
+                    self.slide, x, y + 0.24, width, stride - 0.36, [runs],
+                    size=pt, color=self.secondary, bold=False, align="l", anchor="t",
+                )
+                if any(unicodedata.east_asian_width(ch) in "WF" for ch in line):
+                    for paragraph in shape.text_frame.paragraphs:
+                        props = paragraph._p.get_or_add_pPr()
+                        props.set("eaLnBrk", "1")
+                        props.set("hangingPunct", "0")
+                        if self.locale:
+                            for run in paragraph.runs:
+                                run._r.get_or_add_rPr().set("lang", self.locale)
+            else:
+                self.text((x, y + 0.16, width, stride - 0.30), line, 29)
         self.render_path = "summary_grid"
         return True
 
@@ -2019,6 +2040,13 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
                 continue
 
+        # Never force a generic pan/scroll over a chart->metric boundary with mismatched labels
+        if (left.content.series and right.content.metrics
+                and not beat.persisting_actors
+                and not (match is not None and match.kind == "quantity")):
+            history.clear()
+            continue
+
         if _is_rejected_phrase_promotion_pair(left, right) and not beat.persisting_actors:
             history.clear()
             continue
@@ -2122,8 +2150,10 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 and units <= 16
                 and "\n" not in title
                 and not any(getattr(s, "has_text_frame", False) and s.text == title for s in a)
-                and i > 0
-                and (right.render_path == "split_feature" or column_exit)
+                and (
+                    (i > 0 and (right.render_path == "split_feature" or column_exit))
+                    or (i == 0 and right.render_path == "technical_specification" and len(b) >= 10 and min(s.top.inches for s in a) > 1.65)
+                )
             )
             if is_closing and not is_repetitive("closing_settle"):
                 # Keep the closing panel out of the previous table's exit lane.
@@ -2294,7 +2324,10 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
         spec.layout_selection_note = sel_note
         stages.append(_Stage(deck, item, spec, language, total_slides=total_slides, preferred_render_path=pref_path))
     # A run of repeated product poses can make a continuous push, without cropping the source.
+    # Under balanced intensity, apply gentle push only on auto-laid-out same-image runs so
+    # explicit device slides keep their exact geometry for stationary / native-3D checks.
     if plan.motion_intensity.value in ("balanced", "cinematic", "showcase"):
+        balanced_only = plan.motion_intensity.value == "balanced"
         start = 0
         while start < len(stages):
             stop = start + 1
@@ -2304,7 +2337,11 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
                    and head.spec.layout in ("device_showcase", "hero_product", "feature_spotlight", "closing_statement")
                    and (stages[stop].spec.layout == head.spec.layout or stages[stop].spec.layout == "closing_statement")
                    and stages[stop].content.assets == head.content.assets
-                   and plan.storyboard[stop-1].transition_kind == "morph"):
+                   and plan.storyboard[stop-1].transition_kind == "morph"
+                   and (not balanced_only or (
+                       head.content.content_kind.lower().strip() == "auto"
+                       and stages[stop].content.content_kind.lower().strip() == "auto"
+                   ))):
                 stop += 1
             if stop - start == 2:
                 head.framing = 0.86
