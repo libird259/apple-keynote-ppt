@@ -51,20 +51,187 @@ def _token_intact_in_width(text: str, w: float, pt: float) -> bool:
     return True
 
 
+_NUMERIC_HERO_RE = re.compile(
+    r"^\s*[+-]?\d+(?:\.\d+)?\s*"
+    r"(?:%|％|℃|°[CFK]|ms|s|min|hr|h|kW|MW|GW|mW|W|mA|A|kV|mV|V|Hz|kHz|MHz|GHz|"
+    r"TB|GB|MB|KB|km|cm|mm|m|kg|mg|g|dB|RPM|rpm|x|×|倍|秒|毫秒|分钟|小时|天|年|次|个|项|层|份|枚|台|页|米|吨|升|斗)?\s*$"
+)
+
+_ORDINAL_PREFIX_RE = re.compile(
+    r"^\s*(?:"
+    r"(第\s*[一二三四五六七八九十\d]+\s*[步阶段项条])|"
+    r"((?:Step|Phase|Stage)\s*\d+)|"
+    r"(\d{1,2})(?:\.(?!\d)|[、)])|"
+    r"([①②③④⑤⑥⑦⑧⑨⑩])|"
+    r"(首先|其次|再次|然后|最后)"
+    r")[\s:：、.，,]*([^\n]+)$",
+    re.IGNORECASE,
+)
+
+_LEAD_DETAIL_COLON_RE = re.compile(r"^([^：\n:]{1,18})([：:])\s*(.+)$")
+
+_STRUCTURAL_FAMILY: dict[str, str] = {
+    "split_feature": "left_right_split",
+    "metric_callout": "left_right_split",
+    "table_split": "left_right_split",
+    "parallel_columns": "horizontal_columns",
+    "contrast_pair": "horizontal_columns",
+    "split_columns": "horizontal_columns",
+    "column_trio": "horizontal_columns",
+    "ordered_steps": "horizontal_columns",
+    "numbered_steps": "horizontal_columns",
+    "metric_compare": "horizontal_columns",
+    "step_grid": "grid_matrix",
+    "summary_grid": "grid_matrix",
+    "stacked_copy": "vertical_stack",
+    "technical_specification": "vertical_stack",
+    "table_focus": "vertical_stack",
+    "metric_strip": "vertical_stack",
+    "hero_cover": "editorial_hero",
+    "centered_title": "editorial_hero",
+    "centered_close": "editorial_hero",
+    "giant_metric": "editorial_hero",
+    "editorial_statement": "editorial_hero",
+    "photo_hero_product": "photo_right",
+    "photo_device_showcase": "photo_right",
+    "photo_feature_spotlight": "photo_left",
+    "photo_macro_detail": "photo_left",
+    "photo_full_bleed": "photo_bleed",
+}
+
+
+def structural_family_for(render_path: str) -> str:
+    """Return the coarse spatial geometry family for anti-repetition scoring."""
+    return _STRUCTURAL_FAMILY.get(render_path, render_path)
+
+
+def is_numeric_hero_title(si: Any) -> bool:
+    """True when a slide's title itself is a standalone numeric/unit hero (e.g. '12 分钟', '94%')."""
+    if (
+        si.metrics
+        or si.points
+        or si.specs
+        or si.series
+        or si.assets
+        or si.table
+    ):
+        return False
+    title = (si.title or "").strip()
+    if not title or "\n" in title or len(title) > 16:
+        return False
+    if not _NUMERIC_HERO_RE.match(title):
+        return False
+    if si.summary and (_required_height(si.summary, 9.8, 24) > 2.2):
+        return False
+    return True
+
+
+def parse_ordered_steps(points: list[str] | tuple[str, ...]) -> list[tuple[str, str]] | None:
+    """Return ``[(badge, body), ...]`` only when ALL points carry genuine sequential markers."""
+    n = len(points or ())
+    if not (2 <= n <= 4):
+        return None
+    parsed: list[tuple[str, str]] = []
+    for i, raw in enumerate(points):
+        if not isinstance(raw, str) or "\n" in raw:
+            return None
+        m = _ORDINAL_PREFIX_RE.match(raw.strip())
+        if not m:
+            return None
+        zh_step, en_step, num_step, circled, seq_word, body = m.groups()
+        body = (body or "").strip()
+        if not body:
+            return None
+        if zh_step:
+            badge = re.sub(r"\s+", "", zh_step)
+        elif en_step:
+            badge = en_step.strip()
+        elif num_step:
+            badge = f"{int(num_step):02d}"
+        elif circled:
+            badge = circled
+        else:
+            badge = seq_word or f"{i + 1:02d}"
+        parsed.append((badge, body))
+    return parsed
+
+
+def parse_lead_detail_points(points: list[str] | tuple[str, ...]) -> list[tuple[str, str, str]] | None:
+    """Parse ``Lead\\u3000Detail``, ``Lead：Detail``, or ``Lead: Detail`` points."""
+    n = len(points or ())
+    if not (2 <= n <= 4):
+        return None
+    parsed: list[tuple[str, str, str]] = []
+    for raw in points:
+        if not isinstance(raw, str) or "\n" in raw:
+            return None
+        if "\u3000" in raw:
+            lead, body = raw.split("\u3000", 1)
+            if 1 <= len(lead.strip()) <= 18 and body.strip():
+                parsed.append((lead.strip(), "\u3000", body.strip()))
+                continue
+            return None
+        m = _LEAD_DETAIL_COLON_RE.match(raw.strip())
+        if m:
+            lead, sep, body = m.groups()
+            if 1 <= len(lead.strip()) <= 18 and body.strip():
+                # Avoid splitting URLs or numeric ratios
+                if lead.strip().lower() in ("http", "https") or lead.strip()[-1:].isdigit() and body[:1].isdigit():
+                    return None
+                parsed.append((lead.strip(), sep, body.strip()))
+                continue
+        return None
+    return parsed
+
+
 def _is_structured_points(si: Any) -> bool:
     n = len(si.points)
     if not (2 <= n <= 4 and (si.title or "").strip()) or si.summary or si.specs or si.metrics or si.series or si.assets or si.table:
         return False
+    if parse_lead_detail_points(si.points) is not None:
+        return True
     step_re = re.compile(r"^([①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}(?:\.(?!\d)|[、)]))(\s*)(.+)$", re.DOTALL)
     for raw in si.points:
         if "\n" in raw:
             return False
-        if "\u3000" in raw:
-            lead, body = raw.split("\u3000", 1)
-            if 1 <= len(lead.strip()) <= 18 and body.strip():
-                continue
-        if step_re.match(raw):
-            continue
+        if not step_re.match(raw):
+            return False
+    return True
+
+
+def is_parallel_short_items(si: Any) -> bool:
+    """True for 2-4 concise unordered parallel items (never slap fake 01-04 numbers on them)."""
+    if not (2 <= len(si.points) <= 4 and (si.title or "").strip()):
+        return False
+    if si.summary or si.specs or si.metrics or si.series or si.assets or si.table:
+        return False
+    if parse_ordered_steps(si.points) is not None or parse_lead_detail_points(si.points) is not None:
+        return False
+    return all("\n" not in p and _line_units(p.strip()) <= 16.0 for p in si.points)
+
+
+def is_contrast_pair(si: Any) -> bool:
+    """True for exactly 2 medium-length statements suited to a balanced side-by-side pair."""
+    if len(si.points) != 2 or not (si.title or "").strip():
+        return False
+    if si.summary or si.specs or si.metrics or si.series or si.assets or si.table:
+        return False
+    if parse_ordered_steps(si.points) is not None or parse_lead_detail_points(si.points) is not None:
+        return False
+    return all("\n" not in p and _line_units(p.strip()) <= 38.0 for p in si.points)
+
+
+def is_hero_cover(si: Any, idx: int) -> bool:
+    """True for a pure-text cover slide (optionally accompanied by 2-4 concise tags/items)."""
+    if idx != 1:
+        return False
+    if si.assets or si.table or si.specs or si.series or si.metrics:
+        return False
+    if not (si.title or "").strip():
+        return False
+    if si.summary and _line_units(si.summary.strip()) > 45.0:
+        return False
+    if si.points and not (2 <= len(si.points) <= 4 and all("\n" not in p and _line_units(p.strip()) <= 18.0 for p in si.points)):
         return False
     return True
 
@@ -248,6 +415,13 @@ def _check_candidate(
         )
 
     if path == "giant_metric":
+        if is_numeric_hero_title(si):
+            return LayoutCandidate(
+                path, True, base_score=0.98,
+                anchor_box=(0.85, 1.55, 11.63, 2.55),
+                metric_box=(0.85, 1.55, 11.63, 2.55),
+                score_breakdown={"clarity": 0.99, "hierarchy": 0.98},
+            )
         if n_met != 1 or points or specs or assets or table:
             return LayoutCandidate(path, False, elimination_reason="giant_metric_not_pure_single_metric")
         if _required_height(summary, 10.41) > 1.3 or _required_height(title, 11.63) > 1.27:
@@ -277,16 +451,69 @@ def _check_candidate(
         return LayoutCandidate(path, True, base_score=base, anchor_box=anchor, score_breakdown={"clarity": base})
 
     # --- Structured & prose text layouts ---
-    if path == "technical_specification":
+    if path == "hero_cover":
+        if assets or table or specs or metrics:
+            return LayoutCandidate(path, False, elimination_reason="hero_cover_not_pure_text")
+        if not title:
+            return LayoutCandidate(path, False, elimination_reason="hero_cover_missing_title")
+        if summary and _line_units(summary) > 45.0:
+            return LayoutCandidate(path, False, elimination_reason="hero_cover_summary_too_long")
+        if points and not (2 <= n_pts <= 4 and all("\n" not in p and _line_units(p.strip()) <= 18.0 for p in points)):
+            return LayoutCandidate(path, False, elimination_reason="hero_cover_points_not_concise")
+        return LayoutCandidate(
+            path, True, base_score=0.96,
+            anchor_box=(1.0, 1.55, 11.333, 2.1),
+            score_breakdown={"clarity": 0.96, "balance": 0.97},
+        )
+
+    if path == "parallel_columns":
+        if not is_parallel_short_items(si) or has_phrase_actor:
+            return LayoutCandidate(path, False, elimination_reason="not_parallel_short_items")
+        if _required_height(title, 11.4, 42) > 1.25:
+            return LayoutCandidate(path, False, elimination_reason="parallel_title_overflow")
+        return LayoutCandidate(
+            path, True, base_score=0.95,
+            anchor_box=(0.97, 0.72, 11.4, 1.15),
+            is_comparison=True,
+            score_breakdown={"clarity": 0.95, "hierarchy": 0.95},
+        )
+
+    if path == "contrast_pair":
+        if not is_contrast_pair(si) or has_phrase_actor:
+            return LayoutCandidate(path, False, elimination_reason="not_contrast_pair")
+        if _required_height(title, 11.4, 42) > 1.25:
+            return LayoutCandidate(path, False, elimination_reason="contrast_title_overflow")
+        return LayoutCandidate(
+            path, True, base_score=0.95,
+            anchor_box=(0.97, 0.68, 11.4, 1.15),
+            is_comparison=True,
+            score_breakdown={"clarity": 0.95, "comparison_axis": 0.96},
+        )
+
+    if path == "ordered_steps":
+        parsed_ord = parse_ordered_steps(points)
+        if not parsed_ord or specs or metrics or table or assets or not title or has_phrase_actor:
+            return LayoutCandidate(path, False, elimination_reason="not_ordered_steps")
+        if _required_height(title, 11.4, 40) > 1.15:
+            return LayoutCandidate(path, False, elimination_reason="ordered_steps_title_overflow")
+        return LayoutCandidate(
+            path, True, base_score=0.96,
+            anchor_box=(0.97, 0.60, 11.4, 1.10),
+            is_comparison=True,
+            score_breakdown={"clarity": 0.96, "hierarchy": 0.97},
+        )
+
+    if path in ("technical_specification",):
         if len(specs) < 2 or metrics or points or any(not a.strip() or not b.strip() for a, b in specs):
             return LayoutCandidate(path, False, elimination_reason="spec_rows_incompatible")
-        label_w = min(3.55, max(1.85, max(_line_units(a) for a, _ in specs) * 20 / 70 + 0.14))
-        value_w = 11.39 - label_w - 0.34
+        label_w = min(3.85, max(1.95, max(_line_units(a) for a, _ in specs) * 24 / 70 + 0.16))
+        value_w = 11.39 - label_w - 0.36
         head = 1.06 if title else 0
         if title and _required_height(title, 11.39) > head:
             return LayoutCandidate(path, False, elimination_reason="spec_title_overflow")
         fits = False
-        for pt in range(21, 16, -1):
+        max_pt = 24 if len(specs) <= 4 else 21
+        for pt in range(max_pt, 16, -1):
             intro = _required_height(summary, 11.39, pt) + 0.20 if summary else 0
             rows = [max(_required_height(a, label_w, pt), _required_height(b, value_w, pt)) + 0.12 for a, b in specs]
             if 6.48 - head - intro - sum(rows) >= 0:
@@ -294,7 +521,7 @@ def _check_candidate(
                 break
         if not fits:
             return LayoutCandidate(path, False, elimination_reason="spec_rows_overflow")
-        return LayoutCandidate(path, True, base_score=0.93, anchor_box=(0.97, 0.51, 11.39, head), is_comparison=True, score_breakdown={"clarity": 0.93})
+        return LayoutCandidate(path, True, base_score=0.94, anchor_box=(0.97, 0.51, 11.39, head), is_comparison=True, score_breakdown={"clarity": 0.94})
 
     if path in ("split_columns", "column_trio", "step_grid"):
         if not _is_structured_points(si) or has_phrase_actor:
@@ -312,7 +539,9 @@ def _check_candidate(
                 return LayoutCandidate(path, False, elimination_reason="point_layout_incompatible")
             if any(len(t) > 48 or "\n" in t for t in [title, summary, *points]):
                 return LayoutCandidate(path, False, elimination_reason="point_text_too_long")
-            return LayoutCandidate(path, True, base_score=0.88 if path == "numbered_steps" else 0.85, anchor_box=(0.86, 0.58, 11.7, 1.2), score_breakdown={"clarity": 0.87})
+            if path == "numbered_steps" and parse_ordered_steps(points) is None:
+                return LayoutCandidate(path, False, elimination_reason="unordered_items_no_fake_numbers")
+            return LayoutCandidate(path, True, base_score=0.88 if path == "numbered_steps" else 0.87, anchor_box=(0.86, 0.58, 11.7, 1.2), score_breakdown={"clarity": 0.87})
         if path == "split_feature":
             if (points or metrics) and not specs and not assets and not table:
                 if any(len(p) > 48 for p in points):
@@ -324,19 +553,22 @@ def _check_candidate(
                     return LayoutCandidate(path, False, elimination_reason="split_feature_body_overflow")
                 return LayoutCandidate(path, True, base_score=0.89, anchor_box=(0.86, 1.15, 4.8, 2.2), metric_box=(6.18, 4.2, 6.3, 1.2) if metrics else None, score_breakdown={"clarity": 0.89})
             if _line_units(title) * 34 <= 4.8 * 67 and _required_height(summary, 6.3, 21) <= 5.6 and not (specs or table or assets):
-                return LayoutCandidate(path, True, base_score=0.89, anchor_box=(0.86, 1.15, 4.8, 2.2), score_breakdown={"clarity": 0.89})
+                # Prefer split_feature for punchy short headings paired with substantial prose
+                is_short_head = _line_units(title) <= 6.5 and _line_units(summary) > 45
+                score = 0.94 if is_short_head else 0.85
+                return LayoutCandidate(path, True, base_score=score, anchor_box=(0.86, 1.15, 4.8, 2.2), score_breakdown={"clarity": score})
             return LayoutCandidate(path, False, elimination_reason="split_feature_overflow_or_incompatible")
         if path == "centered_close":
-            return LayoutCandidate(path, True, base_score=0.90, anchor_box=(1.1, 0.75, 11.13, 1.6), score_breakdown={"clarity": 0.90})
+            return LayoutCandidate(path, True, base_score=0.93, anchor_box=(1.1, 1.2, 11.13, 2.0), score_breakdown={"clarity": 0.93})
 
     if path == "editorial_statement":
-        if specs or table or assets or metrics or points or _line_units(summary) <= 45:
+        if specs or table or assets or metrics or points or _line_units(summary) < 18:
             return LayoutCandidate(path, False, elimination_reason="editorial_needs_prose_only")
         if not title or len(title.splitlines()) != 1:
             return LayoutCandidate(path, False, elimination_reason="editorial_title_multiline")
         if _required_height(title, 11.39, 44) > 1.35 or _required_height(summary, 10.2, 22) > 3.8:
             return LayoutCandidate(path, False, elimination_reason="editorial_overflow")
-        return LayoutCandidate(path, True, base_score=0.88, anchor_box=(0.97, 1.75, 11.39, 1.15), score_breakdown={"clarity": 0.88})
+        return LayoutCandidate(path, True, base_score=0.91, anchor_box=(0.97, 1.75, 11.39, 1.15), score_breakdown={"clarity": 0.91})
 
     if path == "centered_title":
         return LayoutCandidate(path, True, base_score=0.82, anchor_box=(0.86, 0.8, 11.61, 1.6), score_breakdown={"clarity": 0.82})
@@ -361,6 +593,8 @@ def _propose_names(si: Any, idx: int, total: int, prev_si: Any, next_si: Any, ba
             names.append("photo_macro_detail")
         names.extend(["photo_hero_product", "photo_feature_spotlight", "photo_full_bleed"])
         return names[:3] if len(names) <= 3 else [names[0], names[1], names[2]]
+    if is_numeric_hero_title(si):
+        return ["giant_metric", "editorial_statement", "centered_title"]
     if si.metrics:
         if len(si.metrics) == 1 and not (si.points or si.specs):
             return ["giant_metric", "metric_callout", "stacked_copy"]
@@ -369,21 +603,29 @@ def _propose_names(si: Any, idx: int, total: int, prev_si: Any, next_si: Any, ba
         return ["metric_callout", "metric_strip", "split_feature", "stacked_copy"]
     if len(si.specs) >= 2 and not si.points:
         return ["technical_specification", "stacked_copy"]
+    if is_hero_cover(si, idx):
+        return ["hero_cover", "centered_title"]
+    if idx == total and not (si.points or si.specs or si.metrics):
+        return ["centered_close", "editorial_statement", "centered_title"]
+    if parse_ordered_steps(si.points) is not None and not si.specs and not si.metrics and not si.table and not si.assets:
+        return ["ordered_steps", "summary_grid", "split_feature", "stacked_copy"]
     if _is_structured_points(si):
         n_pts = len(si.points)
         primary = {2: "split_columns", 3: "column_trio", 4: "step_grid"}[n_pts]
-        return [primary, "numbered_steps", "stacked_copy"]
-    if idx == 1:
-        return ["centered_title", "editorial_statement"]
+        return [primary, "summary_grid", "stacked_copy"]
+    if is_contrast_pair(si):
+        return ["contrast_pair", "split_feature", "stacked_copy"]
+    if is_parallel_short_items(si):
+        return ["parallel_columns", "summary_grid", "split_feature"]
     if idx == total:
         return ["centered_close", "split_feature", "stacked_copy"]
     if 2 <= len(si.points) <= 4:
         if any(len(p) > 48 for p in si.points):
             return ["stacked_copy", "split_feature", "centered_title"]
-        return ["numbered_steps", "split_feature", "summary_grid", "stacked_copy"]
+        return ["summary_grid", "split_feature", "stacked_copy"]
     if si.summary and not si.points:
-        return ["split_feature", "editorial_statement", "centered_title"]
-    return ["stacked_copy", "split_feature", "centered_title"]
+        return ["editorial_statement", "split_feature", "centered_title"]
+    return ["centered_title", "stacked_copy", "split_feature"]
 
 
 def _midpoint_path_penalty(c_left: LayoutCandidate, c_right: LayoutCandidate, match: Any) -> float:
@@ -406,15 +648,17 @@ def _pair_score(
     match: Any,
 ) -> float:
     score = 0.0
-    # Reward genuine variation on non-comparison adjacent slides
+    fam_l = structural_family_for(c_left.render_path)
+    fam_r = structural_family_for(c_right.render_path)
+    # Reward genuine structural variation on non-comparison adjacent slides
     if c_left.render_path != c_right.render_path:
-        score += 0.24
+        score += 0.24 if fam_l != fam_r else 0.06
     else:
         # Repeat is acceptable only when both pages share comparable data/table axes
         if c_left.is_comparison and c_right.is_comparison:
             score += 0.04
         else:
-            score -= 0.36
+            score -= 0.40
     # Reward metric/comparison coordinate stability when quantity relays across boundary
     if match is not None and match.kind == "quantity":
         if c_left.metric_box and c_right.metric_box:
@@ -523,8 +767,10 @@ def select_deck_layouts(
             sa = ca.base_score
             if prev_c is not None:
                 sa += _pair_score(prev_c, ca, match_prev)
-            if prev_prev is not None and prev_c is not None and ca.render_path == prev_prev and ca.render_path == prev_c.render_path and not ca.is_comparison:
-                sa -= 0.45
+            if prev_prev is not None and prev_c is not None:
+                fa, fp, fpp = structural_family_for(ca.render_path), structural_family_for(prev_c.render_path), structural_family_for(prev_prev)
+                if fa == fp == fpp and not (ca.is_comparison and prev_c.is_comparison):
+                    sa -= 0.55
             if not feas_j:
                 if sa > best_val:
                     best_val, best_i = sa, ci
@@ -539,8 +785,10 @@ def select_deck_layouts(
                 for ck in feas_k[:3]:
                     cc = cand_lists[i + 2][ck]
                     sabc = sab + cc.base_score * 0.35 + _pair_score(cb, cc, match_jk) * 0.55
-                    if prev_c is None and ca.render_path == cb.render_path == cc.render_path and not ca.is_comparison:
-                        sabc -= 0.45
+                    if prev_c is None:
+                        fa, fb, fc = structural_family_for(ca.render_path), structural_family_for(cb.render_path), structural_family_for(cc.render_path)
+                        if fa == fb == fc and not (ca.is_comparison and cb.is_comparison and cc.is_comparison):
+                            sabc -= 0.55
                     if sabc > best_val:
                         best_val, best_i = sabc, ci
         chosen_idx[i] = best_i

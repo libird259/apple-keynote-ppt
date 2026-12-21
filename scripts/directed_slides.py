@@ -15,7 +15,15 @@ from pptx.util import Emu, Inches, Pt
 from . import prism, prism_focus, prism_glass
 from .crop_motion import classify, window
 from .exceptions import InvalidParameterError
-from .layout_candidates import distance_paced_duration_ms, select_deck_layouts
+from .layout_candidates import (
+    distance_paced_duration_ms,
+    is_contrast_pair,
+    is_numeric_hero_title,
+    is_parallel_short_items,
+    parse_lead_detail_points,
+    parse_ordered_steps,
+    select_deck_layouts,
+)
 from .layout_evidence import stamp_layout
 from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
@@ -358,12 +366,13 @@ class _Stage:
         c = self.content
         if len(c.specs) < 2 or c.metrics or c.points or any(not a.strip() or not b.strip() for a, b in c.specs):
             return False
-        label_w = min(3.55, max(1.85, max(_line_units(a) for a, _ in c.specs) * 20 / 70 + .14))
-        value_w = 11.39 - label_w - .34
+        max_pt = 24 if len(c.specs) <= 4 else 21
+        label_w = min(3.85, max(1.95, max(_line_units(a) for a, _ in c.specs) * max_pt / 70 + .16))
+        value_w = 11.39 - label_w - .36
         head = 1.06 if c.title else 0
         if c.title and _required_height(c.title, 11.39) > head:
             return False
-        for pt in range(21, 16, -1):
+        for pt in range(max_pt, 16, -1):
             intro = _required_height(c.summary, 11.39, pt) + .20 if c.summary else 0
             rows = [max(_required_height(a, label_w, pt), _required_height(b, value_w, pt)) + .12
                     for a, b in c.specs]
@@ -372,16 +381,16 @@ class _Stage:
                 break
         else:
             return False  # The full-width stack has more room for long values.
-        gap = min(.35, space / len(rows))
+        gap = min(.46 if len(c.specs) <= 4 else .35, space / len(rows))
         y = .51 + (space - gap * len(rows)) / 2
-        self.text((.97, y, 11.39, head), c.title, 39)
+        self.text((.97, y, 11.39, head), c.title, 40 if len(c.specs) <= 4 else 39)
         y += head
         if c.summary:
             self.text((.97, y, 11.39, intro), c.summary, pt, color=self.secondary, bold=False)
             y += intro
         for (label, value), h in zip(c.specs, rows):
             self.text((.97, y, label_w, h), label, pt, color=self.accent)
-            self.text((1.31 + label_w, y, value_w, h), value, pt, bold=False)
+            self.text((1.33 + label_w, y, value_w, h), value, pt, bold=False)
             y += h + gap
         self.render_path = "technical_specification"
         return True
@@ -487,21 +496,20 @@ class _Stage:
         if self.spec.phrase_actors:
             return False
 
-        step_re = re.compile(r"^([①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}(?:\.(?!\d)|[、)]))(\s*)(.+)$", re.DOTALL)
-        parsed = []
-        for raw in c.points:
-            if "\n" in raw:
-                return False
-            if "\u3000" in raw:
-                lead, body = raw.split("\u3000", 1)
-                if 1 <= len(lead.strip()) <= 18 and body.strip():
-                    parsed.append((lead, "\u3000", body))
+        lead_parsed = parse_lead_detail_points(c.points)
+        if lead_parsed is not None:
+            parsed = lead_parsed
+        else:
+            step_re = re.compile(r"^([①②③④⑤⑥⑦⑧⑨⑩]|\d{1,2}(?:\.(?!\d)|[、)]))(\s*)(.+)$", re.DOTALL)
+            parsed = []
+            for raw in c.points:
+                if "\n" in raw:
+                    return False
+                m = step_re.match(raw)
+                if m:
+                    parsed.append(m.groups())
                     continue
-            m = step_re.match(raw)
-            if m:
-                parsed.append(m.groups())
-                continue
-            return False
+                return False
 
         def draw_structured_item(box, lead, sep, body, pt):
             x, y, w, h = box
@@ -796,32 +804,165 @@ class _Stage:
         n_met = len(c.metrics)
         if n_met < 2:
             return False
-        y = 0.56
+        y = 0.62
         if c.title:
-            self.text((0.97, y, 11.4, 0.96), c.title, 38)
-            y += 1.18
-        col_gap = 0.42
+            self.text((0.97, y, 11.4, 0.96), c.title, 40)
+            y += 1.24
+        if c.summary:
+            sh_h = min(0.85, max(0.45, _required_height(c.summary, 11.4, 19) + 0.12))
+            self.text((0.97, y, 11.4, sh_h), c.summary, 19, color=self.secondary, bold=False)
+            y += sh_h + 0.24
+        col_gap = 0.48
         col_w = (11.4 - col_gap * (n_met - 1)) / n_met
+        paired_captions = len(c.points) == n_met and not c.specs
         for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
             cx = 0.97 + mi * (col_w + col_gap)
             self.deck.rect(self.slide, cx, y, col_w, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{mi}")
-            self.text((cx, y + 0.18, col_w, 1.55), m_txt, 58, key=m_key, color=self.accent)
+            self.text((cx, y + 0.22, col_w, 1.85), m_txt, 66, key=m_key, color=self.accent)
             self.metric_shapes[mi] = self.slide.shapes[-1]
-        by = y + 2.02
-        rows = ([c.summary] if c.summary else []) + list(c.points) + [f"{a}    {b}" for a, b in c.specs]
-        if rows:
-            avail = max(1.0, self.h - by - 0.55)
-            for pt in range(21, 11, -1):
-                hs = [_required_height(r, 11.4, pt) + 0.12 for r in rows]
-                if sum(hs) <= avail + 1e-6:
-                    break
-            else:
-                hs = [avail / len(rows)] * len(rows)
-                pt = 12
-            for line, lh in zip(rows, hs):
-                self.text((0.97, by, 11.4, lh), line, pt, color=self.secondary, bold=False)
-                by += lh + 0.08
+            if paired_captions:
+                cap_y = y + 2.18
+                cap_h = max(0.85, min(2.15, _required_height(c.points[mi], col_w, 22) + 0.35))
+                self.text((cx, cap_y, col_w, cap_h), c.points[mi], 22, color=self.secondary, bold=False)
+        if not paired_captions:
+            by = y + 2.16
+            rows = list(c.points) + [f"{a}    {b}" for a, b in c.specs]
+            if rows:
+                avail = max(1.0, self.h - by - 0.55)
+                for pt in range(21, 11, -1):
+                    hs = [_required_height(r, 11.4, pt) + 0.12 for r in rows]
+                    if sum(hs) <= avail + 1e-6:
+                        break
+                else:
+                    hs = [avail / len(rows)] * len(rows)
+                    pt = 12
+                for line, lh in zip(rows, hs):
+                    self.text((0.97, by, 11.4, lh), line, pt, color=self.secondary, bold=False)
+                    by += lh + 0.08
         self.render_path = "metric_compare"
+        return True
+
+    def render_hero_cover(self):
+        c = self.content
+        title = c.title.strip()
+        if not title or c.assets or c.table or c.specs or c.metrics:
+            return False
+        has_pts = 2 <= len(c.points) <= 4
+        if not has_pts and not c.summary:
+            self.text((1.0, 2.35, 11.333, 2.65), title, 72, center=True)
+            self.render_path = "hero_cover"
+            return True
+        if not has_pts:
+            # Keep exactly 2 shapes when only title + summary exist
+            self.text((1.0, 1.85, 11.333, 2.35), title, 68, center=True)
+            self.text((1.4, 4.35, 10.533, 1.55), c.summary, 24, color=self.secondary, bold=False, center=True)
+            self.render_path = "hero_cover"
+            return True
+        top_y = 1.45 if c.summary else 1.85
+        self.text((1.0, top_y, 11.333, 2.15), title, 72, center=True)
+        bar_y = top_y + 2.35
+        if c.summary:
+            sh_h = min(1.05, max(0.55, _required_height(c.summary, 9.8, 22) + 0.16))
+            self.text((1.76, bar_y - 0.12, 9.8, sh_h), c.summary, 22, color=self.secondary, bold=False, center=True)
+            bar_y += sh_h + 0.18
+        n = len(c.points)
+        span_w = 9.6 if n <= 3 else 10.8
+        start_x = (self.w - span_w) / 2
+        self.deck.rect(self.slide, start_x, bar_y, span_w, 0.03, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_cover")
+        col_w = span_w / n
+        for i, pt_txt in enumerate(c.points):
+            cx = start_x + i * col_w
+            self.text((cx + 0.14, bar_y + 0.24, col_w - 0.28, 0.95), pt_txt, 26, color=self.secondary, bold=True, center=True)
+        self.render_path = "hero_cover"
+        return True
+
+    def render_parallel_columns(self):
+        c = self.content
+        if not is_parallel_short_items(c):
+            return False
+        n = len(c.points)
+        self.text((0.97, 0.72, 11.4, 1.15), c.title, 42)
+        gap = 0.48
+        col_w = (11.4 - gap * (n - 1)) / n
+        rule_y = 2.95
+        for i, line in enumerate(c.points):
+            cx = 0.97 + i * (col_w + gap)
+            self.deck.rect(self.slide, cx, rule_y, col_w, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+            self.text((cx, rule_y + 0.28, col_w, 2.25), line, 36 if n <= 3 else 30, bold=True)
+        self.render_path = "parallel_columns"
+        return True
+
+    def render_contrast_pair(self):
+        c = self.content
+        if not is_contrast_pair(c):
+            return False
+        self.text((0.97, 0.68, 11.4, 1.15), c.title, 42)
+        cw = 5.32
+        gap = 0.76
+        mid_x = 0.97 + cw + gap / 2
+        self.deck.rect(self.slide, mid_x - 0.015, 2.55, 0.03, 3.05, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_mid")
+        for i, line in enumerate(c.points):
+            cx = 0.97 + i * (cw + gap)
+            self.text((cx, 2.45, cw, 3.25), line, 30, bold=True)
+        self.render_path = "contrast_pair"
+        return True
+
+    def render_ordered_steps(self, *, rendered_name="ordered_steps"):
+        c = self.content
+        parsed = parse_ordered_steps(c.points)
+        if not parsed or not c.title.strip():
+            return False
+        n = len(parsed)
+        self.text((0.97, 0.60, 11.4, 1.10), c.title, 40)
+        y_top = 1.82
+        if c.summary:
+            sh_h = min(0.78, max(0.45, _required_height(c.summary, 11.4, 19) + 0.10))
+            self.text((0.97, y_top, 11.4, sh_h), c.summary, 19, color=self.secondary, bold=False)
+            y_top += sh_h + 0.25
+        else:
+            y_top = 2.48
+        gap = 0.44
+        col_w = (11.4 - gap * (n - 1)) / n
+        for i, (badge, body) in enumerate(parsed):
+            cx = 0.97 + i * (col_w + gap)
+            self.deck.rect(self.slide, cx, y_top, col_w, 0.035, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+            badge_pt = 36 if len(badge) <= 4 else 28
+            self.text((cx, y_top + 0.22, col_w, 0.95), badge, badge_pt, color=self.accent, bold=True)
+            self.text((cx, y_top + 1.28, col_w, 2.45), body, 24 if n <= 3 else 20, bold=False)
+        self.render_path = rendered_name
+        return True
+
+    def render_summary_grid(self):
+        c = self.content
+        n = len(c.points)
+        if not (2 <= n <= 4 and c.title.strip()):
+            return False
+        self.text((0.86, 0.58, 11.7, 1.2), c.title, 41)
+        if c.summary:
+            self.text((0.86, 1.8, 11.6, 0.75), c.summary, 19, color=self.secondary, bold=False)
+        rows = math.ceil(n / 2)
+        stride = 4.22 / rows
+        for i, line in enumerate(c.points):
+            x = 0.86 + (i % 2) * 6
+            y = 2.73 + (i // 2) * stride
+            width = 11.5 if n == 3 and i == 2 else 5.5
+            self.deck.rect(self.slide, x, y, width, 0.025, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{i}")
+            self.text((x, y + 0.08, width, stride - 0.22), line, 29)
+        self.render_path = "summary_grid"
+        return True
+
+    def render_centered_close(self):
+        c = self.content
+        if not (c.points or c.summary or c.metrics or c.specs):
+            self.text((1.1, 2.25, 11.13, 2.85), c.title, 64, center=True)
+        else:
+            self.copy(1.1, 0.85, 11.13, 5.8, center=True, size=56)
+        self.render_path = "centered_close"
+        return True
+
+    def render_centered_title(self):
+        self.copy(0.86, 0.8, 11.61, 5.9, center=True, size=56)
+        self.render_path = "centered_title"
         return True
 
     def render_metric_strip(self):
@@ -879,11 +1020,39 @@ class _Stage:
                 self.spec.layout = pref.removeprefix("photo_")
             self.photos()
             return self
+        if pref == "hero_cover" and self.render_hero_cover():
+            return self
+        if pref == "parallel_columns" and self.render_parallel_columns():
+            return self
+        if pref == "contrast_pair" and self.render_contrast_pair():
+            return self
+        if pref == "ordered_steps" and self.render_ordered_steps(rendered_name="ordered_steps"):
+            return self
+        if pref == "numbered_steps" and self.render_ordered_steps(rendered_name="numbered_steps"):
+            return self
+        if pref == "summary_grid" and self.render_summary_grid():
+            return self
+        if pref in ("split_columns", "column_trio", "step_grid") and self.structured_points():
+            return self
+        if pref == "technical_specification" and self.spec_rows():
+            return self
+        if pref == "centered_close" and self.render_centered_close():
+            return self
+        if pref == "centered_title" and self.render_centered_title():
+            return self
         if pref == "metric_callout" and self.render_metric_callout():
             return self
         if pref == "metric_compare" and self.render_metric_compare():
             return self
         if pref == "metric_strip" and self.render_metric_strip():
+            return self
+        if pref == "giant_metric" and is_numeric_hero_title(c):
+            if c.summary:
+                self.text((0.85, 1.55, 11.63, 2.55), c.title.strip(), 112, color=self.accent, center=True)
+                self.text((1.76, 4.32, 9.8, 1.75), c.summary, 25, color=self.secondary, bold=False, center=True)
+            else:
+                self.text((0.85, 2.25, 11.63, 2.85), c.title.strip(), 116, color=self.accent, center=True)
+            self.render_path = "giant_metric"
             return self
         if pref == "giant_metric" and len(c.metrics) == 1 and not (c.points or c.specs):
             if _required_height(c.summary, 10.41) <= 1.3 and _required_height(c.title, 11.63) <= 1.27:
@@ -911,10 +1080,10 @@ class _Stage:
         if pref == "editorial_statement" and c.title.strip() and not (c.points or c.metrics or c.specs or c.table or c.assets):
             self.text((0.97, 1.75, 11.39, 1.15), c.title, 44)
             self.deck.rect(self.slide, 0.97, 3.02, 2.20, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_0")
-            self.text((0.97, 3.30, 10.20, 3.10), c.summary, 22, color=self.secondary, bold=False)
+            self.text((0.97, 3.30, 10.20, 3.10), c.summary, 24, color=self.secondary, bold=False)
             self.render_path = "editorial_statement"
             return self
-        if pref == "stacked_copy" and (c.specs or c.points or c.metrics):
+        if pref == "stacked_copy":
             self.copy(0.97, 0.48, 11.39, 6.54, size=39)
             self.render_path = "stacked_copy"
             return self

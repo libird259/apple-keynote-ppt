@@ -181,6 +181,7 @@ def audit_visual(
         crops_dir = odir / "visual_crops"
         crops_dir.mkdir(parents=True, exist_ok=True)
 
+    text_balance: list[dict[str, Any]] = []
     for idx, (sl, png_path) in enumerate(zip(prs.slides, pngs)):
         snum = idx + 1
         with Image.open(png_path) as im:
@@ -204,6 +205,12 @@ def audit_visual(
 
         flat = flatten_slide_shapes(sl)
         col_xs: list[float] = []
+        vis_text_boxes: list[tuple[float, float, float, float, str]] = []
+        has_media_or_table = any(
+            (f.is_picture or getattr(f.shape, "has_table", False) or getattr(f.shape, "has_chart", False))
+            and f.x + f.w > 0 and f.x < sw and f.y + f.h > 0 and f.y < sh
+            for f in flat
+        )
 
         for f in flat:
             # Reject fully staged text before clamping to a four-pixel sample.
@@ -220,6 +227,8 @@ def audit_visual(
             if px1 <= 0 or px0 >= pw or py1 <= 0 or py0 >= ph:
                 continue
             col_xs.append(f.x)
+            if txt and not f.name.startswith(("!!foot", "foot", "num")):
+                vis_text_boxes.append((f.x, f.y, f.x + f.w, f.y + f.h, f.name))
 
             # 2. Min font size & CJK orphan check
             run_sizes = []
@@ -294,6 +303,45 @@ def audit_visual(
                 )
                 break
 
+        # 6. Pure-text spatial balance & corner crowding check
+        if vis_text_boxes and not has_media_or_table:
+            ux0 = max(0.0, min(b[0] for b in vis_text_boxes))
+            uy0 = max(0.0, min(b[1] for b in vis_text_boxes))
+            ux1 = min(sw, max(b[2] for b in vis_text_boxes))
+            uy1 = min(sh, max(b[3] for b in vis_text_boxes))
+            x_cov = max(0.0, ux1 - ux0) / max(1e-6, sw)
+            y_cov = max(0.0, uy1 - uy0) / max(1e-6, sh)
+            tot_area = sum(max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1]) for b in vis_text_boxes)
+            area_ratio = tot_area / max(1e-6, sw * sh)
+            wsum = sum(max(0.05, (b[2] - b[0]) * (b[3] - b[1])) for b in vis_text_boxes)
+            cx = sum(((b[0] + b[2]) / 2.0) * max(0.05, (b[2] - b[0]) * (b[3] - b[1])) for b in vis_text_boxes) / wsum / sw
+            cy = sum(((b[1] + b[3]) / 2.0) * max(0.05, (b[2] - b[0]) * (b[3] - b[1])) for b in vis_text_boxes) / wsum / sh
+            text_balance.append({
+                "slide": snum,
+                "text_count": len(vis_text_boxes),
+                "x_coverage": round(x_cov, 3),
+                "y_coverage": round(y_cov, 3),
+                "area_ratio": round(area_ratio, 3),
+                "centroid_x": round(cx, 3),
+                "centroid_y": round(cy, 3),
+                "ink_ratio": round(ink_ratio, 4),
+            })
+            in_left_top = ux1 <= sw * 0.52 and uy1 <= sh * 0.62
+            in_right_top = ux0 >= sw * 0.48 and uy1 <= sh * 0.62
+            off_center_narrow = abs(cx - 0.5) > 0.24 and x_cov < 0.42
+            if len(vis_text_boxes) >= 2 and (in_left_top or in_right_top or off_center_narrow):
+                findings.append(
+                    AuditFinding(
+                        2,
+                        "TEXT_CORNER_CROWDING",
+                        "warning",
+                        "heuristic",
+                        snum,
+                        f"Slide {snum:02d}: pure-text content is crowded into one side/corner (x_cov={x_cov:.0%}, y_cov={y_cov:.0%}, cx={cx:.2f}).",
+                        shapes=[b[4] for b in vis_text_boxes],
+                    )
+                )
+
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = sum(1 for f in findings if f.severity == "warning")
     return {
@@ -304,6 +352,7 @@ def audit_visual(
         "png_count": len(pngs),
         "png_files": [str(path) for path in pngs],
         "contact_sheets": contact_sheets,
+        "text_balance": text_balance,
         "errors": errors,
         "warnings": warnings,
         "passed": errors == 0,
