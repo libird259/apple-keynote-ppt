@@ -12,6 +12,7 @@ import hashlib
 import math
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -62,8 +63,8 @@ _QTY_RE = re.compile(
     r"(\d+(?:\.\d+)?)"
     r"\s*"
     r"(%|％|℃|°[CcFfKk]|"
-    r"(?:kW|MW|GW|mW|W|kWh|MWh|kV|mV|V|mA|A|kPa|MPa|Pa|Hz|kHz|MHz|GHz|ms|min|hr|kg|mg|g|km|cm|mm|m|dB|RPM|rpm|s|h)|"
-    r"[A-Z][a-z]?(?:[A-Z0-9\u2080-\u2089]*[a-z]?)*|"
+    r"(?:kW|MW|GW|mW|W|kWh|MWh|kV|mV|V|mA|A|kPa|MPa|Pa|Hz|kHz|MHz|GHz|seconds?|secs?|ms|min|hr|kg|mg|g|km|cm|mm|m|dB|RPM|rpm|s|h)|"
+    r"[A-Z][A-Za-z0-9\u2080-\u2089]*|"
     r"秒|毫秒|分钟|小时|斗|份|层|枚|台|次|个|条|项|组|页|天|年|度|米|厘米|毫米|克|千克|吨|升|倍)?"
     r"(?![A-Za-z0-9_\u2080-\u2089])"
 )
@@ -100,9 +101,6 @@ def _norm_unit(raw_unit: str) -> str:
         return ""
     if u in _UNIT_ALIASES:
         return _UNIT_ALIASES[u]
-    low = u.lower()
-    if low in _UNIT_ALIASES:
-        return _UNIT_ALIASES[low]
     return u
 
 
@@ -326,8 +324,8 @@ def _extract_short_phrases(si: Any) -> list[tuple[str, int, str]]:
 
 def _score_quantity_pair(lq: QuantityMention, rq: QuantityMention) -> tuple[bool, float, str]:
     """Validate whether two QuantityMentions refer to the same physical/reported quantity."""
-    # Exact numeric match within floating tolerance
-    if abs(lq.value - rq.value) > 1e-6:
+    # Compare the written numbers exactly, even below float resolution.
+    if Decimal(_QTY_RE.match(lq.raw)[1]) != Decimal(_QTY_RE.match(rq.raw)[1]):
         if lq.unit and lq.unit == rq.unit:
             return False, 0.0, f"same_unit_diff_value({lq.raw}!={rq.raw})"
         return False, 0.0, "diff_value"

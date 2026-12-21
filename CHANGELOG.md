@@ -2,6 +2,13 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.4.0] CADENCE · 2026-12-21
+
+- Match quantities and technical terms across fields. Reuse standalone text for motion and skip a preview when no clear space remains.
+- Choose layouts across neighboring slides. Preserve specifications in comparisons and native editable tables. Keep positional SlideInput calls compatible and reject unsupported table combinations or overflow explicitly.
+- Stage distinct photos independently and audit decorative motion, isolated jumps and partial video coverage. Preserve manual navigation and the 36-transition catalog.
+- Some transitions still use fades. Verify playback in the target player. Editing linked copies still requires running sync after saving.
+
 ## [3.3.1] RELAY · 2026-12-19
 
 - Refresh linked headings, previews, off-slide copies and chart bars in a new file after an edit. Protect conflicting manual changes. A plain PPTX requires an explicit sync after saving in PowerPoint.

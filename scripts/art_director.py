@@ -24,7 +24,6 @@ class SlideInput:
     points: list[str] = field(default_factory=list)
     metrics: list[str] = field(default_factory=list)
     specs: list[tuple[str, str]] = field(default_factory=list)
-    table: list[list[str]] = field(default_factory=list)
     assets: list[str] = field(default_factory=list)
     content_kind: str = "auto"  # auto | cover | problem | mechanism | architecture | data | specs | device | comparison | timeline | summary | closing
     must_be_static: bool = False
@@ -46,6 +45,8 @@ class SlideInput:
     ui_pace: float = 1.0
     relay_scan: tuple[float, float, float, float] | None = None  # normalized x, y, width, height
     relay_turn: tuple[float, float] | None = None  # native yaw, pitch in degrees
+
+    table: list[list[str]] = field(default_factory=list)
 
     def _normalized(self, index):
         """Clean pasted line endings without modifying the caller's data."""
@@ -76,6 +77,10 @@ class SlideInput:
         ):
             raise InvalidParameterError(f"Slide {index}: table must be a list of string rows")
         norm_table = [[text(str(cell), "table") for cell in row] for row in self.table]
+        if norm_table and not any(v.strip() for row in norm_table for v in row):
+            raise InvalidParameterError(f"Slide {index}: table needs nonempty cells")
+        if norm_table and (self.series or self.assets or self.text_motion):
+            raise InvalidParameterError(f"Slide {index}: put the table and pictures, chart or animated title on separate slides")
         return replace(
             self,
             series=[(text(k, "series"), v) for k, v in self.series],

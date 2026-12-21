@@ -150,8 +150,10 @@ def _check_candidate(
             return LayoutCandidate(path, False, elimination_reason="title_overflow_table_focus")
         if summary and not _fits_box(summary, 11.4, 1.5, 13):
             return LayoutCandidate(path, False, elimination_reason="summary_overflow_table_focus")
-        tbl_h = sh - 0.95 - head_h - intro_h - met_h - (0.55 if points else 0.0)
-        ok, reason = _check_table_feasible(table, 11.4, max(1.0, tbl_h))
+        footer = "  ·  ".join(points + [f"{a}    {b}" for a, b in specs])
+        foot_h = _required_height(footer, 11.4, 12) + 0.34 if footer else 0.42
+        tbl_h = sh - 0.45 - head_h - intro_h - met_h - foot_h
+        ok, reason = _check_table_feasible(table, 11.4, tbl_h)
         if not ok:
             return LayoutCandidate(path, False, elimination_reason=reason)
         return LayoutCandidate(
@@ -166,15 +168,15 @@ def _check_candidate(
         n_cols = max((len(r) for r in table), default=0)
         if n_cols > 3:
             return LayoutCandidate(path, False, elimination_reason=f"too_many_cols_for_split({n_cols})")
-        left_w, right_w = 4.35, 7.25
+        left_w, right_w = 4.35, 7.20
         if title and not _fits_box(title, left_w, 1.8, 18):
             return LayoutCandidate(path, False, elimination_reason="title_overflow_table_split")
-        extra_lines = ([summary] if summary else []) + points
+        extra_lines = ([summary] if summary else []) + points + [f"{a}    {b}" for a, b in specs]
         if extra_lines and not _fits_box("\n".join(extra_lines), left_w, 2.75, 12):
             return LayoutCandidate(path, False, elimination_reason="copy_overflow_table_split")
         if metrics and not all(_token_intact_in_width(m, left_w, 28) for m in metrics):
             return LayoutCandidate(path, False, elimination_reason="metric_token_wrap_table_split")
-        ok, reason = _check_table_feasible(table, right_w, sh - 1.25)
+        ok, reason = _check_table_feasible(table, right_w, sh - 1.40)
         if not ok:
             return LayoutCandidate(path, False, elimination_reason=reason)
         return LayoutCandidate(
@@ -216,7 +218,7 @@ def _check_candidate(
             return LayoutCandidate(path, False, elimination_reason="metric_token_wrap_compare")
         if title and not _fits_box(title, 11.4, 1.0, 22):
             return LayoutCandidate(path, False, elimination_reason="title_overflow_metric_compare")
-        body_lines = ([summary] if summary else []) + points
+        body_lines = ([summary] if summary else []) + points + [f"{a}    {b}" for a, b in specs]
         if body_lines and sum(_required_height(ln, 11.4, 15) + 0.10 for ln in body_lines) > 2.8:
             return LayoutCandidate(path, False, elimination_reason="body_overflow_metric_compare")
         return LayoutCandidate(

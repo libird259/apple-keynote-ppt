@@ -130,4 +130,3 @@ plan = ArtDirector().design(
 - Every slide records `layout_candidates`, `rendered_layout`, and `layout_selection_note` on `plan.slides[*]`.
 - Cross-slide semantic matching (`scripts/semantic_relay.py`) prioritizes: (1) exact same quantity + unit + compatible role, (2) shared source image SHA-1, (3) whole-token chemical formula or technical symbol (never confusing `CO` with `CO₂` or `Fe` with `Fe₂O₃`), (4) separate outgoing/incoming picture actors for distinct dominant photos, and (5) unambiguous phrase continuity.
 - `SlideInput.table` renders as a real editable native PowerPoint table (`>= 12pt`), never rasterized or cloned via text-box staging.
-

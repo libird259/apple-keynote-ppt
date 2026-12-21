@@ -8,7 +8,7 @@ description: >-
   适用于苹果发布会风格 PPT、软件演示、答辩、已有演示文稿的转场优化和质量检查。
 license: MIT
 metadata:
-  version: "3.3.1"
+  version: "3.4.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 
@@ -28,6 +28,11 @@ Run Python from the skill root. If multiple copies exist, check `scripts.__file_
 | Defense, research report or competition | Use `occasion="academic_defense"` for a defense or `product_type="research"` for a report. | Check the [heading handoffs and panel pans](./references/art_direction.md#report-motion). Set `reduced_motion=True` for quiet fades. |
 
 For an audit alone, skip generation and go straight to verification.
+
+For reports, keep quantities with their units and roles. Put values in `metrics`,
+label/value pairs in `specs` and rows including the header in `table`. Separate
+tables from images, chart series and animated titles. Split overcrowded tables.
+Check each boundary in playback, including any fades and partial video coverage.
 
 ## Build and deliver
 

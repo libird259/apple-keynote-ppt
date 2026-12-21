@@ -55,4 +55,3 @@ def test_text_only_match_on_changed_dominant_images(tmp_path):
                if f["code"] == "TEXT_ONLY_MORPH_OVER_IMAGE_CHANGE"]
     assert flagged == [2]
     assert "Morph 3 · Fade 0" in (tmp_path / "qa/qa_report.md").read_text(encoding="utf8")
-

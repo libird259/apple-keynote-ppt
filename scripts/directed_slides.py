@@ -591,8 +591,8 @@ class _Stage:
             return None
         col_w = w / n_cols
         pad_w = max(0.3, col_w - 0.18)
-        chosen_pt = 12
-        row_hs = [0.46] * n_rows
+        if col_w < 1.35:
+            raise InvalidParameterError("Table columns are too narrow. Split this table.")
         for pt in range(16, 11, -1):
             rhs = [
                 max(0.42, max((_required_height(str(r[ci]) if ci < len(r) else "", pad_w, pt) + 0.16) for ci in range(n_cols)))
@@ -602,7 +602,9 @@ class _Stage:
                 chosen_pt = pt
                 row_hs = rhs
                 break
-        total_h = min(h, max(sum(row_hs), 0.42 * n_rows))
+        else:
+            raise InvalidParameterError("Table exceeds the available space at 12 pt. Split this table.")
+        total_h = sum(row_hs)
         scale_h = total_h / sum(row_hs) if sum(row_hs) > 0 else 1.0
         gf = self.slide.shapes.add_table(n_rows, n_cols, Inches(x), Inches(y), Inches(w), Inches(total_h))
         gf.name = f"table_s{self.spec.slide_index}"
@@ -683,36 +685,40 @@ class _Stage:
         c = self.content
         if not c.table:
             return False
+        details = list(c.points) + [f"{a}    {b}" for a, b in c.specs]
         if split and max((len(r) for r in c.table), default=0) <= 3:
+            pending = []
             lx, lw = 0.78, 4.35
             y = 0.68
             if c.title:
                 th = min(1.55, max(0.85, _required_height(c.title, lw, 30) + 0.14))
-                self.text((lx, y, lw, th), c.title, 34)
+                pending.append(((lx, y, lw, th), c.title, 34, None, None))
                 y += th + 0.14
             for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
                 mh = min(1.30, max(0.72, _required_height(m_txt, lw, 44) + 0.12))
-                self.text((lx, y, lw, mh), m_txt, 48, key=m_key, color=self.accent)
-                self.metric_shapes[mi] = self.slide.shapes[-1]
+                pending.append(((lx, y, lw, mh), m_txt, 48, mi, m_key))
                 y += mh + 0.10
-            text_rows = ([c.summary] if c.summary else []) + list(c.points)
+            text_rows = ([c.summary] if c.summary else []) + details
             if text_rows:
-                avail_t = max(0.8, (self.h - 0.52) - y)
+                avail_t = self.h - 0.52 - y
                 for cand_pt in range(17, 11, -1):
-                    r_hs = [_required_height(ln, lw, cand_pt) + 0.08 for ln in text_rows]
+                    r_hs = [max(0.32, _required_height(ln, lw, cand_pt) + 0.08) + 0.04 for ln in text_rows]
                     if sum(r_hs) <= avail_t + 1e-6:
                         break
                 else:
-                    cand_pt = 12
-                    r_hs = [_required_height(ln, lw, 12) + 0.06 for ln in text_rows]
-                    # If left column truly overflows even at 12pt, drop back to full-width table_focus
-                    if sum(r_hs) > avail_t + 0.05:
-                        split = False
-                if split:
+                    split = False
+            if split and y <= self.h - 0.52:
+                # Commit the split layout only after copy fits, so fallback leaves no duplicates.
+                for box, label, size, idx, key in pending:
+                    if idx is None:
+                        self.text(box, label, size)
+                    else:
+                        self.text(box, label, size, key=key, color=self.accent)
+                        self.metric_shapes[idx] = self.slide.shapes[-1]
+                if text_rows:
                     for ln, rh in zip(text_rows, r_hs):
-                        self.text((lx, y, lw, max(0.32, rh)), ln, cand_pt, color=self.secondary, bold=False)
-                        y += rh + 0.04
-            if split:
+                        self.text((lx, y, lw, rh - 0.04), ln, cand_pt, color=self.secondary, bold=False)
+                        y += rh
                 self._draw_native_table(5.38, 0.72, 7.20, self.h - 1.40)
                 self.render_path = "table_split"
                 return True
@@ -734,7 +740,7 @@ class _Stage:
                 self.text((mx, y, col_w, 0.68), m_txt, 32, key=m_key, color=self.accent)
                 self.metric_shapes[mi] = self.slide.shapes[-1]
             y += 0.76
-        pt_line = "  ·  ".join(c.points) if c.points else ""
+        pt_line = "  ·  ".join(details)
         pt_font = 14
         pt_h = 0.0
         if pt_line:
@@ -744,7 +750,7 @@ class _Stage:
                 if self.h - y - need - 0.34 >= 1.55:
                     break
         foot_reserve = (pt_h + 0.26) if pt_line else 0.42
-        tbl_h = max(1.4, self.h - y - foot_reserve)
+        tbl_h = self.h - y - foot_reserve
         self._draw_native_table(0.97, y, 11.4, tbl_h)
         if pt_line:
             pt_y = min(self.h - pt_h - 0.18, y + tbl_h + 0.14)
@@ -802,7 +808,7 @@ class _Stage:
             self.text((cx, y + 0.18, col_w, 1.55), m_txt, 58, key=m_key, color=self.accent)
             self.metric_shapes[mi] = self.slide.shapes[-1]
         by = y + 2.02
-        rows = ([c.summary] if c.summary else []) + list(c.points)
+        rows = ([c.summary] if c.summary else []) + list(c.points) + [f"{a}    {b}" for a, b in c.specs]
         if rows:
             avail = max(1.0, self.h - by - 0.55)
             for pt in range(21, 11, -1):
@@ -978,7 +984,7 @@ def _validate(items):
                 raise InvalidParameterError(f"Slide {i}: relay_turn needs finite yaw and pitch angles")
         if c.content_kind.lower().strip() == "interface" and (len(c.assets) != 1 or c.series):
             raise InvalidParameterError("An interface slide needs exactly one screenshot")
-        if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics]):
+        if not any([c.title.strip(), c.summary.strip(), c.assets, c.series, c.points, c.specs, c.metrics, c.table]):
             raise InvalidParameterError(f"Slide {i} has no content")
         if c.content_kind.lower().strip() == "handoff" and (
             len(c.assets) != 2 or Path(c.assets[0]).resolve() == Path(c.assets[1]).resolve() or c.series
@@ -1155,9 +1161,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 cy_c = max(0.14, min(stage.h - ch - 0.14, cy))
                 if not _overlaps_any(cx_c, cy_c, cw, ch, pad=0.01):
                     return (cx_c, cy_c, cw, ch)
-        cy = 0.14 if preferred_top else stage.h - ch - 0.12
-        cx = (stage.w - cw - 0.62) if align_right else 0.62
-        return (cx, cy, cw, ch)
+        return None
 
     def try_metric_or_entity_relay(left, right, a, b, match):
         """Relay a verified shared quantity (value+unit+role) or whole-token entity across pages."""
@@ -1180,6 +1184,25 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         l_src_sh = left.metric_shapes.get(match.left_index) if (is_qty and match.left_field == "metrics") else None
         r_src_sh = right.metric_shapes.get(match.right_index) if (is_qty and match.right_field == "metrics") else None
 
+        def sole_text(shapes):
+            hits = [sh for sh in shapes if sh.has_text_frame and sh.text.strip() == tok]
+            return hits[0] if len(hits) == 1 else None
+
+        # A standalone value in ordinary copy is already a usable actor.
+        if l_src_sh is None:
+            l_src_sh = sole_text(a)
+        if r_src_sh is None:
+            r_src_sh = sole_text(b)
+        # Reserve both slots before changing either page. Never cover existing text.
+        slots = {}
+        for stage, src, other, top in ((left, l_src_sh, r_src_sh, False), (right, r_src_sh, l_src_sh, True)):
+            if src is None:
+                label = (other.text.strip() or tok) if other is not None else tok
+                box = _clear_chip_box(stage, label, align_right=True, preferred_top=top)
+                if box is None:
+                    return None
+                slots[id(stage)] = box
+
         # Never rename a shape that already participates in a replica binding!
         l_bound = l_src_sh is not None and read_binding(l_src_sh) is not None
         r_bound = r_src_sh is not None and read_binding(r_src_sh) is not None
@@ -1201,8 +1224,8 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         used_l_ids: set[int] = set()
         used_r_ids: set[int] = set()
 
-        def _make_chip(stage, label_txt, *, align_right=False, preferred_top=False):
-            box = _clear_chip_box(stage, label_txt, align_right=align_right, preferred_top=preferred_top)
+        def _make_chip(stage, label_txt):
+            box = slots[id(stage)]
             stage.text(box, label_txt, 24, key=relay_key, color=stage.accent)
             return stage.slide.shapes[-1]
 
@@ -1227,7 +1250,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         elif r_src_sh is not None:
             _adopt(right, r_src_sh)
             chip_txt = r_src_sh.text.strip() or tok
-            l_chip = _make_chip(left, chip_txt, align_right=True, preferred_top=False)
+            l_chip = _make_chip(left, chip_txt)
             bind_preview_replica(
                 r_src_sh,
                 l_chip,
@@ -1241,7 +1264,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         elif l_src_sh is not None:
             _adopt(left, l_src_sh)
             chip_txt = l_src_sh.text.strip() or tok
-            r_chip = _make_chip(right, chip_txt, align_right=True, preferred_top=True)
+            r_chip = _make_chip(right, chip_txt)
             bind_preview_replica(
                 l_src_sh,
                 r_chip,
@@ -1253,8 +1276,8 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             used_l_ids.add(int(l_src_sh.shape_id))
             moved_keys.append(relay_key)
         else:
-            l_chip = _make_chip(left, tok, align_right=True, preferred_top=False)
-            r_chip = _make_chip(right, tok, align_right=True, preferred_top=True)
+            l_chip = _make_chip(left, tok)
+            r_chip = _make_chip(right, tok)
             ensure_source_binding(r_chip)
             bind_preview_replica(
                 r_chip,
