@@ -1,8 +1,8 @@
 # PRISM · Apple Keynote PPT
 
-**Release 3.4.1** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
+**Release 3.5.0** · [PRISM guide](./references/prism.md) · [Aura demo](./examples/prism/build_prism.py)
 
-[Runtime ZIP](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.1/apple-keynote-ppt-v3.4.1-runtime.zip) · [Optional examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.1/apple-keynote-ppt-v3.4.1-examples.zip) · [Checksums](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.4.1/SHA256SUMS.txt)
+[Runtime ZIP](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.5.0/apple-keynote-ppt-v3.5.0-runtime.zip) · [Optional examples](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.5.0/apple-keynote-ppt-v3.5.0-examples.zip) · [Checksums](https://github.com/libird259/apple-keynote-ppt/releases/download/v3.5.0/SHA256SUMS.txt)
 
 **RELAY maintenance update** · Edit the visible source and save, then run `python -m scripts.qa_runner deck.pptx --auto-fix --out-dir synced` or drop the file on [sync_deck.cmd](./scripts/sync_deck.cmd) on Windows. Check the reported copy and any conflicts before presenting. This release also improves report choreography and scrolling screenshots. The AeroCore showcase below was recorded with v3.3.0.
 
@@ -99,7 +99,9 @@ The first four slides use six individually replaceable Blender renders from one 
 
 The full showcase has 19 visible handoffs in 19 content transitions and a longest uninterrupted run of five slides. Entries and exits alone do not qualify. These measurements describe geometry. The product and readings are illustrative. See [validation notes](./docs/validation-2.1.1.md).
 
-## Key Capabilities in v3.4.1
+## Key Capabilities in v3.5.0
+
+**MOTIF** uses content and recent motion to stage numeric handoffs, columns, steps and picture changes in `from_brief`. The audit flags repeated page sweeps and uniform timing. The explicit catalog retains all 36 transitions. Automatic selection uses a compatible subset.
 
 **FOLIO** distinguishes text covers, parallel items, ordered steps, comparisons and closing statements. Default briefs support text handoffs and stable image identity across slides. Check playback. Quiet modes and unsupported boundaries can still fade.
 
@@ -225,7 +227,7 @@ python -m pip install -e "$HOME\.codex\skills\apple-keynote-ppt"
 <details>
 <summary>Manual ZIP Install, Update & Uninstall</summary>
 
-- **Manual ZIP**: Download `apple-keynote-ppt-v3.4.1-runtime.zip` from [Release v3.4.1](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.4.1), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
+- **Manual ZIP**: Download `apple-keynote-ppt-v3.5.0-runtime.zip` from [Release v3.5.0](https://github.com/libird259/apple-keynote-ppt/releases/tag/v3.5.0), verify `SHA256SUMS.txt`, extract into your skills directory, and run `pip install -e .`.
 - **Update**: `git pull --ff-only`.
 - **Uninstall**: Delete the `apple-keynote-ppt` directory.
 

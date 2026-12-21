@@ -8,7 +8,7 @@ description: >-
   适用于苹果发布会风格 PPT、软件演示、答辩、已有演示文稿的转场优化和质量检查。
 license: MIT
 metadata:
-  version: "3.4.1"
+  version: "3.5.0"
   compatibility: "Codex, Claude Code, Antigravity; Python >= 3.10"
 ---
 

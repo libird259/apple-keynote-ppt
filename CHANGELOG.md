@@ -2,6 +2,13 @@
 
 All notable changes to `apple-keynote-ppt` are documented in this file.
 
+## [3.5.0] MOTIF · 2026-12-21
+
+- Select native motion for brief-driven text, step groups, photos and tables using layout, semantic matches and recent transitions. Keep the 36-effect catalog and explicit workflows.
+- Relay eligible single-line quantities between inline copy and a headline. Sync edits through the visible preview to the next offstage replica while protecting manual changes.
+- Check picture and text trajectories before staging layered handoffs. Preserve picture identity and proportions. Use separate columns when the paths allow it.
+- Report observed movement, repeated sweeps and timing plateaus alongside planned actions. Review the actual PowerPoint playback for crossings, quiet frames and local fades.
+
 ## [3.4.1] FOLIO · 2026-12-21
 
 - Use content-aware layouts for short covers, steps, parallel items, explanations and closing pages. Check the composition of sparse text against rendered output.
