@@ -19,7 +19,13 @@ from pptx.oxml.ns import qn
 from pptx.util import Emu, Inches
 
 from .choreography_engine import list_transitions
-from .replica_sync import bind_offstage_replica, bind_preview_replica, ensure_source_binding, read_binding
+from .replica_sync import (
+    REPLICA_URI,
+    bind_offstage_replica,
+    bind_preview_replica,
+    ensure_source_binding,
+    read_binding,
+)
 from .trajectory import _overlap_window
 
 # Complete honest capability table covering all 36 catalog transition IDs.
@@ -340,6 +346,12 @@ def split_inline_quantity_shape(stage, src_shape, token: str, relay_key: str) ->
     if relay_key in existing_names:
         return None
 
+    # Keep exact vertical baseline center while giving 0.03" vertical clearance from flush-stacked siblings
+    # so replica_sync._reflow_preview never mistakes a flush row edge for a collision.
+    if h > 0.44:
+        y = y + 0.03
+        h = h - 0.06
+
     def _add_piece(bx, by, bw, bh, txt, *, name, color=color_hex):
         sh = stage.deck.text(
             stage.slide,
@@ -581,7 +593,18 @@ def _clone_text_offstage(
             el.cx, el.cy = Emu(nw), Emu(nh)
     dst_stage.slide.shapes._spTree.insert_element_before(el, "p:extLst")
     dst_shape = dst_stage.slide.shapes[-1]
-    bind_offstage_replica(shape, dst_shape, dx_emu=dx_emu, dy_emu=dy_emu)
+    src_b = read_binding(shape)
+    if src_b is not None and src_b.get("role") == "preview":
+        # Never clobber an inline preview binding with ensure_source_binding; strip copied preview ext to avoid dup uid.
+        cnvpr_list = dst_shape._element.xpath("./p:nvSpPr/p:cNvPr")
+        if cnvpr_list:
+            ext_lst = cnvpr_list[0].find(qn("a:extLst"))
+            if ext_lst is not None:
+                for ext in list(ext_lst.findall(qn("a:ext"))):
+                    if ext.get("uri") == REPLICA_URI:
+                        ext_lst.remove(ext)
+    else:
+        bind_offstage_replica(shape, dst_shape, dx_emu=dx_emu, dy_emu=dy_emu)
     dst_stage.boxes[key] = (
         dst_shape.left.inches,
         dst_shape.top.inches,
@@ -711,9 +734,11 @@ def exec_inline_metric_relay(left, right, a, b, match, identify_fn, *, prev_dura
     l_pt = _shape_font_pt(l_sh, 24)
     r_pt = _shape_font_pt(r_sh, 24)
     l_is_metric = match.left_field == "metrics" or l_pt >= r_pt
+    l_bind = read_binding(l_sh)
+    r_bind = read_binding(r_sh)
     if l_is_metric:
         ensure_source_binding(l_sh)
-        if read_binding(r_sh) is None or r_split_comp is not None:
+        if r_bind is None or r_bind.get("role") != "preview" or r_split_comp is not None:
             bind_preview_replica(
                 l_sh, r_sh, anchor_side="left",
                 anchor_edge_emu=int(r_sh.left),
@@ -722,10 +747,10 @@ def exec_inline_metric_relay(left, right, a, b, match, identify_fn, *, prev_dura
             )
     else:
         ensure_source_binding(r_sh)
-        if read_binding(l_sh) is None or l_split_comp is not None:
+        if l_bind is None or l_bind.get("role") != "preview" or l_split_comp is not None:
             bind_preview_replica(
-                r_sh, l_sh, anchor_side="right",
-                anchor_edge_emu=int(l_sh.left + l_sh.width),
+                r_sh, l_sh, anchor_side="left",
+                anchor_edge_emu=int(l_sh.left),
                 max_w_emu=int(round(max(l_sh.width.inches, 2.8) * 914400)),
                 base_pt=l_pt,
             )
@@ -753,79 +778,102 @@ def exec_inline_metric_relay(left, right, a, b, match, identify_fn, *, prev_dura
         and not (s.name or "").startswith(("glow_", "bg_"))
     ]
 
-    # Partition outgoing & incoming non-relay shapes cleanly away from the moving relay token
-    # so zero shapes cross the relay token AND shapes within each subgroup keep uniform relative spacing!
+    # Plan incoming shapes first, then plan outgoing shapes against BOTH the moving relay token
+    # AND all planned incoming trajectories (leaving secondary shapes unstaged only if no lane is clear).
     l_rcx = (l_relay_obb[0] + l_relay_obb[2]) / 2.0
     l_rcy = (l_relay_obb[1] + l_relay_obb[3]) / 2.0
     r_rcx = (r_relay_obb[0] + r_relay_obb[2]) / 2.0
     r_rcy = (r_relay_obb[1] + r_relay_obb[3]) / 2.0
     relay_moves_up = r_rcy < l_rcy - 0.15
 
-    def _stage_subgroup(src_stage, dst_stage, grp, lane: str) -> None:
-        if not grp:
-            return
-        obbs = [_sh_obb(s) for s in grp]
+    def _lane_delta(src_stage, obbs, lane: str) -> tuple[float, float, str, int]:
         gx0, gy0, gx1, gy1 = _group_obb(obbs)
         if lane == "left":
-            dx, dy, axis, d = -max(gx1 + 0.85, src_stage.w * 1.15), 0.0, "x", -1
-        elif lane == "right":
-            dx, dy, axis, d = max(src_stage.w - gx0 + 0.85, src_stage.w * 1.15), 0.0, "x", 1
-        elif lane == "up":
-            dx, dy, axis, d = 0.0, -(gy1 + 0.85), "y", -1
-        else:
-            dx, dy, axis, d = 0.0, (src_stage.h - gy0 + 0.85), "y", 1
-        dx, dy = _ensure_group_clear(dst_stage, obbs, dx, dy, axis=axis, direction=d, pad=0.45)
-        for sh in grp:
-            k = _clone_text_offstage(src_stage, dst_stage, sh, dx, dy, identify_fn)
-            if k:
-                moved_keys.append(k)
+            return -max(gx1 + 0.85, src_stage.w * 1.15), 0.0, "x", -1
+        if lane == "fast_left":
+            return -max(gx1 + 0.85, src_stage.w * 1.60), 0.0, "x", -1
+        if lane == "right":
+            return max(src_stage.w - gx0 + 0.85, src_stage.w * 1.15), 0.0, "x", 1
+        if lane == "fast_right":
+            return max(src_stage.w - gx0 + 0.85, src_stage.w * 1.60), 0.0, "x", 1
+        if lane == "up":
+            return 0.0, -(gy1 + 0.85), "y", -1
+        if lane == "down":
+            return 0.0, (src_stage.h - gy0 + 0.85), "y", 1
+        if lane == "up_left":
+            return -(gx1 + 0.85), -(src_stage.h * 0.45), "x", -1
+        if lane == "up_right":
+            return (src_stage.w - gx0 + 0.85), -(src_stage.h * 0.45), "x", 1
+        # down_right
+        return (src_stage.w - gx0 + 0.85), (src_stage.h * 0.45), "x", 1
 
-    def _best_lane(src_stage, dst_stage, sh, is_out: bool, preferred: list[str]) -> str:
-        s_obb = _sh_obb(sh)
-        for lane in preferred:
-            if lane == "left":
-                dx, dy = -(s_obb[2] + 0.85), 0.0
-            elif lane == "right":
-                dx, dy = (src_stage.w - s_obb[0] + 0.85), 0.0
-            elif lane == "up":
-                dx, dy = 0.0, -(s_obb[3] + 0.85)
-            else:
-                dx, dy = 0.0, (src_stage.h - s_obb[1] + 0.85)
-            s0, s1 = (s_obb, _sh_obb(sh, dx, dy)) if is_out else (_sh_obb(sh, dx, dy), s_obb)
-            if _overlap_window(s0, s1, l_relay_obb, r_relay_obb) is None:
-                return lane
-        return preferred[0]
-
-    out_groups: dict[str, list[Any]] = {}
-    for sh in out_shapes:
-        cx = sh.left.inches + sh.width.inches / 2.0
-        prefs = ["up", "left"] if (cx >= l_rcx - 0.5 or relay_moves_up) else ["left", "up"]
-        # Slide 3-style inline token moving up-left: shapes strictly above/right exit up/right safely
-        if sh.top.inches + sh.height.inches <= l_relay_obb[1] + 0.05:
-            prefs = ["up", "left"]
-        elif sh.top.inches >= l_relay_obb[3] - 0.05 and cx >= l_rcx:
-            prefs = ["right", "up", "left"]
-        elif sh.left.inches >= l_relay_obb[2] - 0.05:
-            prefs = ["right", "down", "up", "left"]
-        lane = _best_lane(left, right, sh, True, prefs)
-        out_groups.setdefault(lane, []).append(sh)
-    for lane, grp in out_groups.items():
-        _stage_subgroup(left, right, grp, lane)
+    def _traj_clear(s0, s1, obstacles) -> bool:
+        return all(_overlap_window(s0, s1, o0, o1) is None for o0, o1 in obstacles)
 
     in_groups: dict[str, list[Any]] = {}
+    in_trajs: list[tuple[tuple[float, float, float, float], tuple[float, float, float, float]]] = []
     for sh in in_shapes:
         cx = sh.left.inches + sh.width.inches / 2.0
         cy = sh.top.inches + sh.height.inches / 2.0
-        if cy >= r_relay_obb[3] - 0.05:
-            prefs = ["down", "right"]
-        elif cx >= r_rcx:
-            prefs = ["right", "down"]
-        else:
-            prefs = ["down", "right"]
-        lane = _best_lane(right, left, sh, False, prefs)
-        in_groups.setdefault(lane, []).append(sh)
+        prefs = ["down", "right"] if cy >= r_relay_obb[3] - 0.05 or cx < r_rcx else ["right", "down"]
+        s_obb = _sh_obb(sh)
+        chosen = None
+        for lane in prefs:
+            dx, dy, _, _ = _lane_delta(right, [s_obb], lane)
+            if _traj_clear(_sh_obb(sh, dx, dy), s_obb, [(l_relay_obb, r_relay_obb)]):
+                chosen = lane
+                break
+        if chosen is not None:
+            in_groups.setdefault(chosen, []).append(sh)
+
+    staged_in: list[tuple[Any, float, float]] = []
     for lane, grp in in_groups.items():
-        _stage_subgroup(right, left, grp, lane)
+        obbs = [_sh_obb(s) for s in grp]
+        dx, dy, axis, d = _lane_delta(right, obbs, lane)
+        dx, dy = _ensure_group_clear(left, obbs, dx, dy, axis=axis, direction=d, pad=0.45)
+        for sh in grp:
+            s_obb = _sh_obb(sh)
+            s0 = _sh_obb(sh, dx, dy)
+            if _traj_clear(s0, s_obb, [(l_relay_obb, r_relay_obb)]):
+                staged_in.append((sh, dx, dy))
+                in_trajs.append((s0, s_obb))
+
+    for sh, dx, dy in staged_in:
+        k = _clone_text_offstage(right, left, sh, dx, dy, identify_fn)
+        if k:
+            moved_keys.append(k)
+
+    out_trajs: list[tuple[tuple[float, float, float, float], tuple[float, float, float, float]]] = []
+    all_out_cands = ["left", "up", "right", "fast_left", "fast_right", "down_right", "up_left", "up_right"]
+    # Keep uniform lane per preference bucket when safe; otherwise pick first crossing-free lane.
+    for sh in out_shapes:
+        cx = sh.left.inches + sh.width.inches / 2.0
+        if sh.top.inches + sh.height.inches <= l_relay_obb[1] + 0.05:
+            prefs = ["up", "left", "up_left", "up_right", "right", "fast_left", "fast_right", "down_right"]
+        elif sh.top.inches >= l_relay_obb[3] - 0.05:
+            prefs = ["right", "fast_right", "down_right", "left", "fast_left", "up", "up_left", "up_right"]
+        elif sh.left.inches >= l_relay_obb[2] - 0.05:
+            prefs = ["right", "fast_right", "up_right", "down_right", "up", "left", "fast_left", "up_left"]
+        elif cx <= l_rcx or not relay_moves_up:
+            prefs = ["left", "fast_left", "up_left", "up", "right", "fast_right", "up_right", "down_right"]
+        else:
+            prefs = all_out_cands
+        s_obb = _sh_obb(sh)
+        obstacles = [(l_relay_obb, r_relay_obb), *in_trajs, *out_trajs]
+        chosen_dx_dy = None
+        for lane in prefs:
+            dx, dy, axis, d = _lane_delta(left, [s_obb], lane)
+            dx, dy = _ensure_group_clear(right, [s_obb], dx, dy, axis=axis, direction=d, pad=0.45)
+            s1 = _sh_obb(sh, dx, dy)
+            if _traj_clear(s_obb, s1, obstacles):
+                chosen_dx_dy = (dx, dy, s1)
+                break
+        if chosen_dx_dy is not None:
+            dx, dy, s1 = chosen_dx_dy
+            k = _clone_text_offstage(left, right, sh, dx, dy, identify_fn)
+            if k:
+                moved_keys.append(k)
+                out_trajs.append((s_obb, s1))
 
     action = "object_to_typography" if r_pt > l_pt else "typography_to_object"
     dist = math.hypot(r_sh.left.inches - l_sh.left.inches, r_sh.top.inches - l_sh.top.inches)
@@ -1009,18 +1057,20 @@ def exec_bento_converge(left, right, a, b, identify_fn, *, action="bento_magneti
 
     _, _, out_gx1, _ = _group_obb([_sh_obb(s) for s in l_items])
     dx_out_base = -(out_gx1 + 0.85)
+    out_dy_mag = max(2.2, abs(dx_out_base) * (left.h / max(1.0, left.w)) * 1.15)
     out_plan: list[tuple[Any, float, float]] = []
     for sh in l_items:
         cy = sh.top.inches + sh.height.inches / 2.0
-        dy = -0.80 if cy < left.h * 0.45 else 0.80
+        dy = -out_dy_mag if cy < left.h * 0.45 else out_dy_mag
         out_plan.append((sh, dx_out_base, dy))
 
     in_gx0, _, _, _ = _group_obb([_sh_obb(s) for s in r_items])
     dx_in_base = right.w - in_gx0 + 0.85
+    in_dy_mag = max(2.2, abs(dx_in_base) * (right.h / max(1.0, right.w)) * 1.15)
     in_plan: list[tuple[Any, float, float]] = []
     for sh in r_items:
         cy = sh.top.inches + sh.height.inches / 2.0
-        dy = -0.80 if cy < right.h * 0.45 else 0.80
+        dy = -in_dy_mag if cy < right.h * 0.45 else in_dy_mag
         in_plan.append((sh, dx_in_base, dy))
 
     out_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in out_plan]

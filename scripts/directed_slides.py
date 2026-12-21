@@ -34,6 +34,7 @@ from .replica_sync import (
     bind_offstage_replica,
     bind_preview_replica,
     ensure_source_binding,
+    read_binding,
 )
 from .semantic_relay import as_serializable_dict, match_adjacent_slides
 
@@ -1307,7 +1308,9 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         if not shape.name.startswith("!!"):
             shape.name = f"!!report_{stage.spec.slide_index}_{shape.shape_id}"
         stage.boxes[shape.name] = (shape.left.inches, shape.top.inches, shape.width.inches, shape.height.inches)
-        ensure_source_binding(shape)
+        existing_b = read_binding(shape)
+        if existing_b is None or existing_b.get("role") in ("source", "chart_bar"):
+            ensure_source_binding(shape)
         return shape.name
 
     def stage_panel(src, dst, shapes, dx, dy):
@@ -1963,12 +1966,44 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             r_has_metric = m_p.right_field == "metrics" and r_st.metric_shapes.get(m_p.right_index) is not None
             if (l_exact or l_has_metric) and not (r_exact or r_has_metric):
                 hits = [s for s in originals[i_p + 1] if getattr(s, "has_text_frame", False) and pat.search(s.text or "")]
-                if len(hits) == 1 and split_inline_quantity_shape(r_st, hits[0], tok, relay_key) is not None:
-                    originals[i_p + 1] = list(r_st.slide.shapes)
+                if len(hits) == 1:
+                    res_sp = split_inline_quantity_shape(r_st, hits[0], tok, relay_key)
+                    if res_sp is not None:
+                        tok_sh, _comp_sh = res_sp
+                        src_sh = l_st.metric_shapes.get(m_p.left_index) if l_has_metric else l_exact[0]
+                        old_src_nm = src_sh.name
+                        if old_src_nm != relay_key and relay_key not in {s.name for s in l_st.slide.shapes}:
+                            src_sh.name = relay_key
+                            l_st.boxes.pop(old_src_nm, None)
+                            l_st.boxes[relay_key] = (src_sh.left.inches, src_sh.top.inches, src_sh.width.inches, src_sh.height.inches)
+                        ensure_source_binding(src_sh)
+                        bind_preview_replica(
+                            src_sh, tok_sh, anchor_side="left",
+                            anchor_edge_emu=int(tok_sh.left),
+                            max_w_emu=int(round(max(tok_sh.width.inches, 2.8) * 914400)),
+                            base_pt=int(round(tok_sh.text_frame.paragraphs[0].runs[0].font.size.pt)) if tok_sh.text_frame.paragraphs[0].runs and tok_sh.text_frame.paragraphs[0].runs[0].font.size else 24,
+                        )
+                        originals[i_p + 1] = list(r_st.slide.shapes)
             elif (r_exact or r_has_metric) and not (l_exact or l_has_metric):
                 hits = [s for s in originals[i_p] if getattr(s, "has_text_frame", False) and pat.search(s.text or "")]
-                if len(hits) == 1 and split_inline_quantity_shape(l_st, hits[0], tok, relay_key) is not None:
-                    originals[i_p] = list(l_st.slide.shapes)
+                if len(hits) == 1:
+                    res_sp = split_inline_quantity_shape(l_st, hits[0], tok, relay_key)
+                    if res_sp is not None:
+                        tok_sh, _comp_sh = res_sp
+                        src_sh = r_st.metric_shapes.get(m_p.right_index) if r_has_metric else r_exact[0]
+                        old_src_nm = src_sh.name
+                        if old_src_nm != relay_key and relay_key not in {s.name for s in r_st.slide.shapes}:
+                            src_sh.name = relay_key
+                            r_st.boxes.pop(old_src_nm, None)
+                            r_st.boxes[relay_key] = (src_sh.left.inches, src_sh.top.inches, src_sh.width.inches, src_sh.height.inches)
+                        ensure_source_binding(src_sh)
+                        bind_preview_replica(
+                            src_sh, tok_sh, anchor_side="left",
+                            anchor_edge_emu=int(tok_sh.left),
+                            max_w_emu=int(round(max(tok_sh.width.inches, 2.8) * 914400)),
+                            base_pt=int(round(tok_sh.text_frame.paragraphs[0].runs[0].font.size.pt)) if tok_sh.text_frame.paragraphs[0].runs and tok_sh.text_frame.paragraphs[0].runs[0].font.size else 24,
+                        )
+                        originals[i_p] = list(l_st.slide.shapes)
 
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
         match = semantic_matches[i] if i < len(semantic_matches) else None
