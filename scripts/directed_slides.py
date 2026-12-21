@@ -1222,11 +1222,33 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
     def eligible(stage):
         c = stage.content
         return bool(
-            not (c.must_be_static or c.assets or c.text_motion or c.ui_lens or c.relay_scan or c.relay_turn)
+            not (
+                c.must_be_static
+                or c.assets
+                or c.text_motion
+                or c.ui_lens
+                or c.ui_region is not None
+                or c.ui_panel is not None
+                or c.ui_input is not None
+                or c.ui_tap is not None
+                or c.ui_nodes is not None
+                or c.relay_scan is not None
+                or c.relay_turn is not None
+            )
             and c.title.strip()
-            and len(c.title.splitlines()) == 1
-            and (c.summary or c.points or c.specs or c.series or c.metrics or c.table)
+            and 1 <= len(c.title.splitlines()) <= 3
         )
+
+    def _is_rejected_phrase_promotion_pair(left, right):
+        lt = left.content.title.strip().lower()
+        rt = right.content.title.strip().lower()
+        if lt and lt == rt:
+            return True
+        if rt and any((p or "").strip().lower() == rt for p in left.content.points):
+            return True
+        if len(stages) == 2 and lt and any((p or "").strip().lower() == lt for p in right.content.points):
+            return True
+        return False
 
     def _movable_shapes(shapes):
         return [
@@ -1458,27 +1480,12 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             )
             moved_keys.append(relay_key)
 
-        # Keep an anchored edge rail so dark & light pages always retain calm spatial orientation
-        rule_key = f"!!anchor_rule_{l_idx}_{r_idx}"
-        use_rail = min((s.left.inches for s in (*a, *b)), default=1.0) >= 0.62
-        if use_rail:
-            l_rule = left.deck.rect(left.slide, 0.42, 0.85, 0.04, 1.35, fill=left.accent, radius=0, name=rule_key)
-            r_rule = right.deck.rect(right.slide, 0.42, 0.85, 0.04, 2.85, fill=right.accent, radius=0, name=rule_key)
-        else:
-            l_rule = left.deck.rect(left.slide, 0.97, 0.24, 2.40, 0.03, fill=left.accent, radius=0, name=rule_key)
-            r_rule = right.deck.rect(right.slide, 0.97, 0.24, 4.10, 0.03, fill=right.accent, radius=0, name=rule_key)
-        left.boxes[rule_key] = (l_rule.left.inches, l_rule.top.inches, l_rule.width.inches, l_rule.height.inches)
-        right.boxes[rule_key] = (r_rule.left.inches, r_rule.top.inches, r_rule.width.inches, r_rule.height.inches)
-        moved_keys.append(rule_key)
-
         # Helper to compute OBB (x0, y0, x1, y1) and count crossings against relay_key
         def _obb(b_tuple):
             return (b_tuple[0], b_tuple[1], b_tuple[0] + b_tuple[2], b_tuple[1] + b_tuple[3])
 
         l_rbox = _obb(left.boxes[relay_key])
         r_rbox = _obb(right.boxes[relay_key])
-        l_rule_box = _obb(left.boxes[rule_key])
-        r_rule_box = _obb(right.boxes[rule_key])
         dark = _is_dark_canvas(left) or _is_dark_canvas(right)
         out_shapes = [s for s in _movable_shapes(a) if int(s.shape_id) not in used_l_ids]
         in_shapes = [s for s in _movable_shapes(b) if int(s.shape_id) not in used_r_ids]
@@ -1488,10 +1495,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
 
         def _crosses_relay(sh, dx, dy, is_out):
             s_a, s_b = (_sh_obb(sh), _sh_obb(sh, dx, dy)) if is_out else (_sh_obb(sh, dx, dy), _sh_obb(sh))
-            return (
-                _overlap_window(s_a, s_b, l_rbox, r_rbox) is not None
-                or _overlap_window(s_a, s_b, l_rule_box, r_rule_box) is not None
-            )
+            return _overlap_window(s_a, s_b, l_rbox, r_rbox) is not None
 
         # Choose the quadrant-compliant lane (OUT: LEFT/TOP, IN: RIGHT/BOTTOM) that minimizes crossings
         out_lanes = [(-left.w, 0.0), (0.0, -left.h)]
@@ -1721,22 +1725,8 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     if target_sh is not None:
                         spec_matches.append((lbl, target_sh))
 
-        # Dedicated margin accent rule/rail (never reuse mid-slide rules that cross moving text)
-        rule_key = f"!!anchor_rule_{left.spec.slide_index}_{right.spec.slide_index}"
-        use_left_rail = (is_grid_target or bool(spec_matches)) and min(s.left.inches for s in (*a, *b)) >= 0.62
-        if use_left_rail:
-            l_rule = left.deck.rect(left.slide, 0.42, 0.82, 0.04, 1.10, fill=left.accent, radius=0, name=rule_key)
-            r_rule = right.deck.rect(right.slide, 0.42, 0.82, 0.04, 3.00, fill=right.accent, radius=0, name=rule_key)
-        else:
-            rx = max(0.65, min(0.97, b[0].left.inches))
-            ly = 0.24 if use_left_rail or is_grid_target or spec_matches else 0.28
-            l_rule = left.deck.rect(left.slide, rx, ly, 2.60, 0.03, fill=left.accent, radius=0, name=rule_key)
-            r_rule = right.deck.rect(right.slide, rx, ly, 4.20, 0.03, fill=right.accent, radius=0, name=rule_key)
-        left.boxes[rule_key] = (l_rule.left.inches, l_rule.top.inches, l_rule.width.inches, l_rule.height.inches)
-        right.boxes[rule_key] = (r_rule.left.inches, r_rule.top.inches, r_rule.width.inches, r_rule.height.inches)
-
-        moved_keys = [key, rule_key]
-        anchor_id = int(r_rule.shape_id)
+        moved_keys = [key]
+        anchor_id = -1
         matched_target_ids: set[int] = set()
 
         if spec_matches:
@@ -1941,15 +1931,19 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
                 continue
 
-        if (beat.transition_kind != "fade" or beat.reason not in ("research_reading", "reading", "new_subject")
+        if _is_rejected_phrase_promotion_pair(left, right) and not beat.persisting_actors:
+            history.clear()
+            continue
+
+        if (beat.transition_kind != "fade" or beat.reason not in ("research_reading", "reading", "new_subject", "layout", "closing")
                 or beat.persisting_actors or not eligible(left) or not eligible(right)):
             # Also allow a verified single-metric relay even when transition_planner proposed morph or fade
             # with empty persisting_actors on non-photo metric pages
-            if (beat.transition_kind == "fade" and beat.reason in ("research_reading", "reading", "new_subject")
+            if (beat.transition_kind == "fade" and beat.reason in ("research_reading", "reading", "new_subject", "layout", "closing")
                     and not left.content.must_be_static and not right.content.must_be_static
                     and not left.content.assets and not right.content.assets
                     and not left.content.text_motion and not right.content.text_motion
-                    and match is not None and match.kind in ("quantity", "entity") and beat.duration_ms >= 280):
+                    and match is not None and match.kind in ("quantity", "entity") and beat.duration_ms >= 240):
                 a_raw, b_raw = _movable_shapes(originals[i]), _movable_shapes(originals[i + 1])
                 mres = try_metric_or_entity_relay(left, right, a_raw, b_raw, match)
                 if mres is not None:
@@ -1970,7 +1964,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         a = _movable_shapes(originals[i])
         b = _movable_shapes(originals[i + 1])
         title = right.content.title
-        if (not a or len(b) < 1 or left.content.title == title or beat.duration_ms < 280
+        if (not a or len(b) < 1 or left.content.title == title or beat.duration_ms < 240
                 or not b[0].has_text_frame or b[0].text != title
                 or set(left.values) & right.boxes.keys() or set(right.values) & left.boxes.keys()):
             # Still allow semantic quantity/entity relay if titles match or layout only had 1 text shape + table
@@ -2038,8 +2032,10 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 and bottom <= left.h - 1.03
                 and (not side or width + 1.6 <= body_left)
                 and units <= 16
+                and "\n" not in title
                 and not any(getattr(s, "has_text_frame", False) and s.text == title for s in a)
-                and (i == 0 or right.render_path == "split_feature" or column_exit)
+                and i > 0
+                and (right.render_path == "split_feature" or column_exit)
             )
             if is_closing and not is_repetitive("closing_settle"):
                 # Keep the closing panel out of the previous table's exit lane.
@@ -2249,8 +2245,9 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
         elif prof == "hybrid" and not deck.reduced_motion:
             _report_motion(stages, plan, hybrid=True, semantic_matches=semantic_matches)
         elif not deck.reduced_motion:
-            # General/hardware/software decks: guard distinct-photo boundaries only (never force copy relays).
-            _report_motion(stages, plan, photos_only=True, semantic_matches=semantic_matches)
+            # General/hardware/software decks: handle pure-text & photo continuity uniformly
+            # without touching PRISM, RELAY, static, reduced_motion, or explicit transitions.
+            _report_motion(stages, plan, strategy=_report_strategy, semantic_matches=semantic_matches)
     from .morph_engine import inspect_transition
     from .relay_engine import check_actor_identity
     from .transition_planner import motion_family_for
