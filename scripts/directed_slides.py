@@ -15,6 +15,7 @@ from pptx.util import Emu, Inches, Pt
 from . import prism, prism_focus, prism_glass
 from .crop_motion import classify, window
 from .exceptions import InvalidParameterError
+from .layout_candidates import distance_paced_duration_ms, select_deck_layouts
 from .layout_evidence import stamp_layout
 from .morph_engine import mark_cut_intent, set_slide_dwell
 from .picture_moves import picture_cover, validate_picture
@@ -24,6 +25,7 @@ from .replica_sync import (
     bind_preview_replica,
     ensure_source_binding,
 )
+from .semantic_relay import as_serializable_dict, match_adjacent_slides
 
 
 def _line_units(text):
@@ -49,9 +51,10 @@ def _fit_size(text, width, height, size):
 
 
 class _Stage:
-    def __init__(self, deck, content, spec, language="", total_slides=1):
+    def __init__(self, deck, content, spec, language="", total_slides=1, preferred_render_path=None):
         self.deck, self.content, self.spec = deck, content, spec
         self.total_slides = total_slides
+        self.preferred_render_path = preferred_render_path
         self.locale = {"zh": "zh-CN", "zh-cn": "zh-CN", "zh-tw": "zh-TW", "zh-hk": "zh-HK",
                        "ja": "ja-JP", "ko": "ko-KR"}.get((language or "").lower().replace("_", "-"))
         self.slide = deck.new_slide(notes=content.speaker_notes)
@@ -65,6 +68,9 @@ class _Stage:
         self.crops = {}
         self.wrapped_phrases = set()
         self.chart_bars = []
+        self.metric_shapes = {}
+        self.photo_shapes = []
+        self.table_shapes = []
         self.framing = 1.0
         # G4: set by draw() / photos() to the actual renderer dispatch branch,
         # so plan.rendered_layouts carries verified evidence instead of proposals.
@@ -159,8 +165,9 @@ class _Stage:
         for line, height in zip(rows, heights[1:]):
             self.text((x, top, w, height), line, pt, color=self.secondary, bold=False, center=center)
             top += height
-        for (metric, key), height in zip(metrics, heights[len(rows) + 1:]):
+        for m_idx, ((metric, key), height) in enumerate(zip(metrics, heights[len(rows) + 1:])):
             self.text((x, top, w, height), metric, 42, key=key, color=self.accent, center=center)
+            self.metric_shapes[m_idx] = self.slide.shapes[-1]
             top += height
 
     def photo(self, i, gate, *, zoom=None, frame=False):
@@ -219,6 +226,7 @@ class _Stage:
             pic.name = key
         self.crops[key] = window(pic)
         self.boxes[key] = gate
+        self.photo_shapes.append(pic)
 
     def chart(self):
         c = self.content
@@ -569,6 +577,281 @@ class _Stage:
                     return True
         return False
 
+    def _draw_native_table(self, x, y, w, h):
+        """Render ``content.table`` as a real editable PowerPoint table preserving every cell."""
+        from pptx.dml.color import RGBColor
+        from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+        from pptx.oxml.ns import qn
+        from pptx.oxml.xmlchemy import OxmlElement
+
+        table_data = self.content.table
+        n_rows = len(table_data)
+        n_cols = max((len(r) for r in table_data), default=0)
+        if n_rows < 1 or n_cols < 1:
+            return None
+        col_w = w / n_cols
+        pad_w = max(0.3, col_w - 0.18)
+        chosen_pt = 12
+        row_hs = [0.46] * n_rows
+        for pt in range(16, 11, -1):
+            rhs = [
+                max(0.42, max((_required_height(str(r[ci]) if ci < len(r) else "", pad_w, pt) + 0.16) for ci in range(n_cols)))
+                for r in table_data
+            ]
+            if sum(rhs) <= h + 1e-6:
+                chosen_pt = pt
+                row_hs = rhs
+                break
+        total_h = min(h, max(sum(row_hs), 0.42 * n_rows))
+        scale_h = total_h / sum(row_hs) if sum(row_hs) > 0 else 1.0
+        gf = self.slide.shapes.add_table(n_rows, n_cols, Inches(x), Inches(y), Inches(w), Inches(total_h))
+        gf.name = f"table_s{self.spec.slide_index}"
+        tbl = gf.table
+        for ci in range(n_cols):
+            tbl.columns[ci].width = Inches(col_w)
+        dark = self.deck.theme.mode == "dark"
+        hdr_bg = "1C222D" if dark else "ECEFF3"
+        odd_bg = "12161E" if dark else "F7F8FA"
+        even_bg = "0C0F15" if dark else "FFFFFF"
+        border_hex = "2E3645" if dark else "D0D6DE"
+        fg_hex = self.deck.theme.color("fg")
+        sec_hex = self.secondary
+        accent_hex = self.accent
+
+        def _set_borders(cell, is_header):
+            tcPr = cell._tc.get_or_add_tcPr()
+            for tag in ("lnL", "lnR", "lnT", "lnB"):
+                old = tcPr.find(qn(f"a:{tag}"))
+                if old is not None:
+                    tcPr.remove(old)
+                ln = OxmlElement(f"a:{tag}")
+                if tag in ("lnL", "lnR"):
+                    ln.set("w", "0")
+                    ln.append(OxmlElement("a:noFill"))
+                else:
+                    ln.set("w", "12700" if (tag == "lnB" and is_header) else "6350")
+                    sf = OxmlElement("a:solidFill")
+                    clr = OxmlElement("a:srgbClr")
+                    clr.set("val", accent_hex if (tag == "lnB" and is_header) else border_hex)
+                    sf.append(clr)
+                    ln.append(sf)
+                tcPr.append(ln)
+
+        for ri, row in enumerate(table_data):
+            tbl.rows[ri].height = Inches(row_hs[ri] * scale_h)
+            is_hdr = ri == 0
+            bg_hex = hdr_bg if is_hdr else (even_bg if ri % 2 == 1 else odd_bg)
+            for ci in range(n_cols):
+                txt = str(row[ci]) if ci < len(row) else ""
+                cell = tbl.cell(ri, ci)
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = RGBColor.from_string(bg_hex)
+                cell.margin_left = Inches(0.10)
+                cell.margin_right = Inches(0.10)
+                cell.margin_top = Inches(0.05)
+                cell.margin_bottom = Inches(0.05)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                _set_borders(cell, is_hdr)
+                tf = cell.text_frame
+                tf.word_wrap = True
+                p = tf.paragraphs[0]
+                p.alignment = PP_ALIGN.LEFT
+                p.line_spacing = 1.12
+                run = p.add_run()
+                run.text = txt
+                run.font.size = Pt(chosen_pt)
+                run.font.bold = is_hdr or (ci == 0 and n_cols <= 3 and len(txt) <= 18)
+                run.font.name = self.deck.latin
+                run.font.color.rgb = RGBColor.from_string(fg_hex if (is_hdr or ci == 0) else sec_hex)
+                rPr = run._r.get_or_add_rPr()
+                for tag in ("a:ea", "a:cs"):
+                    el = rPr.find(qn(tag))
+                    if el is None:
+                        el = OxmlElement(tag)
+                        rPr.append(el)
+                    el.set("typeface", self.deck.cjk_bold if run.font.bold else self.deck.cjk_light)
+                if any(unicodedata.east_asian_width(ch) in "WF" for ch in txt):
+                    pPr = p._p.get_or_add_pPr()
+                    pPr.set("eaLnBrk", "1")
+                    pPr.set("hangingPunct", "0")
+                    if self.locale:
+                        rPr.set("lang", self.locale)
+        self.table_shapes.append(gf)
+        return gf
+
+    def render_table_slide(self, *, split=False):
+        c = self.content
+        if not c.table:
+            return False
+        if split and max((len(r) for r in c.table), default=0) <= 3:
+            lx, lw = 0.78, 4.35
+            y = 0.68
+            if c.title:
+                th = min(1.55, max(0.85, _required_height(c.title, lw, 30) + 0.14))
+                self.text((lx, y, lw, th), c.title, 34)
+                y += th + 0.14
+            for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
+                mh = min(1.30, max(0.72, _required_height(m_txt, lw, 44) + 0.12))
+                self.text((lx, y, lw, mh), m_txt, 48, key=m_key, color=self.accent)
+                self.metric_shapes[mi] = self.slide.shapes[-1]
+                y += mh + 0.10
+            text_rows = ([c.summary] if c.summary else []) + list(c.points)
+            if text_rows:
+                avail_t = max(0.8, (self.h - 0.52) - y)
+                for cand_pt in range(17, 11, -1):
+                    r_hs = [_required_height(ln, lw, cand_pt) + 0.08 for ln in text_rows]
+                    if sum(r_hs) <= avail_t + 1e-6:
+                        break
+                else:
+                    cand_pt = 12
+                    r_hs = [_required_height(ln, lw, 12) + 0.06 for ln in text_rows]
+                    # If left column truly overflows even at 12pt, drop back to full-width table_focus
+                    if sum(r_hs) > avail_t + 0.05:
+                        split = False
+                if split:
+                    for ln, rh in zip(text_rows, r_hs):
+                        self.text((lx, y, lw, max(0.32, rh)), ln, cand_pt, color=self.secondary, bold=False)
+                        y += rh + 0.04
+            if split:
+                self._draw_native_table(5.38, 0.72, 7.20, self.h - 1.40)
+                self.render_path = "table_split"
+                return True
+
+        # table_focus
+        y = 0.45
+        if c.title:
+            th = min(0.95, max(0.62, _required_height(c.title, 11.4, 34) + 0.10))
+            self.text((0.97, y, 11.4, th), c.title, 36)
+            y += th + 0.08
+        if c.summary:
+            sh_h = min(1.05, max(0.42, _required_height(c.summary, 11.4, 16) + 0.10))
+            self.text((0.97, y, 11.4, sh_h), c.summary, 17, color=self.secondary, bold=False)
+            y += sh_h + 0.08
+        if c.metrics:
+            col_w = (11.4 - 0.35 * max(0, len(c.metrics) - 1)) / len(c.metrics)
+            for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
+                mx = 0.97 + mi * (col_w + 0.35)
+                self.text((mx, y, col_w, 0.68), m_txt, 32, key=m_key, color=self.accent)
+                self.metric_shapes[mi] = self.slide.shapes[-1]
+            y += 0.76
+        pt_line = "  ·  ".join(c.points) if c.points else ""
+        pt_font = 14
+        pt_h = 0.0
+        if pt_line:
+            for cand_pt in (14, 13, 12):
+                need = _required_height(pt_line, 11.4, cand_pt) + 0.08
+                pt_font, pt_h = cand_pt, need
+                if self.h - y - need - 0.34 >= 1.55:
+                    break
+        foot_reserve = (pt_h + 0.26) if pt_line else 0.42
+        tbl_h = max(1.4, self.h - y - foot_reserve)
+        self._draw_native_table(0.97, y, 11.4, tbl_h)
+        if pt_line:
+            pt_y = min(self.h - pt_h - 0.18, y + tbl_h + 0.14)
+            self.text((0.97, pt_y, 11.4, max(0.38, self.h - pt_y - 0.12)), pt_line, pt_font, color=self.secondary, bold=False)
+        self.render_path = "table_focus"
+        return True
+
+    def render_metric_callout(self):
+        c = self.content
+        if len(c.metrics) != 1:
+            return False
+        y = 0.62
+        if c.title:
+            self.text((0.97, y, 11.4, 1.05), c.title, 40)
+            y += 1.25
+        # Left prominent accent metric + subtle vertical rail
+        self.deck.rect(self.slide, 0.97, y + 0.15, 0.06, 2.35, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_m")
+        self.text((1.22, y, 4.25, 2.65), c.metrics[0], 72, key=self.values[0], color=self.accent)
+        self.metric_shapes[0] = self.slide.shapes[-1]
+        if c.metric_label:
+            self.text((1.22, y + 2.55, 4.25, 0.55), c.metric_label, 18, color=self.secondary, bold=False)
+        # Right narrative/evidence column
+        rows = ([c.summary] if c.summary else []) + list(c.points) + [f"{a}    {b}" for a, b in c.specs]
+        if rows:
+            rx, rw, ry = 5.85, 6.52, y + 0.08
+            avail = max(1.5, self.h - ry - 0.72)
+            for pt in range(22, 11, -1):
+                hs = [_required_height(r, rw, pt) + 0.18 for r in rows]
+                if sum(hs) <= avail + 1e-6:
+                    break
+            else:
+                hs = [avail / len(rows)] * len(rows)
+                pt = 12
+            cy = ry + max(0.0, (avail - sum(hs)) * 0.25)
+            for line, lh in zip(rows, hs):
+                self.text((rx, cy, rw, lh), line, pt, color=self.secondary, bold=False)
+                cy += lh + 0.08
+        self.render_path = "metric_callout"
+        return True
+
+    def render_metric_compare(self):
+        c = self.content
+        n_met = len(c.metrics)
+        if n_met < 2:
+            return False
+        y = 0.56
+        if c.title:
+            self.text((0.97, y, 11.4, 0.96), c.title, 38)
+            y += 1.18
+        col_gap = 0.42
+        col_w = (11.4 - col_gap * (n_met - 1)) / n_met
+        for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
+            cx = 0.97 + mi * (col_w + col_gap)
+            self.deck.rect(self.slide, cx, y, col_w, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_{mi}")
+            self.text((cx, y + 0.18, col_w, 1.55), m_txt, 58, key=m_key, color=self.accent)
+            self.metric_shapes[mi] = self.slide.shapes[-1]
+        by = y + 2.02
+        rows = ([c.summary] if c.summary else []) + list(c.points)
+        if rows:
+            avail = max(1.0, self.h - by - 0.55)
+            for pt in range(21, 11, -1):
+                hs = [_required_height(r, 11.4, pt) + 0.12 for r in rows]
+                if sum(hs) <= avail + 1e-6:
+                    break
+            else:
+                hs = [avail / len(rows)] * len(rows)
+                pt = 12
+            for line, lh in zip(rows, hs):
+                self.text((0.97, by, 11.4, lh), line, pt, color=self.secondary, bold=False)
+                by += lh + 0.08
+        self.render_path = "metric_compare"
+        return True
+
+    def render_metric_strip(self):
+        c = self.content
+        n_met = len(c.metrics)
+        if n_met < 1:
+            return False
+        y = 0.58
+        if c.title:
+            self.text((0.97, y, 11.4, 0.95), c.title, 38)
+            y += 1.12
+        rows = ([c.summary] if c.summary else []) + list(c.points) + [f"{a}    {b}" for a, b in c.specs]
+        if rows:
+            avail = 3.25
+            for pt in range(21, 11, -1):
+                hs = [_required_height(r, 11.4, pt) + 0.12 for r in rows]
+                if sum(hs) <= avail + 1e-6:
+                    break
+            else:
+                hs = [avail / len(rows)] * len(rows)
+                pt = 12
+            cy = y
+            for line, lh in zip(rows, hs):
+                self.text((0.97, cy, 11.4, lh), line, pt, color=self.secondary, bold=False)
+                cy += lh + 0.06
+        strip_y = self.h - 1.78
+        self.deck.rect(self.slide, 0.97, strip_y - 0.12, 11.4, 0.03, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_strip")
+        col_gap = 0.36
+        col_w = (11.4 - col_gap * max(0, n_met - 1)) / n_met
+        for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
+            cx = 0.97 + mi * (col_w + col_gap)
+            self.text((cx, strip_y + 0.04, col_w, 1.18), m_txt, 46, key=m_key, color=self.accent)
+            self.metric_shapes[mi] = self.slide.shapes[-1]
+        self.render_path = "metric_strip"
+        return True
+
     def draw(self):
         c = self.content
         if c.text_motion:
@@ -576,16 +859,65 @@ class _Stage:
             return self
         if c.relay_scan is not None or c.relay_turn is not None:
             self.relay_picture()
-        elif c.series:
+            return self
+        if c.series:
             self.chart()
             self.render_path = "chart_bars"
-        elif c.assets:
+            return self
+        pref = self.preferred_render_path
+        if c.table:
+            if self.render_table_slide(split=(pref == "table_split")):
+                return self
+        if c.assets:
+            if pref in ("photo_hero_product", "photo_feature_spotlight", "photo_full_bleed", "photo_macro_detail"):
+                self.spec.layout = pref.removeprefix("photo_")
             self.photos()
-            # render_path is set inside photos() per layout branch
-        elif (len(c.metrics) == 1 and not (c.points or c.specs)
+            return self
+        if pref == "metric_callout" and self.render_metric_callout():
+            return self
+        if pref == "metric_compare" and self.render_metric_compare():
+            return self
+        if pref == "metric_strip" and self.render_metric_strip():
+            return self
+        if pref == "giant_metric" and len(c.metrics) == 1 and not (c.points or c.specs):
+            if _required_height(c.summary, 10.41) <= 1.3 and _required_height(c.title, 11.63) <= 1.27:
+                self.text((0.85, 0.88, 11.63, 1.27), c.title, 32, center=True)
+                self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
+                self.metric_shapes[0] = self.slide.shapes[-1]
+                self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
+                self.render_path = "giant_metric"
+                return self
+        if pref == "split_feature" and c.title.strip() and not (c.specs or c.table or c.assets):
+            title_pt = min(43, max(24, int(4.8 * 67 / max(1.0, _line_units(c.title)))))
+            self.text((0.86, 1.15, 4.8, 5.2), c.title, title_pt, color=self.accent)
+            rows = ([c.summary] if c.summary else []) + list(c.points)
+            all_rows = rows + list(c.metrics)
+            if all_rows:
+                step = min(1.42, 5.6 / len(all_rows))
+                for ri, line in enumerate(rows):
+                    self.text((6.18, 3.75 + (ri - len(all_rows) / 2) * step, 6.3, step), line, 22, bold=False)
+                for mi, (m_txt, m_key) in enumerate(zip(c.metrics, self.values)):
+                    idx_r = len(rows) + mi
+                    self.text((6.18, 3.75 + (idx_r - len(all_rows) / 2) * step, 6.3, step), m_txt, 38, key=m_key, color=self.accent)
+                    self.metric_shapes[mi] = self.slide.shapes[-1]
+            self.render_path = "split_feature"
+            return self
+        if pref == "editorial_statement" and c.title.strip() and not (c.points or c.metrics or c.specs or c.table or c.assets):
+            self.text((0.97, 1.75, 11.39, 1.15), c.title, 44)
+            self.deck.rect(self.slide, 0.97, 3.02, 2.20, 0.04, fill=self.accent, radius=0, name=f"rule_s{self.spec.slide_index}_0")
+            self.text((0.97, 3.30, 10.20, 3.10), c.summary, 22, color=self.secondary, bold=False)
+            self.render_path = "editorial_statement"
+            return self
+        if pref == "stacked_copy" and (c.specs or c.points or c.metrics):
+            self.copy(0.97, 0.48, 11.39, 6.54, size=39)
+            self.render_path = "stacked_copy"
+            return self
+
+        if (len(c.metrics) == 1 and not (c.points or c.specs)
               and _required_height(c.summary, 10.41) <= 1.3 and _required_height(c.title, 11.63) <= 1.27):
             self.text((0.85, 0.88, 11.63, 1.27), c.title, 32, center=True)
             self.text((0.55, 2.14, 12.23, 2.91), c.metrics[0], 114, color=self.accent, key=self.values[0], center=True)
+            self.metric_shapes[0] = self.slide.shapes[-1]
             self.text((0.96, 5.13, 11.41, 1.3), c.summary, 23, color=self.secondary, bold=False, center=True)
             self.render_path = "giant_metric"
         elif self.spec_rows() or self.structured_points() or self.point_layout():
@@ -690,16 +1022,15 @@ def _text_mentions_value(text: str, value: float, unit: str) -> bool:
     return bool(pat.search(text))
 
 
-def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False):
-    """Resolve quiet report pages with varied, content-driven choreography and replica bindings.
+def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False, photos_only=False, semantic_matches=None):
+    """Resolve report & mixed-media pages with semantic metric/entity relay, distinct-photo handoffs,
+    anchored local reflow, distance-aware pacing, and replica bindings.
 
     Strategies:
-    - ``"focal_anchor"`` (default): data-to-chart value/bar growth, anchored local reflow with
-      stationary accent rules (fewer offstage copies), sparse heading promotes (max 1-2 per deck),
-      horizontal pans reserved for major topic shifts, vertical scrolls for dense detail drill-down,
-      and perceptual anti-repetition guards.
-    - ``"full_canvas"``: same layouts and data-to-chart growth, but stages full outgoing/incoming
-      panels offstage on every non-data transition (used for A/B comparison).
+    - ``"focal_anchor"`` (default): semantic quantity/entity relays, data-to-chart value/bar growth,
+      anchored local reflow with stationary margin rails, sparse heading promotes, horizontal pans,
+      vertical scrolls, and perceptual anti-repetition guards.
+    - ``"full_canvas"``: full offstage panel staging on non-data transitions (A/B comparison).
     """
     if plan.motion_intensity.value == "minimal":
         return
@@ -707,11 +1038,38 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
     used_promote = 0
     max_promote = 2 if len(stages) >= 6 else 1
 
+    if semantic_matches is None:
+        semantic_matches = [
+            match_adjacent_slides(l_st.content, r_st.content)
+            for l_st, r_st in zip(stages, stages[1:])
+        ]
+
     def eligible(stage):
         c = stage.content
-        return bool(not (c.must_be_static or c.assets or c.text_motion or c.metrics)
-                and c.title.strip() and len(c.title.splitlines()) == 1
-                and (c.summary or c.points or c.specs or c.series))
+        return bool(
+            not (c.must_be_static or c.assets or c.text_motion or c.ui_lens or c.relay_scan or c.relay_turn)
+            and c.title.strip()
+            and len(c.title.splitlines()) == 1
+            and (c.summary or c.points or c.specs or c.series or c.metrics or c.table)
+        )
+
+    def _movable_shapes(shapes):
+        return [
+            s for s in shapes
+            if not getattr(s, "has_table", False)
+            and (getattr(s, "has_text_frame", False) or (s.name or "").startswith("!!bar_"))
+            and not (s.name or "").startswith(("!!prism_", "!!shell_", "!!lens_", "!!glow"))
+        ]
+
+    def _is_dark_canvas(stage) -> bool:
+        bg = stage.deck.theme.color("bg") if hasattr(stage.deck, "theme") else None
+        if bg is None:
+            return False
+        try:
+            r, g, bl = bg[0], bg[1], bg[2]
+            return (r + g + bl) / 3.0 < 40.0
+        except Exception:
+            return False
 
     def identify(stage, shape):
         if not shape.name.startswith("!!"):
@@ -724,6 +1082,8 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         dx_emu = int(round(dx * 914400))
         dy_emu = int(round(dy * 914400))
         for shape in shapes:
+            if getattr(shape, "has_table", False):
+                continue
             if not getattr(shape, "has_text_frame", False) and not shape.name.startswith("!!bar_"):
                 continue
             key = identify(src, shape)
@@ -735,6 +1095,322 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             bind_offstage_replica(shape, dst_shape, dx_emu=dx_emu, dy_emu=dy_emu)
             x, y, w, h = src.boxes[key]
             dst.boxes[key] = (x + dx, y + dy, w, h)
+
+    def stage_picture(src, dst, pic, dx, dy, actor_name):
+        """Stage a distinct picture shape onto ``dst`` using a fresh slide-local image relationship."""
+        import io
+        dx_emu = int(round(dx * 914400))
+        dy_emu = int(round(dy * 914400))
+        pic.name = actor_name
+        src.boxes[actor_name] = (pic.left.inches, pic.top.inches, pic.width.inches, pic.height.inches)
+        if hasattr(pic, "crop_top"):
+            src.crops[actor_name] = window(pic)
+        blob = pic.image.blob
+        dst_pic = dst.slide.shapes.add_picture(
+            io.BytesIO(blob),
+            pic.left + Emu(dx_emu),
+            pic.top + Emu(dy_emu),
+            width=pic.width,
+            height=pic.height,
+        )
+        dst_pic.name = actor_name
+        for attr in ("crop_left", "crop_top", "crop_right", "crop_bottom"):
+            if hasattr(pic, attr) and hasattr(dst_pic, attr):
+                setattr(dst_pic, attr, getattr(pic, attr))
+        dst_pic.rotation = float(getattr(pic, "rotation", 0.0) or 0.0)
+        x, y, w, h = src.boxes[actor_name]
+        dst.boxes[actor_name] = (x + dx, y + dy, w, h)
+        if hasattr(dst_pic, "crop_top"):
+            dst.crops[actor_name] = window(dst_pic)
+        return dst_pic
+
+    def _clear_chip_box(stage, label_txt, *, align_right=False, preferred_top=False):
+        """Find a guaranteed non-overlapping slot against ALL live visible shapes on ``stage``."""
+        cw = min(4.2, max(1.35, _line_units(label_txt) * 24 / 70 + 0.42))
+        ch = 0.48
+        live = [
+            (s.left.inches, s.top.inches, s.left.inches + s.width.inches, s.top.inches + s.height.inches)
+            for s in stage.slide.shapes
+            if (s.left.inches + s.width.inches > 0 and s.left.inches < stage.w
+                and s.top.inches + s.height.inches > 0 and s.top.inches < stage.h
+                and not (s.name or "").startswith("glow_"))
+        ]
+
+        def _overlaps_any(x, y, w, h, pad=0.10):
+            x0, y0, x1, y1 = x - pad, y - pad, x + w + pad, y + h + pad
+            return any(max(x0, bx0) < min(x1, bx1) and max(y0, by0) < min(y1, by1) for bx0, by0, bx1, by1 in live)
+
+        y_candidates = [0.20, stage.h - 0.62, 0.72, stage.h - 1.18] if preferred_top else [stage.h - 0.62, 0.20, stage.h - 1.18, 0.72]
+        x_candidates = [stage.w - cw - 0.97, 0.97, (stage.w - cw) / 2, stage.w - cw - 3.6, 3.6] if align_right else [0.97, stage.w - cw - 0.97, (stage.w - cw) / 2, 3.6, stage.w - cw - 3.6]
+        for cy in y_candidates:
+            for cx in x_candidates:
+                cx_c = max(0.62, min(stage.w - cw - 0.62, cx))
+                cy_c = max(0.14, min(stage.h - ch - 0.14, cy))
+                if not _overlaps_any(cx_c, cy_c, cw, ch, pad=0.08):
+                    return (cx_c, cy_c, cw, ch)
+        # Fallback: relax padding
+        for cy in y_candidates:
+            for cx in x_candidates:
+                cx_c = max(0.62, min(stage.w - cw - 0.62, cx))
+                cy_c = max(0.14, min(stage.h - ch - 0.14, cy))
+                if not _overlaps_any(cx_c, cy_c, cw, ch, pad=0.01):
+                    return (cx_c, cy_c, cw, ch)
+        cy = 0.14 if preferred_top else stage.h - ch - 0.12
+        cx = (stage.w - cw - 0.62) if align_right else 0.62
+        return (cx, cy, cw, ch)
+
+    def try_metric_or_entity_relay(left, right, a, b, match):
+        """Relay a verified shared quantity (value+unit+role) or whole-token entity across pages."""
+        from .replica_sync import read_binding
+        from .trajectory import _overlap_window
+
+        if match is None or match.kind not in ("quantity", "entity"):
+            return None
+        if not match.token or left.content.must_be_static or right.content.must_be_static:
+            return None
+        if match.distinct_pictures:
+            return None
+        if any(s.content.assets for s in (left, right)):
+            return None
+
+        l_idx, r_idx = left.spec.slide_index, right.spec.slide_index
+        is_qty = match.kind == "quantity"
+        tok = match.token
+
+        l_src_sh = left.metric_shapes.get(match.left_index) if (is_qty and match.left_field == "metrics") else None
+        r_src_sh = right.metric_shapes.get(match.right_index) if (is_qty and match.right_field == "metrics") else None
+
+        # Never rename a shape that already participates in a replica binding!
+        l_bound = l_src_sh is not None and read_binding(l_src_sh) is not None
+        r_bound = r_src_sh is not None and read_binding(r_src_sh) is not None
+        default_key = f"!!{'metric' if is_qty else 'entity'}_relay_{l_idx}_{r_idx}"
+        if l_bound and l_src_sh.name.startswith("!!"):
+            relay_key = l_src_sh.name
+        elif r_bound and r_src_sh.name.startswith("!!"):
+            relay_key = r_src_sh.name
+        else:
+            relay_key = default_key
+
+        # Guard against collision with an unrelated shape on either slide
+        existing_l_names = {s.name for s in left.slide.shapes if l_src_sh is None or int(s.shape_id) != int(l_src_sh.shape_id)}
+        existing_r_names = {s.name for s in right.slide.shapes if r_src_sh is None or int(s.shape_id) != int(r_src_sh.shape_id)}
+        if relay_key in existing_l_names or relay_key in existing_r_names:
+            return None
+
+        moved_keys: list[str] = []
+        used_l_ids: set[int] = set()
+        used_r_ids: set[int] = set()
+
+        def _make_chip(stage, label_txt, *, align_right=False, preferred_top=False):
+            box = _clear_chip_box(stage, label_txt, align_right=align_right, preferred_top=preferred_top)
+            stage.text(box, label_txt, 24, key=relay_key, color=stage.accent)
+            return stage.slide.shapes[-1]
+
+        def _adopt(stage, sh):
+            old_name = sh.name
+            if old_name != relay_key:
+                sh.name = relay_key
+                if old_name in stage.boxes:
+                    stage.boxes.pop(old_name, None)
+            stage.boxes[relay_key] = (sh.left.inches, sh.top.inches, sh.width.inches, sh.height.inches)
+
+        if l_src_sh is not None and r_src_sh is not None:
+            if l_bound and r_bound and l_src_sh.name != r_src_sh.name:
+                return None
+            _adopt(left, l_src_sh)
+            _adopt(right, r_src_sh)
+            ensure_source_binding(r_src_sh)
+            ensure_source_binding(l_src_sh)
+            used_l_ids.add(int(l_src_sh.shape_id))
+            used_r_ids.add(int(r_src_sh.shape_id))
+            moved_keys.append(relay_key)
+        elif r_src_sh is not None:
+            _adopt(right, r_src_sh)
+            chip_txt = r_src_sh.text.strip() or tok
+            l_chip = _make_chip(left, chip_txt, align_right=True, preferred_top=False)
+            bind_preview_replica(
+                r_src_sh,
+                l_chip,
+                anchor_side="right",
+                anchor_edge_emu=int(l_chip.left + l_chip.width),
+                max_w_emu=int(round(4.4 * 914400)),
+                base_pt=24,
+            )
+            used_r_ids.add(int(r_src_sh.shape_id))
+            moved_keys.append(relay_key)
+        elif l_src_sh is not None:
+            _adopt(left, l_src_sh)
+            chip_txt = l_src_sh.text.strip() or tok
+            r_chip = _make_chip(right, chip_txt, align_right=True, preferred_top=True)
+            bind_preview_replica(
+                l_src_sh,
+                r_chip,
+                anchor_side="right",
+                anchor_edge_emu=int(r_chip.left + r_chip.width),
+                max_w_emu=int(round(4.4 * 914400)),
+                base_pt=24,
+            )
+            used_l_ids.add(int(l_src_sh.shape_id))
+            moved_keys.append(relay_key)
+        else:
+            l_chip = _make_chip(left, tok, align_right=True, preferred_top=False)
+            r_chip = _make_chip(right, tok, align_right=True, preferred_top=True)
+            ensure_source_binding(r_chip)
+            bind_preview_replica(
+                r_chip,
+                l_chip,
+                anchor_side="right",
+                anchor_edge_emu=int(l_chip.left + l_chip.width),
+                max_w_emu=int(round(4.2 * 914400)),
+                base_pt=24,
+            )
+            moved_keys.append(relay_key)
+
+        # Keep an anchored edge rail so dark & light pages always retain calm spatial orientation
+        rule_key = f"!!anchor_rule_{l_idx}_{r_idx}"
+        use_rail = min((s.left.inches for s in (*a, *b)), default=1.0) >= 0.62
+        if use_rail:
+            l_rule = left.deck.rect(left.slide, 0.42, 0.85, 0.04, 1.35, fill=left.accent, radius=0, name=rule_key)
+            r_rule = right.deck.rect(right.slide, 0.42, 0.85, 0.04, 2.85, fill=right.accent, radius=0, name=rule_key)
+        else:
+            l_rule = left.deck.rect(left.slide, 0.97, 0.24, 2.40, 0.03, fill=left.accent, radius=0, name=rule_key)
+            r_rule = right.deck.rect(right.slide, 0.97, 0.24, 4.10, 0.03, fill=right.accent, radius=0, name=rule_key)
+        left.boxes[rule_key] = (l_rule.left.inches, l_rule.top.inches, l_rule.width.inches, l_rule.height.inches)
+        right.boxes[rule_key] = (r_rule.left.inches, r_rule.top.inches, r_rule.width.inches, r_rule.height.inches)
+        moved_keys.append(rule_key)
+
+        # Helper to compute OBB (x0, y0, x1, y1) and count crossings against relay_key
+        def _obb(b_tuple):
+            return (b_tuple[0], b_tuple[1], b_tuple[0] + b_tuple[2], b_tuple[1] + b_tuple[3])
+
+        l_rbox = _obb(left.boxes[relay_key])
+        r_rbox = _obb(right.boxes[relay_key])
+        l_rule_box = _obb(left.boxes[rule_key])
+        r_rule_box = _obb(right.boxes[rule_key])
+        dark = _is_dark_canvas(left) or _is_dark_canvas(right)
+        out_shapes = [s for s in _movable_shapes(a) if int(s.shape_id) not in used_l_ids]
+        in_shapes = [s for s in _movable_shapes(b) if int(s.shape_id) not in used_r_ids]
+
+        def _sh_obb(sh, dx=0.0, dy=0.0):
+            return (sh.left.inches + dx, sh.top.inches + dy, sh.left.inches + sh.width.inches + dx, sh.top.inches + sh.height.inches + dy)
+
+        def _crosses_relay(sh, dx, dy, is_out):
+            s_a, s_b = (_sh_obb(sh), _sh_obb(sh, dx, dy)) if is_out else (_sh_obb(sh, dx, dy), _sh_obb(sh))
+            return (
+                _overlap_window(s_a, s_b, l_rbox, r_rbox) is not None
+                or _overlap_window(s_a, s_b, l_rule_box, r_rule_box) is not None
+            )
+
+        # Choose the quadrant-compliant lane (OUT: LEFT/TOP, IN: RIGHT/BOTTOM) that minimizes crossings
+        out_lanes = [(-left.w, 0.0), (0.0, -left.h)]
+        in_lanes = [(left.w, 0.0), (0.0, left.h)]
+        best_lane = (0.0, -left.h, left.w, 0.0)
+        best_cross = 10**9
+        for odx, ody in out_lanes:
+            for idx_in, idy_in in in_lanes:
+                # Also reject lanes where outgoing & incoming cross each other
+                c_rel = sum(_crosses_relay(s, odx, ody, True) for s in out_shapes) + sum(_crosses_relay(s, idx_in, idy_in, False) for s in in_shapes)
+                c_pair = sum(
+                    _overlap_window(_sh_obb(so), _sh_obb(so, odx, ody), _sh_obb(si, idx_in, idy_in), _sh_obb(si)) is not None
+                    for so in out_shapes for si in in_shapes
+                )
+                tot = c_rel * 2 + c_pair
+                if tot < best_cross:
+                    best_cross = tot
+                    best_lane = (odx, ody, idx_in, idy_in)
+        odx, ody, idx_in, idy_in = best_lane
+
+        # On light canvases, omit individual non-relay shapes that would still cross the lead relay actor
+        safe_out = out_shapes if dark else [s for s in out_shapes if not _crosses_relay(s, odx, ody, True)]
+        safe_in = in_shapes if dark else [s for s in in_shapes if not _crosses_relay(s, idx_in, idy_in, False)]
+        if not dark:
+            safe_out = [
+                so for so in safe_out
+                if not any(_overlap_window(_sh_obb(so), _sh_obb(so, odx, ody), _sh_obb(si, idx_in, idy_in), _sh_obb(si)) is not None for si in safe_in)
+            ]
+        # Stage offstage only when clean; on light canvases the relay actor itself leads cleanly
+        if safe_out and (dark or not left.table_shapes):
+            stage_panel(left, right, safe_out, odx, ody)
+            for s in safe_out:
+                if s.name and s.name not in moved_keys:
+                    moved_keys.append(s.name)
+        if safe_in:
+            stage_panel(right, left, safe_in, idx_in, idy_in)
+            for s in safe_in:
+                if s.name and s.name not in moved_keys:
+                    moved_keys.append(s.name)
+
+        l_box = left.boxes.get(relay_key)
+        r_box = right.boxes.get(relay_key)
+        base_kind = "local_metric_relay" if is_qty else "entity_relay"
+        ms = distance_paced_duration_ms(base_kind, l_box, r_box, slide_w=left.w, slide_h=left.h)
+        return {
+            "action": "object_to_typography" if (not is_qty and match.right_field == "title") else "multi_actor_reflow",
+            "family_tag": "metric_relay" if is_qty else "entity_relay",
+            "key": relay_key,
+            "ms": ms,
+            "all_keys": moved_keys,
+            "timing_basis": f"{base_kind}:distance_paced({ms}ms)",
+        }
+
+    def try_distinct_photo_handoff(left, right, a, b, match):
+        """Stage distinct dominant pictures as separate outgoing/incoming actors (zero asset swap)."""
+        if match is None or not match.distinct_pictures:
+            return None
+        if any(
+            s.content.must_be_static or s.content.text_motion or s.content.ui_lens
+            or s.content.relay_scan or s.content.relay_turn
+            for s in (left, right)
+        ):
+            return None
+        if not left.photo_shapes or not right.photo_shapes:
+            return None
+        if any(s.name.startswith(("!!prism_", "!!shell_", "!!lens_")) for s in (*left.photo_shapes, *right.photo_shapes)):
+            return None
+        # Only take over clean single-dominant-picture transitions without an already-shared actor
+        if len(left.photo_shapes) != 1 or len(right.photo_shapes) != 1:
+            return None
+
+        l_idx, r_idx = left.spec.slide_index, right.spec.slide_index
+        lp = left.photo_shapes[0]
+        rp = right.photo_shapes[0]
+        out_name = f"!!img_out_{l_idx}_{r_idx}"
+        in_name = f"!!img_in_{l_idx}_{r_idx}"
+        old_ln, old_rn = lp.name, rp.name
+        # Preserve original SHA-1 on both pictures by giving each side its OWN unique name!
+        stage_picture(left, right, lp, -left.w, 0, out_name)
+        stage_picture(right, left, rp, left.w, 0, in_name)
+        if old_ln in left.boxes:
+            left.boxes.pop(old_ln, None)
+        if old_rn in right.boxes:
+            right.boxes.pop(old_rn, None)
+
+        moved_keys = [in_name, out_name]
+        # Coordinate non-table native copy along the same horizontal handoff
+        l_txt = _movable_shapes(a)
+        r_txt = _movable_shapes(b)
+        if l_txt:
+            stage_panel(left, right, l_txt, -left.w, 0)
+            for s in l_txt:
+                if s.name and s.name not in moved_keys:
+                    moved_keys.append(s.name)
+        if r_txt:
+            stage_panel(right, left, r_txt, left.w, 0)
+            for s in r_txt:
+                if s.name and s.name not in moved_keys:
+                    moved_keys.append(s.name)
+
+        l_box = left.boxes.get(in_name)
+        r_box = right.boxes.get(in_name)
+        ms = distance_paced_duration_ms("dual_photo_handoff", l_box, r_box, slide_w=left.w, slide_h=left.h)
+        return {
+            "action": "continuous_horizontal_pan",
+            "family_tag": "dual_photo_handoff",
+            "key": in_name,
+            "ms": ms,
+            "all_keys": moved_keys,
+            "timing_basis": f"dual_photo_handoff:distance_paced({ms}ms)",
+        }
 
     def reveal_top_rows(left, right, outgoing, incoming):
         """Bring the top band down without sweeping text across the rows below."""
@@ -961,16 +1637,67 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         return False
 
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
+        match = semantic_matches[i] if i < len(semantic_matches) else None
+        if match is not None and not beat.semantic_link:
+            beat.semantic_link = as_serializable_dict(match)
+        if photos_only:
+            if (beat.transition_kind == "fade" and match is not None and match.distinct_pictures
+                    and beat.duration_ms >= 280):
+                dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
+                if dres is not None:
+                    beat.transition_kind = "morph"
+                    beat.reason = "dual_photo_handoff"
+                    beat.recommended_transition = dres["action"]
+                    beat.duration_ms = dres["ms"]
+                    beat.timing_basis = dres["timing_basis"]
+                    beat.handoff_actor = dres["key"]
+                    beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
+                    for stage in (left, right):
+                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+            continue
         if hybrid:
-            # At a chapter boundary between media and a plain data page,
+            # 1. Distinct dominant photo boundary in hybrid decks -> separate outgoing/incoming pictures
+            if (beat.transition_kind == "fade" and match is not None and match.distinct_pictures
+                    and beat.duration_ms >= 280):
+                dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
+                if dres is not None:
+                    beat.transition_kind = "morph"
+                    beat.reason = "dual_photo_handoff"
+                    beat.recommended_transition = dres["action"]
+                    beat.duration_ms = dres["ms"]
+                    beat.timing_basis = dres["timing_basis"]
+                    beat.handoff_actor = dres["key"]
+                    beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
+                    for stage in (left, right):
+                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    continue
+            # 2. Metric/entity semantic relay across plain hybrid pages (zero PRISM/image interference)
+            if (beat.transition_kind == "fade" and match is not None and match.kind in ("quantity", "entity")
+                    and not left.content.assets and not right.content.assets
+                    and not left.content.must_be_static and not right.content.must_be_static
+                    and not left.content.text_motion and not right.content.text_motion
+                    and beat.duration_ms >= 280):
+                mres = try_metric_or_entity_relay(left, right, originals[i], originals[i + 1], match)
+                if mres is not None:
+                    beat.transition_kind = "morph"
+                    beat.reason = f"semantic_{match.kind}_relay"
+                    beat.recommended_transition = mres["action"]
+                    beat.duration_ms = mres["ms"]
+                    beat.timing_basis = mres["timing_basis"]
+                    beat.handoff_actor = mres["key"]
+                    beat.persisting_actors = [mres["key"], *(k for k in mres["all_keys"] if k != mres["key"] and k in left.boxes and k in right.boxes)]
+                    for stage in (left, right):
+                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    continue
+            # 3. At a chapter boundary between media and a plain data page,
             # stage native copy only. Never duplicate a UI screenshot, its
             # slide-local image relationship or a PRISM control.
             if (beat.transition_kind != "fade" or beat.reason != "new_subject"
                     or beat.persisting_actors or beat.duration_ms < 280
-                    or (left.render_path not in ("chart_bars", "summary_grid")
-                        and right.render_path not in ("chart_bars", "summary_grid"))
+                    or (left.render_path not in ("chart_bars", "summary_grid", "table_focus", "table_split")
+                        and right.render_path not in ("chart_bars", "summary_grid", "table_focus", "table_split"))
                     or bool(left.content.assets) == bool(right.content.assets)
-                    or any(s.content.must_be_static or s.content.text_motion or s.content.metrics
+                    or any(s.content.must_be_static or s.content.text_motion
                            or s.spec.phrase_actors or s.content.relay_scan or s.content.relay_turn
                            or s.content.ui_lens for s in (left, right))):
                 continue
@@ -996,35 +1723,115 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             beat.reason = "report_reading"
             beat.recommended_transition = "continuous_horizontal_pan" if lateral else "continuous_vertical_scroll"
             beat.duration_ms = 880 if lateral else 820
+            beat.timing_basis = f"hybrid_chapter:{beat.duration_ms}ms"
             beat.handoff_actor = b[0].name
             beat.persisting_actors = [shape.name for shape in (b + a)]
             for stage in (left, right):
                 stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
             continue
+
+        # Research / general report profile: handle distinct-photo handoffs cleanly before text-only gate
+        if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 280
+                and match is not None and match.distinct_pictures
+                and not left.content.must_be_static and not right.content.must_be_static
+                and not left.content.text_motion and not right.content.text_motion):
+            dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
+            if dres is not None:
+                history.append(dres["family_tag"])
+                beat.transition_kind = "morph"
+                beat.reason = "dual_photo_handoff"
+                beat.recommended_transition = dres["action"]
+                beat.duration_ms = dres["ms"]
+                beat.timing_basis = dres["timing_basis"]
+                beat.handoff_actor = dres["key"]
+                beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
+                for stage in (left, right):
+                    stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                continue
+
         if (beat.transition_kind != "fade" or beat.reason not in ("research_reading", "reading", "new_subject")
                 or beat.persisting_actors or not eligible(left) or not eligible(right)):
+            # Also allow a verified single-metric relay even when transition_planner proposed morph or fade
+            # with empty persisting_actors on non-photo metric pages
+            if (beat.transition_kind == "fade" and beat.reason in ("research_reading", "reading", "new_subject")
+                    and not left.content.must_be_static and not right.content.must_be_static
+                    and not left.content.assets and not right.content.assets
+                    and not left.content.text_motion and not right.content.text_motion
+                    and match is not None and match.kind in ("quantity", "entity") and beat.duration_ms >= 280):
+                a_raw, b_raw = _movable_shapes(originals[i]), _movable_shapes(originals[i + 1])
+                mres = try_metric_or_entity_relay(left, right, a_raw, b_raw, match)
+                if mres is not None:
+                    history.append(mres["family_tag"])
+                    beat.transition_kind = "morph"
+                    beat.reason = f"semantic_{match.kind}_relay"
+                    beat.recommended_transition = mres["action"]
+                    beat.duration_ms = mres["ms"]
+                    beat.timing_basis = mres["timing_basis"]
+                    beat.handoff_actor = mres["key"]
+                    beat.persisting_actors = [mres["key"], *(k for k in mres["all_keys"] if k != mres["key"] and k in left.boxes and k in right.boxes)]
+                    for stage in (left, right):
+                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    continue
             history.clear()
             continue
-        a, b = originals[i : i + 2]
+
+        a = _movable_shapes(originals[i])
+        b = _movable_shapes(originals[i + 1])
         title = right.content.title
-        if (not a or len(b) < 2 or left.content.title == title or beat.duration_ms < 280
-                or any(not s.has_text_frame for s in a) or not b[0].has_text_frame or b[0].text != title
+        if (not a or len(b) < 1 or left.content.title == title or beat.duration_ms < 280
+                or not b[0].has_text_frame or b[0].text != title
                 or set(left.values) & right.boxes.keys() or set(right.values) & left.boxes.keys()):
+            # Still allow semantic quantity/entity relay if titles match or layout only had 1 text shape + table
+            if match is not None and match.kind in ("quantity", "entity"):
+                mres = try_metric_or_entity_relay(left, right, a, b, match)
+                if mres is not None:
+                    history.append(mres["family_tag"])
+                    beat.transition_kind = "morph"
+                    beat.reason = f"semantic_{match.kind}_relay"
+                    beat.recommended_transition = mres["action"]
+                    beat.duration_ms = mres["ms"]
+                    beat.timing_basis = mres["timing_basis"]
+                    beat.handoff_actor = mres["key"]
+                    beat.persisting_actors = [mres["key"], *(k for k in mres["all_keys"] if k != mres["key"] and k in left.boxes and k in right.boxes)]
+                    for stage in (left, right):
+                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    continue
             history.clear()
             continue
 
         result = None
         is_closing = i + 1 == len(stages) - 1
 
+        # 0. Semantic quantity or whole-token entity relay takes top priority when unambiguous!
+        if match is not None and match.kind in ("quantity", "entity") and not is_repetitive("metric_relay" if match.kind == "quantity" else "entity_relay"):
+            result = try_metric_or_entity_relay(left, right, a, b, match)
+
         # 1. Data-to-chart whenever left text explicitly names >= 2 chart values
-        if right.render_path == "chart_bars":
+        if result is None and right.render_path == "chart_bars":
             result = try_data_to_chart(left, right, a, b)
+
+        # 1b. Native table slides: keep table intact and use clean non-table title/metric transition
+        if result is None and (left.table_shapes or right.table_shapes):
+            vertical = not history or history[-1] != "deepen_scroll_y"
+            dx, dy = (0, left.h) if vertical else (left.w, 0)
+            key = identify(right, b[0])
+            stage_panel(left, right, a, -dx, -dy)
+            stage_panel(right, left, b, dx, dy)
+            ms = distance_paced_duration_ms("canvas_pan", left.boxes.get(key), right.boxes.get(key), slide_w=left.w, slide_h=left.h)
+            result = {
+                "action": "continuous_vertical_scroll" if vertical else "continuous_horizontal_pan",
+                "family_tag": "deepen_scroll_y" if vertical else "act_pan_x",
+                "key": key,
+                "ms": ms,
+                "all_keys": [key, *(k for k in left.boxes if k != key and k in right.boxes)],
+                "timing_basis": f"table_boundary:{ms}ms",
+            }
 
         # 2. Strategy A: focal anchor & local reflow (reduces offstage copies & varies visual motion)
         if result is None and strategy == "focal_anchor":
             units = _line_units(title)
             bottom = max(s.top.inches + s.height.inches for s in a)
-            body_left = min(s.left.inches for s in b[1:])
+            body_left = min(s.left.inches for s in b[1:]) if len(b) > 1 else left.w
             side = body_left > left.w * 0.4
             width = units * 22 / 70 + 0.3
             # Reconnect the last column layout to its next section through a
@@ -1169,8 +1976,13 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
 
         history.append(result["family_tag"])
         beat.transition_kind = "morph"
-        beat.reason = "report_reading"
+        beat.reason = (
+            f"semantic_{match.kind}_relay"
+            if result["family_tag"] in ("metric_relay", "entity_relay") and match is not None
+            else "report_reading"
+        )
         beat.recommended_transition, beat.duration_ms = result["action"], result["ms"]
+        beat.timing_basis = result.get("timing_basis") or f"{result['family_tag']}:{result['ms']}ms"
         beat.handoff_actor = result["key"]
         # Ensure lead key is first and all persisted actors exist on both sides
         persisting = [result["key"]]
@@ -1182,7 +1994,7 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
 
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
-        if beat.reason == "report_reading":
+        if beat.reason in ("report_reading", "semantic_quantity_relay", "semantic_entity_relay", "dual_photo_handoff"):
             beat.exiting_actors = [k for k in left.spec.subjects if k not in beat.persisting_actors]
             beat.entering_actors = [k for k in right.spec.subjects if k not in beat.persisting_actors]
 
@@ -1193,7 +2005,18 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
     plan.prism_lenses = prism_focus.resolve(items)
     language = brief.language if brief else ""
     total_slides = len(items)
-    stages = [_Stage(deck, item, spec, language, total_slides=total_slides) for item, spec in zip(items, plan.slides)]
+    semantic_matches = [match_adjacent_slides(l_si, r_si) for l_si, r_si in zip(items, items[1:])]
+    for match, beat in zip(semantic_matches, plan.storyboard):
+        beat.semantic_link = as_serializable_dict(match)
+    layout_choices = select_deck_layouts(
+        items, plan.slides, semantic_matches, sw=deck.sw, sh=deck.sh,
+        reduced_motion=bool(deck.reduced_motion or plan.motion_intensity.value == "minimal"),
+    )
+    stages = []
+    for item, spec, (pref_path, cand_audit, sel_note) in zip(items, plan.slides, layout_choices):
+        spec.layout_candidates = cand_audit
+        spec.layout_selection_note = sel_note
+        stages.append(_Stage(deck, item, spec, language, total_slides=total_slides, preferred_render_path=pref_path))
     # A run of repeated product poses can make a continuous push, without cropping the source.
     if plan.motion_intensity.value in ("cinematic", "showcase"):
         start = 0
@@ -1228,10 +2051,14 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
     if brief:
         from .art_director import _profile
 
-        if _profile(brief) == "research":
-            _report_motion(stages, plan, strategy=_report_strategy)
-        elif _profile(brief) == "hybrid" and not deck.reduced_motion:
-            _report_motion(stages, plan, hybrid=True)
+        prof = _profile(brief)
+        if prof == "research":
+            _report_motion(stages, plan, strategy=_report_strategy, semantic_matches=semantic_matches)
+        elif prof == "hybrid" and not deck.reduced_motion:
+            _report_motion(stages, plan, hybrid=True, semantic_matches=semantic_matches)
+        elif not deck.reduced_motion:
+            # General/hardware/software decks: guard distinct-photo boundaries only (never force copy relays).
+            _report_motion(stages, plan, photos_only=True, semantic_matches=semantic_matches)
     from .morph_engine import inspect_transition
     from .relay_engine import check_actor_identity
     from .transition_planner import motion_family_for
@@ -1379,6 +2206,7 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
     for stage in stages:
         prism.cues(stage, auto_advance)
         stamp_layout(stage.slide, stage.render_path)
+        stage.spec.rendered_layout = stage.render_path
     plan.rendered_layouts = [stage.render_path for stage in stages]
     plan.rendered_layout_diversity_score = round(
         len(set(plan.rendered_layouts)) / max(1, len(stages)), 3

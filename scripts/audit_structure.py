@@ -299,10 +299,21 @@ def _dominant_pictures(shapes, sw, sh):
     return hashes
 
 
+def _is_decor_shape(item) -> bool:
+    """Identify thin decorative lines/rules/accents that cannot serve as sole Morph subject."""
+    nm = (item.name or "").lower()
+    if nm.startswith(("!!anchor_rule", "!!rule", "!!line", "!!deco", "!!divider", "!!chrome")):
+        return True
+    if not item.is_picture and not item.is_text:
+        return min(item.w, item.h) <= 0.14
+    return False
+
+
 def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
     fonts_used: set[str] = set()
     slide_shapes: list[list[FlattenedShape]] = []
     slide_transitions = []
+    boundary_audit: list[dict[str, Any]] = []
 
     # 2. Per-slide OOXML, shape bounds, relationships, aspect ratio, fonts, overlaps
     for idx, sl in enumerate(prs.slides):
@@ -579,17 +590,60 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
                 )
 
         if tr_b.is_morph:
+            is_text_only_over_img = False
             if (heroes and not deck_meta.get("reduced_motion")
                     and all(fa[k].is_text and fb[k].is_text for k in heroes)):
                 old = _dominant_pictures(slide_shapes[idx], sw, sh)
                 new = _dominant_pictures(slide_shapes[idx + 1], sw, sh)
                 if old and new and old.isdisjoint(new):
+                    is_text_only_over_img = True
                     findings.append(AuditFinding(
                         1, "TEXT_ONLY_MORPH_OVER_IMAGE_CHANGE", "warning", "needs_visual_review", idx + 2,
                         f"S{idx+1:02d} → S{idx+2:02d}: only text has explicit subject matches "
                         "while the dominant pictures change. Inspect the background at midpoint.",
                         shapes=heroes,
                     ))
+            # Detect distinct dual-picture handoff (separate !!img_out / !!img_in shapes, zero asset swap)
+            has_dual_pic = (
+                any(k.startswith("!!img_out_") for k in fa)
+                and any(k.startswith("!!img_in_") for k in fb)
+                and any(fa[k].is_picture for k in fa if k.startswith("!!img_out_"))
+                and any(fb[k].is_picture for k in fb if k.startswith("!!img_in_"))
+            )
+            has_crop_pic = any(
+                fa[k].is_picture and fb[k].is_picture
+                and getattr(fa[k].shape, "image", None) is not None
+                and getattr(fb[k].shape, "image", None) is not None
+                and fa[k].shape.image.sha1 == fb[k].shape.image.sha1
+                and (
+                    (fa[k].shape.crop_left, fa[k].shape.crop_top, fa[k].shape.crop_right, fa[k].shape.crop_bottom)
+                    != (fb[k].shape.crop_left, fb[k].shape.crop_top, fb[k].shape.crop_right, fb[k].shape.crop_bottom)
+                )
+                for k in heroes
+            )
+            decor_only = bool(heroes) and all(_is_decor_shape(fa[k]) and _is_decor_shape(fb[k]) for k in heroes)
+            if decor_only and not deck_meta.get("reduced_motion") and not has_dual_pic:
+                findings.append(AuditFinding(
+                    1, "DECOR_ONLY_MORPH", "warning", "needs_visual_review", idx + 2,
+                    f"S{idx+1:02d} → S{idx+2:02d}: Morph matches only decorative shapes {heroes[:4]} without any content subject.",
+                    shapes=heroes,
+                ))
+            b_cat = (
+                "morph_text_only_over_image_change" if is_text_only_over_img
+                else "morph_dual_picture" if has_dual_pic
+                else "morph_crop" if has_crop_pic
+                else "morph_decor_only" if decor_only
+                else "morph_subject"
+            )
+            boundary_audit.append({
+                "from_slide": idx + 1,
+                "to_slide": idx + 2,
+                "primary_kind": tr_b.kind,
+                "category": b_cat,
+                "has_compat_fallback": tr_b.kind != "fade" and tr_b.present,
+                "matched_heroes": list(heroes),
+                "decor_only": decor_only,
+            })
             swapped_pics: list[str] = []
             for nm in heroes:
                 sa_item, sb_item = fa[nm], fb[nm]
@@ -620,6 +674,21 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
                     f"Morph S{idx+1:02d}→S{idx+2:02d} may overlap in motion ({len(group['pairs'])} pairs).",
                     shapes=names, details=group,
                 ))
+        else:
+            b_cat = (
+                "fade_reduced_motion" if (tr_b.kind == "fade" and deck_meta.get("reduced_motion"))
+                else "fade_page" if tr_b.kind == "fade"
+                else "static_cut"
+            )
+            boundary_audit.append({
+                "from_slide": idx + 1,
+                "to_slide": idx + 2,
+                "primary_kind": tr_b.kind,
+                "category": b_cat,
+                "has_compat_fallback": False,
+                "matched_heroes": list(heroes),
+                "decor_only": False,
+            })
 
     # Count only the primary transition into each page. Morph's legacy
     # fallback often contains a fade even when PowerPoint plays a Morph.
@@ -670,6 +739,7 @@ def _audit_slides(prs, p, pol, findings, deck_meta, sw, sh):
         "fonts_used": sorted(fonts_used),
         "morph_pairs": morph_pairs,
         "transition_mix": mix,
+        "boundary_audit": boundary_audit,
         "direct_entries": direct_entries,
         "errors": errors,
         "warnings": warnings,

@@ -122,3 +122,12 @@ plan = ArtDirector().design(
     )
 )
 ```
+
+## Multi-Candidate Layout Selection & Semantic Relay
+
+- Flexible slides (`content_kind="auto"`, not static/kinetic/PRISM/RELAY) propose 2–3 renderable candidates via `scripts/layout_candidates.py` (including `metric_callout`, `metric_compare`, `metric_strip`, native editable `table_focus`/`table_split`, single-photo options, and structured text grids).
+- Hard typography/table/bounds/token-integrity constraints run purely in memory (zero shapes added to the formal canvas, zero cache mutations) before deterministic 3-slide window selection (`<= 27` combinations per window).
+- Every slide records `layout_candidates`, `rendered_layout`, and `layout_selection_note` on `plan.slides[*]`.
+- Cross-slide semantic matching (`scripts/semantic_relay.py`) prioritizes: (1) exact same quantity + unit + compatible role, (2) shared source image SHA-1, (3) whole-token chemical formula or technical symbol (never confusing `CO` with `CO₂` or `Fe` with `Fe₂O₃`), (4) separate outgoing/incoming picture actors for distinct dominant photos, and (5) unambiguous phrase continuity.
+- `SlideInput.table` renders as a real editable native PowerPoint table (`>= 12pt`), never rasterized or cloned via text-box staging.
+

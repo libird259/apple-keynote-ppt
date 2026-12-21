@@ -24,6 +24,7 @@ class SlideInput:
     points: list[str] = field(default_factory=list)
     metrics: list[str] = field(default_factory=list)
     specs: list[tuple[str, str]] = field(default_factory=list)
+    table: list[list[str]] = field(default_factory=list)
     assets: list[str] = field(default_factory=list)
     content_kind: str = "auto"  # auto | cover | problem | mechanism | architecture | data | specs | device | comparison | timeline | summary | closing
     must_be_static: bool = False
@@ -70,6 +71,11 @@ class SlideInput:
             for pair in self.series
         ):
             raise InvalidParameterError(f"Slide {index}: series must contain label/number pairs")
+        if not isinstance(self.table, (list, tuple)) or not all(
+            isinstance(row, (list, tuple)) for row in self.table
+        ):
+            raise InvalidParameterError(f"Slide {index}: table must be a list of string rows")
+        norm_table = [[text(str(cell), "table") for cell in row] for row in self.table]
         return replace(
             self,
             series=[(text(k, "series"), v) for k, v in self.series],
@@ -81,6 +87,7 @@ class SlideInput:
             points=lines(self.points, "points"),
             metrics=lines(self.metrics, "metrics"),
             specs=[(text(k, "specs"), text(v, "specs")) for k, v in self.specs],
+            table=norm_table,
             speaker_notes=text(self.speaker_notes, "speaker_notes"),
         )
 
@@ -138,6 +145,9 @@ class SlidePlan:
     text_motion: str = ""
     min_hold_sec: float = 0.0
     phrase_actors: dict[str, str] = field(default_factory=dict)
+    layout_candidates: list[dict[str, Any]] = field(default_factory=list)
+    rendered_layout: str = ""
+    layout_selection_note: str = ""
 
 
 @dataclass
@@ -242,6 +252,9 @@ class ArtDirectionPlan:
                     "must_be_static": s.must_be_static,
                     "text_motion": s.text_motion,
                     "subjects": s.subjects,
+                    "rendered_layout": s.rendered_layout,
+                    "layout_selection_note": s.layout_selection_note,
+                    "layout_candidates": s.layout_candidates,
                 }
                 for s in self.slides
             ],
@@ -449,6 +462,8 @@ class ArtDirector:
             return "hero_product" if (si.assets or brief.product_type in ("hardware", "hybrid")) else "ambient_minimal"
         if idx == total:
             return "closing_statement"
+        if si.table:
+            return "technical_specification"
         if len(si.specs) >= 4:
             return "technical_specification"
         if len(si.metrics) == 1 and len(si.points) <= 1 and not si.assets:
@@ -493,6 +508,7 @@ class ArtDirector:
                 + len(si.summary)
                 + sum(len(p) for p in si.points)
                 + sum(len(k) + len(v) + 12 for k, v in si.specs)
+                + sum(len(c) + 4 for r in si.table for c in r)
                 + sum(len(v) for v in si.metrics)
                 + 12 * len(si.series)
             )
@@ -582,6 +598,11 @@ class ArtDirector:
             _link_phrases(inputs, slides)
         planner = TransitionPlanner(intensity=intensity)
         storyboard = planner.build_storyboard(slides, profile=profile, outline=not brief.slides_input)
+        if brief.slides_input:
+            from .semantic_relay import as_serializable_dict, match_adjacent_slides
+
+            for left_si, right_si, beat in zip(inputs, inputs[1:], storyboard):
+                beat.semantic_link = as_serializable_dict(match_adjacent_slides(left_si, right_si))
         open_count = sum(1 for s in slides if s.layout in OPEN_CANVAS_LAYOUTS)
         unique_layouts = len({s.layout for s in slides})
         plan = ArtDirectionPlan(

@@ -50,6 +50,7 @@ For an audit alone, skip generation and go straight to verification.
    pictures separately. Moving a caption alone can leave both pictures fading.
    Review `tier1.transition_mix` and `REPEATED_PAGE_FADES` even when the video
    specialist skips mixed transitions. Keep intentional reduced motion.
+   See [art_direction.md](references/art_direction.md) and [motion_review.md](references/motion_review.md) for semantic metric/entity relay, multi-candidate layout selection, native `SlideInput.table`, and mixed-deck QA.
 4. **Render and reopen.** Only `from_brief` fills `deck.direction_plan`.
    Check each Morph beat has a `handoff_actor` and the saved shapes actually move.
    In manual builds use `deck.sequence(scenes=scenes, allow_demo_assets=False)`.

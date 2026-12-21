@@ -98,6 +98,9 @@ class StoryboardBeat:
     intended_pace: str = ""
     resolved_path: str = ""
     fallback_reason: str = ""
+    semantic_link: dict[str, Any] = field(default_factory=dict)
+    timing_basis: str = ""
+    candidates_considered: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

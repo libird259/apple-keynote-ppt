@@ -350,7 +350,13 @@ def audit_motion(
         len(tr_infos) > 1 and all(t.is_morph for t in tr_infos[1:])
         and not any(bridge_flags) and not any(movie_flags)
     )
-    trace = _MotionTrace(measure_windows=check_relay)
+    is_mixed_deck = (
+        len(tr_infos) > 1
+        and any(t.is_morph for t in tr_infos[1:])
+        and not all(t.is_morph for t in tr_infos[1:])
+        and not any(bridge_flags) and not any(movie_flags)
+    )
+    trace = _MotionTrace(measure_windows=(check_relay or is_mixed_deck))
     marker = bytes_to_rgb(sweep_color) if sweep_color else None
     positions = []
     width = 0
@@ -754,6 +760,36 @@ def audit_motion(
             )
 
         micro_shift = float(np.mean(np.abs(frames[t1].astype(np.float32) - frames[t90].astype(np.float32))))
+        # Separate smooth tail deceleration (FINAL_POSITION_MICRO_SHIFT) from isolated single-frame jumps
+        t80_idx = at(pts[t0] + 0.80 * (pts[t1] - pts[t0]))
+        tail_lo = max(1, t80_idx)
+        tail_hi = min(n_frames - 1, t1 + 4)
+        tail_mad_trace = [round(float(mads[fi]), 3) for fi in range(tail_lo, tail_hi)] if tail_hi > tail_lo else []
+        tail_pts_trace = [stamp(fi) for fi in range(tail_lo, tail_hi)] if tail_hi > tail_lo else []
+        jump_set = set(trace.jump_frames)
+        win_jump_frames = sorted(fi for fi in range(t0 + 1, min(n_frames - 1, t1 + 2)) if fi in jump_set)
+        # Also detect an isolated single-frame spike vs surrounding quiet frames
+        for fi in range(max(1, t0 + 1), min(n_frames - 2, t1 + 2)):
+            cur_m = float(mads[fi])
+            nbr_m = [float(mads[j]) for j in (fi - 2, fi - 1, fi + 1, fi + 2) if 0 <= j < len(mads) and j != fi]
+            if nbr_m and cur_m >= 8.0 and cur_m >= 3.0 * max(1.0, float(np.median(nbr_m))):
+                if fi not in win_jump_frames:
+                    win_jump_frames.append(fi)
+        win_jump_frames.sort()
+        tail_smooth = (not win_jump_frames)
+        if win_jump_frames and not (movie_flags[k + 1] and not tr_b.duration_ms):
+            review_timestamps.append(stamp(win_jump_frames[0]))
+            findings.append(
+                AuditFinding(
+                    3,
+                    "SINGLE_FRAME_JUMP_DETECTED",
+                    "warning",
+                    "needs_visual_review",
+                    s_to,
+                    f"S{s_from:02d}->S{s_to:02d}: isolated single-frame jump/spike at frame(s) {win_jump_frames[:5]} (peak MAD={max(float(mads[fi]) for fi in win_jump_frames):.1f}).",
+                    details={"jump_frames": win_jump_frames[:8], "tail_mad_trace": tail_mad_trace, "tail_pts_trace": tail_pts_trace},
+                )
+            )
         if span >= 6 and micro_shift > 12.0 and not (movie_flags[k+1] and not tr_b.duration_ms):
             review_timestamps.append(stamp(t1))
             findings.append(
@@ -763,8 +799,8 @@ def audit_motion(
                     "warning",
                     "heuristic",
                     s_to,
-                    f"S{s_from:02d}->S{s_to:02d}: Large frame delta in final 10% (mad={micro_shift:.1f}); check for snap/pop at transition end.",
-                    details={"timestamp_sec": stamp(t1)},
+                    f"S{s_from:02d}->S{s_to:02d}: Large frame delta in final 10% (mad={micro_shift:.1f}, smooth_decel={tail_smooth}); check for snap/pop at transition end.",
+                    details={"timestamp_sec": stamp(t1), "smooth_deceleration": tail_smooth, "tail_mad_trace": tail_mad_trace},
                 )
             )
 
@@ -849,6 +885,10 @@ def audit_motion(
                 "net_change_mad": round(total_change, 3),
                 "blend_similarity_err": round(blend_err, 3),
                 "tail_shift_mad": round(micro_shift, 3),
+                "tail_deceleration_smooth": tail_smooth,
+                "tail_mad_trace": tail_mad_trace,
+                "tail_pts_trace": tail_pts_trace,
+                "single_frame_jump_frames": win_jump_frames,
                 "strata_qa": strata_res,
                 "strip": strips[-1] if strips else None,
                 "clip": clip_path,
@@ -984,6 +1024,18 @@ def audit_motion(
         "duration_consistent": duration_ok,
         "video_alignment": alignment,
         "relay_qa": relay,
+        "mixed_deck_motion": (
+            {
+                "is_mixed": True,
+                "morph_boundaries": sum(1 for t in tr_infos[1:] if t.is_morph),
+                "fade_boundaries": sum(1 for t in tr_infos[1:] if t.kind == "fade"),
+                "other_boundaries": sum(1 for t in tr_infos[1:] if not t.is_morph and t.kind != "fade"),
+                "black_frames": trace.black_frames[:20],
+                "jump_frames": trace.jump_frames[:20],
+            }
+            if is_mixed_deck
+            else None
+        ),
         "sweep_qa": sweep,
         "measured_timing_summary": trace.timing_summary(),
         "skipped": False,

@@ -40,3 +40,10 @@ Add `--png-dir` with a matching PowerPoint slide export for static review. A mis
 - The trajectory check interpolates bounding boxes at common progress. It assumes shared easing. Translucent regions, rotations, occlusion order and custom delays require visual review. Ordered rows can separate. A thin `!!playhead::sample` may sweep aligned `!!sample000` bars. Independent labels still count.
 - Motion review scans consecutive frames for a local loss and recovery, then decodes selected keyframes for strips and contour checks. Inspect the reported regions. A flash, dissolve or artistic double exposure can resemble a defect. Use `run_qa(..., export_clips=True)` for local clips.
 - The strict showcase profile targets a long choreography demonstration. Use the standard profile for ordinary talks, short sequences and reduced motion. Review the live copy separately because an exported film cannot certify click behavior.
+
+## Per-Boundary & Mixed-Deck Motion Audit
+
+- `audit_structure` emits `boundary_audit` classifying every transition boundary (`morph_subject`, `morph_crop`, `morph_dual_picture`, `morph_text_only_over_image_change`, `morph_decor_only`, `fade_page`, `fade_reduced_motion`, `static_cut`) and flags `DECOR_ONLY_MORPH` when a Morph matches only thin decorative rules or chrome.
+- On mixed decks (both Morph and Fade boundaries, no movies or bridges), `audit_motion` still measures per-boundary motion windows, midpoint foreground area, double contours, black frames, and single-frame jumps; `qa_runner` reports the `relay` specialist honestly as `PARTIAL` rather than claiming all-Morph `PASS`.
+- Tail deceleration (`FINAL_POSITION_MICRO_SHIFT`, threshold `12.0`) is reported separately from isolated single-frame spikes/rebounds (`SINGLE_FRAME_JUMP_DETECTED`), with `tail_mad_trace`, `tail_pts_trace`, `tail_deceleration_smooth`, and `single_frame_jump_frames` preserved on every timeline entry.
+

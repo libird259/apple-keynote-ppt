@@ -143,11 +143,18 @@ def _specialists(t3, sweep_requested, slideshow, slides):
         checks[name] = {"status": status, "reason": reason}
 
     relay = t3.get("relay_qa")
+    mixed = t3.get("mixed_deck_motion")
     if relay:
         reason = f"{relay['detected_motion_windows']}/{relay['expected_transitions']} motion windows"
         missing = relay["unverified_checks"]
         state = "PASS" if relay["passed"] else ("PARTIAL" if missing else "NEEDS_VISUAL_REVIEW")
         record("relay", state, ", ".join([reason, *missing]))
+    elif mixed and mixed.get("is_mixed"):
+        record(
+            "relay",
+            "PARTIAL",
+            f"mixed deck ({mixed['morph_boundaries']} Morph / {mixed['fade_boundaries']} Fade); per-boundary motion checked individually, not an all-Morph deck",
+        )
     else:
         record("relay", "SKIPPED", "Requires decoded video of an all-Morph deck without movies or bridges")
 
