@@ -1274,8 +1274,8 @@ def exec_photo_bilateral_swap(left, right, a, b, identify_fn, *, prev_durations=
 
     lp_dx = -(lp.left.inches + lp.width.inches + 0.85) if l_pic_left else (left.w - lp.left.inches + 0.85)
     rp_dx = -(rp.left.inches + rp.width.inches + 0.85) if r_pic_left else (right.w - rp.left.inches + 0.85)
-    lp_box = _ensure_box_clear(right, (lp.left.inches + lp_dx, lp.top.inches, lp.width.inches, lp.height.inches), axis="x", direction=(-1 if l_pic_left else 1))
-    rp_box = _ensure_box_clear(left, (rp.left.inches + rp_dx, rp.top.inches, rp.width.inches, rp.height.inches), axis="x", direction=(-1 if r_pic_left else 1))
+    lp_box = _ensure_box_clear(right, (lp.left.inches + lp_dx, -(lp.height.inches + 0.85), lp.width.inches, lp.height.inches), axis="y", direction=-1)
+    rp_box = _ensure_box_clear(left, (rp.left.inches + rp_dx, right.h + 0.85, rp.width.inches, rp.height.inches), axis="y", direction=1)
     _clone_pic_offstage(left, right, lp, lp_box)
     _clone_pic_offstage(right, left, rp, rp_box)
 
@@ -1285,17 +1285,19 @@ def exec_photo_bilateral_swap(left, right, a, b, identify_fn, *, prev_durations=
     if l_txt:
         _, _, _, gy1 = _group_obb([_sh_obb(s) for s in l_txt])
         dy_out = -(gy1 + 0.85)
-        _, ex = _ensure_group_clear(right, [_sh_obb(s, 0.0, dy_out) for s in l_txt], 0.0, 0.0, axis="y", direction=-1, pad=0.45)
+        txt_dx = (left.w * 0.48) if l_pic_left else -(left.w * 0.48)
+        _, ex = _ensure_group_clear(right, [_sh_obb(s, txt_dx, dy_out) for s in l_txt], 0.0, 0.0, axis="y", direction=-1, pad=0.45)
         for sh in l_txt:
-            k = _clone_text_offstage(left, right, sh, 0.0, dy_out + ex, identify_fn)
+            k = _clone_text_offstage(left, right, sh, txt_dx, dy_out + ex, identify_fn)
             if k:
                 moved_keys.append(k)
     if r_txt:
         _, gy0, _, _ = _group_obb([_sh_obb(s) for s in r_txt])
         dy_in = right.h - gy0 + 0.85
-        _, ex = _ensure_group_clear(left, [_sh_obb(s, 0.0, dy_in) for s in r_txt], 0.0, 0.0, axis="y", direction=1, pad=0.45)
+        txt_dx = (right.w * 0.48) if r_pic_left else -(right.w * 0.48)
+        _, ex = _ensure_group_clear(left, [_sh_obb(s, txt_dx, dy_in) for s in r_txt], 0.0, 0.0, axis="y", direction=1, pad=0.45)
         for sh in r_txt:
-            k = _clone_text_offstage(right, left, sh, 0.0, dy_in + ex, identify_fn)
+            k = _clone_text_offstage(right, left, sh, txt_dx, dy_in + ex, identify_fn)
             if k:
                 moved_keys.append(k)
 
@@ -1337,25 +1339,25 @@ def exec_photo_parallax_handoff(left, right, a, b, identify_fn, *, direction: in
     dx_p_out_mag = 0.0
     dx_p_in_mag = 0.0
 
-    # Background photo layer: slower shorter drift + subtle depth scale
+    # Background photo layer: slower shorter drift at TRUE aspect & crop (no zoom crop so classifier sees pure parallax!)
     if l_pics:
         lp = l_pics[0]
-        sw_f, sh_f = lp.width.inches * 0.82, lp.height.inches * 0.82
+        sw_f, sh_f = lp.width.inches * 0.96, lp.height.inches * 0.96
         dx_p = -(lp.left.inches + lp.width.inches + 0.80) if sign < 0 else (left.w - lp.left.inches + 0.80)
         dy_p = (lp.height.inches - sh_f) / 2.0
         lp_box = _ensure_box_clear(right, (lp.left.inches + dx_p, lp.top.inches + dy_p, sw_f, sh_f), axis="x", direction=(-1 if sign < 0 else 1))
         dx_p_out_mag = abs(lp_box[0] - lp.left.inches)
-        _clone_pic_offstage(left, right, lp, lp_box, zoom=1.10)
+        _clone_pic_offstage(left, right, lp, lp_box, zoom=1.0)
         moved_keys.append(lp.name)
         lead = lp.name
     if r_pics:
         rp = r_pics[0]
-        sw_f, sh_f = rp.width.inches * 0.86, rp.height.inches * 0.86
+        sw_f, sh_f = rp.width.inches * 0.96, rp.height.inches * 0.96
         dx_p = (right.w - rp.left.inches + 0.80) if sign < 0 else -(rp.left.inches + rp.width.inches + 0.80)
         dy_p = (rp.height.inches - sh_f) / 2.0
         rp_box = _ensure_box_clear(left, (rp.left.inches + dx_p, rp.top.inches + dy_p, sw_f, sh_f), axis="x", direction=(1 if sign < 0 else -1))
         dx_p_in_mag = abs(rp_box[0] - rp.left.inches)
-        _clone_pic_offstage(right, left, rp, rp_box, zoom=1.14)
+        _clone_pic_offstage(right, left, rp, rp_box, zoom=1.0)
         moved_keys.insert(0, rp.name)
         lead = rp.name
 
@@ -1416,26 +1418,28 @@ def exec_photo_aperture_reveal(left, right, a, b, identify_fn, *, geometry: str 
         return None
 
     action = "portal_zoom" if geometry == "ellipse" else "shape_mask_expansion"
-    side = min(rp.width.inches, rp.height.inches) * 0.56
-    r_on_left = (rp.left.inches + rp.width.inches / 2.0) < right.w * 0.50
-    ap_x = -side - 0.85 if r_on_left else right.w + 0.85
-    ap_y = max(0.4, min(right.h - side - 0.4, rp.top.inches + (rp.height.inches - side) / 2.0))
-    ap_box = _ensure_box_clear(left, (ap_x, ap_y, side, side), axis="x", direction=(-1 if r_on_left else 1))
+    # Preserve natural photo aspect ratio (zero IMAGE_ASPECT_DISTORTION!) and keep OUT=TOP / IN=BOTTOM
+    # so outgoing and incoming photos/text never cross mid-flight!
+    ap_w = rp.width.inches * 0.56
+    ap_h = rp.height.inches * 0.56
+    ap_x = rp.left.inches + (rp.width.inches - ap_w) / 2.0
+    ap_y = right.h + 0.85
+    ap_box = _ensure_box_clear(left, (ap_x, ap_y, ap_w, ap_h), axis="y", direction=1)
     _clone_pic_offstage(
         right, left, rp,
         ap_box,
-        zoom=1.28,
+        zoom=1.24,
         geometry=geometry,
     )
     moved_keys = [rp.name]
 
     if left.photo_shapes:
         lp = left.photo_shapes[0]
-        l_on_left = (lp.left.inches + lp.width.inches / 2.0) < left.w * 0.50
-        out_x = -(lp.width.inches * 0.84 + 0.85) if l_on_left else (left.w + 0.85)
-        out_y = -(lp.height.inches * 0.84 + 0.85)
-        out_box = _ensure_box_clear(right, (out_x, out_y, lp.width.inches * 0.84, lp.height.inches * 0.84), axis="y", direction=-1)
-        _clone_pic_offstage(left, right, lp, out_box, zoom=1.10)
+        lw_out, lh_out = lp.width.inches * 0.84, lp.height.inches * 0.84
+        out_x = lp.left.inches + (lp.width.inches - lw_out) / 2.0
+        out_y = -(lh_out + 0.85)
+        out_box = _ensure_box_clear(right, (out_x, out_y, lw_out, lh_out), axis="y", direction=-1)
+        _clone_pic_offstage(left, right, lp, out_box, zoom=1.08)
         moved_keys.append(lp.name)
 
     l_txt = [s for s in _visible_movable_non_table(a, left) if s.name not in {sh.name for sh in right.slide.shapes}]
@@ -1460,7 +1464,7 @@ def exec_photo_aperture_reveal(left, right, a, b, identify_fn, *, geometry: str 
     ms = compute_motif_duration_ms(
         action,
         travel_ratio=0.76,
-        scale_ratio=max(rp.width.inches / max(0.1, side), 1.4),
+        scale_ratio=max(rp.width.inches / max(0.1, ap_w), 1.4),
         reading_weight=right.spec.reading_weight,
         actor_count=len(moved_keys),
         prev_durations=prev_durations,
