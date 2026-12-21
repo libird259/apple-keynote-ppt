@@ -299,7 +299,11 @@ def test_native_rotation_continuity_and_nonblocking_advice(tmp_path):
     report = audit_continuity(out)
     assert report["passed"]
     assert all(p["motion_pattern"] == "camera_rotation_3d" for p in report["transitions"])
-    assert {a["code"] for a in report["advisories"]} == {"REPEATED_MOTION", "UNIFORM_MORPH_TIMING"}
+    assert {a["code"] for a in report["advisories"]} == {
+        "REPEATED_MOTION",
+        "UNIFORM_MORPH_TIMING",
+        "PACING_PLATEAU_VISIBLE",
+    }
 
 
 def test_eight_layers_complete_and_showcase_has_no_pan_cut():
