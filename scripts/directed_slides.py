@@ -26,6 +26,8 @@ from .layout_candidates import (
 )
 from .layout_evidence import stamp_layout
 from .morph_engine import mark_cut_intent, set_slide_dwell
+from .motif_adapters import exec_inline_metric_relay, split_inline_quantity_shape
+from .motif_choreographer import select_and_execute_photo_edge, select_and_execute_text_edge
 from .picture_moves import picture_cover, validate_picture
 from .replica_sync import (
     bind_chart_bar,
@@ -1904,6 +1906,8 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         }
 
     history: list[str] = []
+    used_actions: list[str] = []
+    prev_durations: list[int] = []
 
     def is_repetitive(tag: str) -> bool:
         if history and history[-1] == tag:
@@ -1912,6 +1916,60 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             return True
         return False
 
+    def _safe_for_photo_adapter(l_stage, r_stage) -> bool:
+        return not any(
+            s.content.must_be_static or s.content.text_motion or s.content.ui_lens
+            or s.content.ui_region is not None or s.content.ui_panel is not None
+            or s.content.relay_scan is not None or s.content.relay_turn is not None
+            for s in (l_stage, r_stage)
+        )
+
+    def _record_beat_result(l_stage, r_stage, beat_obj, res, reason: str, *, track_history: bool = True) -> None:
+        if track_history:
+            history.append(res["family_tag"])
+        used_actions.append(res["action"])
+        prev_durations.append(int(res["ms"]))
+        beat_obj.transition_kind = "morph"
+        beat_obj.reason = reason
+        beat_obj.recommended_transition = res["action"]
+        beat_obj.duration_ms = res["ms"]
+        beat_obj.timing_basis = res.get("timing_basis") or f"{res['family_tag']}:{res['ms']}ms"
+        beat_obj.handoff_actor = res["key"]
+        persisting = [res["key"]]
+        for k in res["all_keys"]:
+            if k != res["key"] and k in l_stage.boxes and k in r_stage.boxes and k not in persisting:
+                persisting.append(k)
+        beat_obj.persisting_actors = persisting
+        for st in (l_stage, r_stage):
+            st.spec.subjects.extend(k for k in beat_obj.persisting_actors if k not in st.spec.subjects)
+
+    # Pass 0: Pre-split inline single-line quantity shapes before any earlier transition renames them to !!report_*
+    if not photos_only:
+        for i_p, (l_st, r_st) in enumerate(zip(stages, stages[1:])):
+            m_p = semantic_matches[i_p] if i_p < len(semantic_matches) else None
+            if m_p is None or m_p.kind != "quantity" or not m_p.token:
+                continue
+            if l_st.photo_shapes or r_st.photo_shapes or l_st.content.assets or r_st.content.assets:
+                continue
+            if l_st.content.must_be_static or r_st.content.must_be_static or l_st.content.text_motion or r_st.content.text_motion:
+                continue
+            tok = m_p.token
+            parts = tok.split()
+            pat = re.compile(r"(?<![\d.+-])" + r"\s*".join(map(re.escape, parts)) + r"(?![.\dA-Za-z])")
+            relay_key = f"!!metric_relay_{l_st.spec.slide_index}_{r_st.spec.slide_index}"
+            l_exact = [s for s in originals[i_p] if getattr(s, "has_text_frame", False) and s.text.strip() == tok]
+            r_exact = [s for s in originals[i_p + 1] if getattr(s, "has_text_frame", False) and s.text.strip() == tok]
+            l_has_metric = m_p.left_field == "metrics" and l_st.metric_shapes.get(m_p.left_index) is not None
+            r_has_metric = m_p.right_field == "metrics" and r_st.metric_shapes.get(m_p.right_index) is not None
+            if (l_exact or l_has_metric) and not (r_exact or r_has_metric):
+                hits = [s for s in originals[i_p + 1] if getattr(s, "has_text_frame", False) and pat.search(s.text or "")]
+                if len(hits) == 1 and split_inline_quantity_shape(r_st, hits[0], tok, relay_key) is not None:
+                    originals[i_p + 1] = list(r_st.slide.shapes)
+            elif (r_exact or r_has_metric) and not (l_exact or l_has_metric):
+                hits = [s for s in originals[i_p] if getattr(s, "has_text_frame", False) and pat.search(s.text or "")]
+                if len(hits) == 1 and split_inline_quantity_shape(l_st, hits[0], tok, relay_key) is not None:
+                    originals[i_p] = list(l_st.slide.shapes)
+
     for i, (left, right, beat) in enumerate(zip(stages, stages[1:], plan.storyboard)):
         match = semantic_matches[i] if i < len(semantic_matches) else None
         if match is not None and not beat.semantic_link:
@@ -1919,49 +1977,66 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
         if photos_only:
             if (beat.transition_kind == "fade" and match is not None and match.distinct_pictures
                     and beat.duration_ms >= 280):
-                dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
+                dres = None
+                if _safe_for_photo_adapter(left, right):
+                    cand = select_and_execute_photo_edge(
+                        left, right, originals[i], originals[i + 1],
+                        distinct_pair=True,
+                        history=history,
+                        used_actions=used_actions,
+                        prev_durations=prev_durations,
+                        identify_fn=identify,
+                        beat=beat,
+                    )
+                    if cand is not None and "fallback_sweep" not in cand:
+                        dres = cand
+                if dres is None:
+                    dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
                 if dres is not None:
-                    beat.transition_kind = "morph"
-                    beat.reason = "dual_photo_handoff"
-                    beat.recommended_transition = dres["action"]
-                    beat.duration_ms = dres["ms"]
-                    beat.timing_basis = dres["timing_basis"]
-                    beat.handoff_actor = dres["key"]
-                    beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
-                    for stage in (left, right):
-                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    _record_beat_result(left, right, beat, dres, "dual_photo_handoff")
             continue
         if hybrid:
-            # 1. Distinct dominant photo boundary in hybrid decks -> separate outgoing/incoming pictures
+            # 1. Distinct dominant photo boundary in hybrid decks -> choose best photo choreography
             if (beat.transition_kind == "fade" and match is not None and match.distinct_pictures
                     and beat.duration_ms >= 280):
-                dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
+                dres = None
+                if _safe_for_photo_adapter(left, right):
+                    cand = select_and_execute_photo_edge(
+                        left, right, originals[i], originals[i + 1],
+                        distinct_pair=True,
+                        history=history,
+                        used_actions=used_actions,
+                        prev_durations=prev_durations,
+                        identify_fn=identify,
+                        beat=beat,
+                    )
+                    if cand is not None and "fallback_sweep" not in cand:
+                        dres = cand
+                if dres is None:
+                    dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
                 if dres is not None:
-                    beat.transition_kind = "morph"
-                    beat.reason = "dual_photo_handoff"
-                    beat.recommended_transition = dres["action"]
-                    beat.duration_ms = dres["ms"]
-                    beat.timing_basis = dres["timing_basis"]
-                    beat.handoff_actor = dres["key"]
-                    beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
-                    for stage in (left, right):
-                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    _record_beat_result(left, right, beat, dres, "dual_photo_handoff")
                     continue
             # 2. One-side photo <-> text/table boundary -> coordinate photo + non-table text cleanly
             if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 240
                     and (bool(left.photo_shapes) != bool(right.photo_shapes))):
-                tp_res = try_text_photo_handoff(left, right, originals[i], originals[i + 1], vertical=bool(history and history[-1] == "text_photo_x"))
+                tp_res = None
+                if _safe_for_photo_adapter(left, right):
+                    cand = select_and_execute_photo_edge(
+                        left, right, originals[i], originals[i + 1],
+                        distinct_pair=False,
+                        history=history,
+                        used_actions=used_actions,
+                        prev_durations=prev_durations,
+                        identify_fn=identify,
+                        beat=beat,
+                    )
+                    if cand is not None and "fallback_sweep" not in cand:
+                        tp_res = cand
+                if tp_res is None:
+                    tp_res = try_text_photo_handoff(left, right, originals[i], originals[i + 1], vertical=bool(history and history[-1] == "text_photo_x"))
                 if tp_res is not None:
-                    history.append(tp_res["family_tag"])
-                    beat.transition_kind = "morph"
-                    beat.reason = "text_photo_handoff"
-                    beat.recommended_transition = tp_res["action"]
-                    beat.duration_ms = tp_res["ms"]
-                    beat.timing_basis = tp_res["timing_basis"]
-                    beat.handoff_actor = tp_res["key"]
-                    beat.persisting_actors = [tp_res["key"], *(k for k in tp_res["all_keys"] if k != tp_res["key"] and k in left.boxes and k in right.boxes)]
-                    for stage in (left, right):
-                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    _record_beat_result(left, right, beat, tp_res, "text_photo_handoff")
                     continue
             # 3. Metric/entity semantic relay across plain hybrid pages (zero PRISM/image interference)
             if (beat.transition_kind == "fade" and match is not None and match.kind in ("quantity", "entity")
@@ -1969,17 +2044,13 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     and not left.content.must_be_static and not right.content.must_be_static
                     and not left.content.text_motion and not right.content.text_motion
                     and beat.duration_ms >= 280):
-                mres = try_metric_or_entity_relay(left, right, originals[i], originals[i + 1], match)
+                mres = None
+                if match.kind == "quantity":
+                    mres = exec_inline_metric_relay(left, right, originals[i], originals[i + 1], match, identify, prev_durations=prev_durations)
+                if mres is None:
+                    mres = try_metric_or_entity_relay(left, right, originals[i], originals[i + 1], match)
                 if mres is not None:
-                    beat.transition_kind = "morph"
-                    beat.reason = f"semantic_{match.kind}_relay"
-                    beat.recommended_transition = mres["action"]
-                    beat.duration_ms = mres["ms"]
-                    beat.timing_basis = mres["timing_basis"]
-                    beat.handoff_actor = mres["key"]
-                    beat.persisting_actors = [mres["key"], *(k for k in mres["all_keys"] if k != mres["key"] and k in left.boxes and k in right.boxes)]
-                    for stage in (left, right):
-                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    _record_beat_result(left, right, beat, mres, f"semantic_{match.kind}_relay")
                     continue
             # 3. At a chapter boundary between media and a plain data page,
             # stage native copy only. Never duplicate a UI screenshot, its
@@ -2020,6 +2091,9 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             beat.persisting_actors = [shape.name for shape in (b + a)]
             for stage in (left, right):
                 stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+            history.append("act_pan_x" if lateral else "deepen_scroll_y")
+            used_actions.append(beat.recommended_transition)
+            prev_durations.append(beat.duration_ms)
             continue
 
         # Research / general report profile: handle distinct-photo and one-side text<->photo handoffs
@@ -2027,34 +2101,44 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 and match is not None and match.distinct_pictures
                 and not left.content.must_be_static and not right.content.must_be_static
                 and not left.content.text_motion and not right.content.text_motion):
-            dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
+            dres = None
+            if _safe_for_photo_adapter(left, right):
+                cand = select_and_execute_photo_edge(
+                    left, right, originals[i], originals[i + 1],
+                    distinct_pair=True,
+                    history=history,
+                    used_actions=used_actions,
+                    prev_durations=prev_durations,
+                    identify_fn=identify,
+                    beat=beat,
+                )
+                if cand is not None and "fallback_sweep" not in cand:
+                    dres = cand
+            if dres is None:
+                dres = try_distinct_photo_handoff(left, right, originals[i], originals[i + 1], match)
             if dres is not None:
-                history.append(dres["family_tag"])
-                beat.transition_kind = "morph"
-                beat.reason = "dual_photo_handoff"
-                beat.recommended_transition = dres["action"]
-                beat.duration_ms = dres["ms"]
-                beat.timing_basis = dres["timing_basis"]
-                beat.handoff_actor = dres["key"]
-                beat.persisting_actors = [dres["key"], *(k for k in dres["all_keys"] if k != dres["key"] and k in left.boxes and k in right.boxes)]
-                for stage in (left, right):
-                    stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                _record_beat_result(left, right, beat, dres, "dual_photo_handoff")
                 continue
 
         if (beat.transition_kind == "fade" and not beat.persisting_actors and beat.duration_ms >= 240
                 and (bool(left.photo_shapes) != bool(right.photo_shapes))):
-            tp_res = try_text_photo_handoff(left, right, originals[i], originals[i + 1], vertical=bool(history and history[-1] == "text_photo_x"))
+            tp_res = None
+            if _safe_for_photo_adapter(left, right):
+                cand = select_and_execute_photo_edge(
+                    left, right, originals[i], originals[i + 1],
+                    distinct_pair=False,
+                    history=history,
+                    used_actions=used_actions,
+                    prev_durations=prev_durations,
+                    identify_fn=identify,
+                    beat=beat,
+                )
+                if cand is not None and "fallback_sweep" not in cand:
+                    tp_res = cand
+            if tp_res is None:
+                tp_res = try_text_photo_handoff(left, right, originals[i], originals[i + 1], vertical=bool(history and history[-1] == "text_photo_x"))
             if tp_res is not None:
-                history.append(tp_res["family_tag"])
-                beat.transition_kind = "morph"
-                beat.reason = "text_photo_handoff"
-                beat.recommended_transition = tp_res["action"]
-                beat.duration_ms = tp_res["ms"]
-                beat.timing_basis = tp_res["timing_basis"]
-                beat.handoff_actor = tp_res["key"]
-                beat.persisting_actors = [tp_res["key"], *(k for k in tp_res["all_keys"] if k != tp_res["key"] and k in left.boxes and k in right.boxes)]
-                for stage in (left, right):
-                    stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                _record_beat_result(left, right, beat, tp_res, "text_photo_handoff")
                 continue
 
         # Never force a generic pan/scroll over a chart->metric boundary with mismatched labels
@@ -2078,18 +2162,13 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     and not left.content.text_motion and not right.content.text_motion
                     and match is not None and match.kind in ("quantity", "entity") and beat.duration_ms >= 240):
                 a_raw, b_raw = _movable_shapes(originals[i]), _movable_shapes(originals[i + 1])
-                mres = try_metric_or_entity_relay(left, right, a_raw, b_raw, match)
+                mres = None
+                if match.kind == "quantity":
+                    mres = exec_inline_metric_relay(left, right, a_raw, b_raw, match, identify, prev_durations=prev_durations)
+                if mres is None:
+                    mres = try_metric_or_entity_relay(left, right, a_raw, b_raw, match)
                 if mres is not None:
-                    history.append(mres["family_tag"])
-                    beat.transition_kind = "morph"
-                    beat.reason = f"semantic_{match.kind}_relay"
-                    beat.recommended_transition = mres["action"]
-                    beat.duration_ms = mres["ms"]
-                    beat.timing_basis = mres["timing_basis"]
-                    beat.handoff_actor = mres["key"]
-                    beat.persisting_actors = [mres["key"], *(k for k in mres["all_keys"] if k != mres["key"] and k in left.boxes and k in right.boxes)]
-                    for stage in (left, right):
-                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    _record_beat_result(left, right, beat, mres, f"semantic_{match.kind}_relay")
                     continue
             history.clear()
             continue
@@ -2102,34 +2181,66 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                 or set(left.values) & right.boxes.keys() or set(right.values) & left.boxes.keys()):
             # Still allow semantic quantity/entity relay if titles match or layout only had 1 text shape + table
             if match is not None and match.kind in ("quantity", "entity"):
-                mres = try_metric_or_entity_relay(left, right, a, b, match)
+                mres = None
+                if match.kind == "quantity":
+                    mres = exec_inline_metric_relay(left, right, a, b, match, identify, prev_durations=prev_durations)
+                if mres is None:
+                    mres = try_metric_or_entity_relay(left, right, a, b, match)
                 if mres is not None:
-                    history.append(mres["family_tag"])
-                    beat.transition_kind = "morph"
-                    beat.reason = f"semantic_{match.kind}_relay"
-                    beat.recommended_transition = mres["action"]
-                    beat.duration_ms = mres["ms"]
-                    beat.timing_basis = mres["timing_basis"]
-                    beat.handoff_actor = mres["key"]
-                    beat.persisting_actors = [mres["key"], *(k for k in mres["all_keys"] if k != mres["key"] and k in left.boxes and k in right.boxes)]
-                    for stage in (left, right):
-                        stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
+                    _record_beat_result(left, right, beat, mres, f"semantic_{match.kind}_relay")
                     continue
             history.clear()
             continue
 
         result = None
         is_closing = i + 1 == len(stages) - 1
+        is_dense_table_promote = (
+            i == 0
+            and right.render_path == "technical_specification"
+            and len(b) >= 10
+            and min(s.top.inches for s in a) > 1.65
+            and used_promote < max_promote
+            and _line_units(title) <= 16
+            and "\n" not in title
+            and not any(getattr(s, "has_text_frame", False) and s.text == title for s in a)
+            and max(s.top.inches + s.height.inches for s in a) <= left.h - 1.03
+        )
 
-        # 0. Semantic quantity or whole-token entity relay takes top priority when unambiguous!
-        if match is not None and match.kind in ("quantity", "entity") and not is_repetitive("metric_relay" if match.kind == "quantity" else "entity_relay"):
-            result = try_metric_or_entity_relay(left, right, a, b, match)
+        is_dense_stacked_exit = (
+            left.render_path == "technical_specification"
+            and right.render_path == "stacked_copy"
+            and len(a) + len(b) > 12
+            and len(b) > 2
+        )
 
-        # 1. Data-to-chart whenever left text explicitly names >= 2 chart values
-        if result is None and right.render_path == "chart_bars":
+        # 0. Data-to-chart whenever left text explicitly names >= 2 chart values
+        if right.render_path == "chart_bars":
             result = try_data_to_chart(left, right, a, b)
 
-        # 1b. Native table slides: keep table intact and use clean non-table title/metric transition
+        # 1. Window-aware MOTIF choreography (inline metric / chart->metric / radial / split / bento / closing settle)
+        if result is None and strategy == "focal_anchor" and not is_dense_table_promote and not is_dense_stacked_exit:
+            cand = select_and_execute_text_edge(
+                left, right, a, b, match,
+                is_closing=is_closing,
+                is_grid_target=right.render_path in ("split_columns", "step_grid", "column_trio"),
+                history=history,
+                used_actions=used_actions,
+                prev_durations=prev_durations,
+                identify_fn=identify,
+                beat=beat,
+                allow_inline_metric=(not is_repetitive("type_relay")),
+            )
+            if cand is not None and "fallback_sweep" not in cand:
+                result = cand
+            elif cand is None and match is not None and match.kind == "quantity" and (left.content.metrics or right.content.metrics):
+                result = try_metric_or_entity_relay(left, right, a, b, match)
+
+        # 1b. Existing semantic entity relay when text choreography fell through to sweep
+        if result is None and match is not None and match.kind in ("quantity", "entity") and not is_repetitive("metric_relay" if match.kind == "quantity" else "entity_relay"):
+            if match.kind == "entity" or (left.content.metrics or right.content.metrics):
+                result = try_metric_or_entity_relay(left, right, a, b, match)
+
+        # 1c. Native table slides: keep table intact and use clean non-table title/metric transition
         if result is None and (left.table_shapes or right.table_shapes):
             vertical = not history or history[-1] != "deepen_scroll_y"
             dx, dy = (0, left.h) if vertical else (left.w, 0)
@@ -2299,10 +2410,12 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             }
 
         history.append(result["family_tag"])
+        used_actions.append(result["action"])
+        prev_durations.append(int(result["ms"]))
         beat.transition_kind = "morph"
         beat.reason = (
             f"semantic_{match.kind}_relay"
-            if result["family_tag"] in ("metric_relay", "entity_relay") and match is not None
+            if result["family_tag"] in ("metric_relay", "entity_relay", "type_relay") and match is not None
             else "report_reading"
         )
         beat.recommended_transition, beat.duration_ms = result["action"], result["ms"]

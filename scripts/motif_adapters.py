@@ -16,7 +16,7 @@ from typing import Any
 
 from pptx.dml.color import RGBColor
 from pptx.oxml.ns import qn
-from pptx.util import Emu, Inches, Pt
+from pptx.util import Emu, Inches
 
 from .choreography_engine import list_transitions
 from .replica_sync import bind_offstage_replica, bind_preview_replica, ensure_source_binding, read_binding
@@ -111,9 +111,9 @@ CAPABILITY_MATRIX_36: dict[str, dict[str, Any]] = {
         shared_implementation="picture_moves.picture_cover + crop_motion",
         fallback_rule="Not counted as a separate motion family from pan"),
     "multi_layer_parallax": dict(number=18, category="C_camera_continuity", auto_tier="auto_primary",
-        required_subjects="Distinct photo or one-side photo<->text/table boundary", allowed_assets="1 photo on 1 or both slides",
-        content_relation="Foreground copy & background image move at distinct speeds/depths", native_editable=True, bridge_required=False,
-        shared_implementation="motif_adapters.exec_photo_parallax_handoff",
+        required_subjects="Distinct photo, one-side photo<->text/table, or layered text boundary", allowed_assets="0 or 1 photo per slide",
+        content_relation="Foreground copy & background layer move at distinct speeds/depths", native_editable=True, bridge_required=False,
+        shared_implementation="motif_adapters.exec_photo_parallax_handoff / exec_text_parallax_glide",
         fallback_rule="Falls back to bilateral swap or pan on collision"),
     "orbit_camera": dict(number=19, category="C_camera_continuity", auto_tier="explicit_only",
         required_subjects="Embedded 3D GLB model", allowed_assets="GLB 3D asset",
@@ -331,7 +331,7 @@ def split_inline_quantity_shape(stage, src_shape, token: str, relay_key: str) ->
         src_shape.height.inches,
     )
     # Require comfortable single-line width before splitting (prevent accidental wrapping!)
-    if _line_units(full_text) * pt > (w - 0.12) * 70.0:
+    if _line_units(full_text) * pt > (w + 0.15) * 72.0:
         return None
 
     color_hex = _shape_color_hex(src_shape, stage.deck.theme.color("fg"))
@@ -363,28 +363,28 @@ def split_inline_quantity_shape(stage, src_shape, token: str, relay_key: str) ->
         sh.text_frame.word_wrap = False
         return sh
 
-    tok_w_est = max(0.35, _line_units(matched_txt) * pt / 68.0 + 0.12)
+    tok_w_est = max(0.35, _line_units(matched_txt) * pt / 68.0 + 0.08)
     comp_name = f"!!inline_ctx_{stage.spec.slide_index}_{src_shape.shape_id}"
 
     if not prefix.strip():
         # Token at START: e.g. "4 分钟仍然太长"
         lead_pad = _line_units(prefix) * pt / 68.0 if prefix else 0.0
         tx = x + lead_pad
-        tw = min(w - 0.50, tok_w_est)
+        tw = min(w - 0.45, tok_w_est)
         sx = tx + tw + 0.02
-        sw_rem = max(0.60, x + w - sx)
-        if _line_units(suffix) * pt > sw_rem * 72.0:
+        sw_rem = max(0.55, x + w - sx)
+        if _line_units(suffix) * pt > (sw_rem + 0.15) * 72.0:
             return None
         tok_sh = _add_piece(tx, y, tw, h, matched_txt, name=relay_key, color=stage.accent)
         comp_sh = _add_piece(sx, y, sw_rem, h, suffix, name=comp_name)
     else:
         # Token at END: e.g. "读者平均排队 12 分钟"
-        pre_w = min(w - tok_w_est - 0.04, max(0.60, _line_units(prefix.rstrip()) * pt / 68.0 + 0.10))
-        if pre_w <= 0.50 or _line_units(prefix.rstrip()) * pt > pre_w * 72.0:
+        pre_w = min(w - tok_w_est - 0.02, max(0.55, _line_units(prefix.rstrip()) * pt / 68.0 + 0.06))
+        if pre_w <= 0.45 or _line_units(prefix.rstrip()) * pt > (pre_w + 0.15) * 72.0:
             return None
         tx = x + pre_w + (0.08 if prefix.endswith(" ") else 0.02)
         tw = max(tok_w_est, x + w - tx)
-        if tx + tok_w_est > x + w + 0.25:
+        if tx + tok_w_est > x + w + 0.35:
             return None
         comp_sh = _add_piece(x, y, pre_w, h, prefix.rstrip(), name=comp_name)
         tok_sh = _add_piece(tx, y, tw, h, matched_txt, name=relay_key, color=stage.accent)
@@ -445,7 +445,105 @@ def compute_motif_duration_ms(
     return ms
 
 
-def _clone_text_offstage(src_stage, dst_stage, shape, dx: float, dy: float, identify_fn, *, scale: float = 1.0) -> str | None:
+def _group_obb(boxes: list[tuple[float, float, float, float]]) -> tuple[float, float, float, float]:
+    return (
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    )
+
+
+def _obbs_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 0.0) -> bool:
+    return (
+        a[0] - pad < b[2]
+        and a[2] + pad > b[0]
+        and a[1] - pad < b[3]
+        and a[3] + pad > b[1]
+    )
+
+
+def _dst_foreground_obbs(dst_stage) -> list[tuple[float, float, float, float]]:
+    obbs: list[tuple[float, float, float, float]] = []
+    for s in dst_stage.slide.shapes:
+        nm = s.name or ""
+        if nm.startswith(("glow_", "bg_")):
+            continue
+        if not (getattr(s, "has_text_frame", False) or getattr(s, "has_table", False) or nm.startswith(("!!", "pic_")) or s.shape_type == 13):
+            continue
+        obbs.append(_sh_obb(s))
+    return obbs
+
+
+def _ensure_group_clear(
+    dst_stage,
+    target_obbs: list[tuple[float, float, float, float]],
+    dx: float,
+    dy: float,
+    *,
+    axis: str = "y",
+    direction: int = -1,
+    pad: float = 0.45,
+) -> tuple[float, float]:
+    """Shift a group delta further outward along ``axis`` until it clears every existing shape on ``dst_stage``."""
+    if not target_obbs:
+        return dx, dy
+    existing = _dst_foreground_obbs(dst_stage)
+    for _ in range(10):
+        shifted = [(b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy) for b in target_obbs]
+        hit = None
+        for sb in shifted:
+            for eb in existing:
+                if _obbs_overlap(sb, eb, pad=pad):
+                    hit = eb
+                    break
+            if hit is not None:
+                break
+        if hit is None:
+            break
+        gx0, gy0, gx1, gy1 = _group_obb(shifted)
+        if axis == "y":
+            dy += (hit[1] - gy1 - pad - 0.12) if direction < 0 else (hit[3] - gy0 + pad + 0.12)
+        else:
+            dx += (hit[0] - gx1 - pad - 0.12) if direction < 0 else (hit[2] - gx0 + pad + 0.12)
+    return dx, dy
+
+
+def _ensure_box_clear(
+    dst_stage,
+    box: tuple[float, float, float, float],
+    *,
+    axis: str = "x",
+    direction: int = -1,
+    pad: float = 0.45,
+) -> tuple[float, float, float, float]:
+    x, y, w, h = box
+    dx, dy = _ensure_group_clear(dst_stage, [(x, y, x + w, y + h)], 0.0, 0.0, axis=axis, direction=direction, pad=pad)
+    return (x + dx, y + dy, w, h)
+
+
+def _has_trajectory_crossing(
+    out_specs: list[tuple[tuple[float, float, float, float], tuple[float, float, float, float]]],
+    in_specs: list[tuple[tuple[float, float, float, float], tuple[float, float, float, float]]],
+) -> bool:
+    for s0, s1 in out_specs:
+        for t0, t1 in in_specs:
+            if _overlap_window(s0, s1, t0, t1) is not None:
+                return True
+    return False
+
+
+def _clone_text_offstage(
+    src_stage,
+    dst_stage,
+    shape,
+    dx: float,
+    dy: float,
+    identify_fn,
+    *,
+    scale: float = 1.0,
+    scale_origin: tuple[float, float] | None = None,
+) -> str | None:
     """Clone one non-table shape offstage onto ``dst_stage`` preserving binding & avoiding duplicates."""
     if getattr(shape, "has_table", False):
         return None
@@ -454,18 +552,33 @@ def _clone_text_offstage(src_stage, dst_stage, shape, dx: float, dy: float, iden
     key = identify_fn(src_stage, shape)
     if key in {s.name for s in dst_stage.slide.shapes}:
         return None
-    dx_emu = int(round(dx * 914400))
-    dy_emu = int(round(dy * 914400))
     el = deepcopy(shape._element)
     el.xpath("./p:nvSpPr/p:cNvPr")[0].set("id", str(dst_stage.slide.shapes._next_shape_id))
-    el.x = shape.left + Emu(dx_emu)
-    el.y = shape.top + Emu(dy_emu)
-    if abs(scale - 1.0) > 0.02:
-        nw = max(1, int(round(shape.width * scale)))
-        nh = max(1, int(round(shape.height * scale)))
-        el.x = el.x + Emu((shape.width - nw) // 2)
-        el.y = el.y + Emu((shape.height - nh) // 2)
-        el.cx, el.cy = Emu(nw), Emu(nh)
+    if abs(scale - 1.0) > 0.02 and scale_origin is not None:
+        ox, oy = scale_origin
+        cx0 = shape.left.inches + shape.width.inches / 2.0
+        cy0 = shape.top.inches + shape.height.inches / 2.0
+        nw_in = max(0.08, shape.width.inches * scale)
+        nh_in = max(0.08, shape.height.inches * scale)
+        ncx = ox + (cx0 - ox) * scale + dx
+        ncy = oy + (cy0 - oy) * scale + dy
+        nx_emu = int(round((ncx - nw_in / 2.0) * 914400))
+        ny_emu = int(round((ncy - nh_in / 2.0) * 914400))
+        el.x, el.y = Emu(nx_emu), Emu(ny_emu)
+        el.cx, el.cy = Emu(int(round(nw_in * 914400))), Emu(int(round(nh_in * 914400)))
+        dx_emu = nx_emu - int(shape.left)
+        dy_emu = ny_emu - int(shape.top)
+    else:
+        dx_emu = int(round(dx * 914400))
+        dy_emu = int(round(dy * 914400))
+        el.x = shape.left + Emu(dx_emu)
+        el.y = shape.top + Emu(dy_emu)
+        if abs(scale - 1.0) > 0.02:
+            nw = max(1, int(round(shape.width * scale)))
+            nh = max(1, int(round(shape.height * scale)))
+            el.x = el.x + Emu((shape.width - nw) // 2)
+            el.y = el.y + Emu((shape.height - nh) // 2)
+            el.cx, el.cy = Emu(nw), Emu(nh)
     dst_stage.slide.shapes._spTree.insert_element_before(el, "p:extLst")
     dst_shape = dst_stage.slide.shapes[-1]
     bind_offstage_replica(shape, dst_shape, dx_emu=dx_emu, dy_emu=dy_emu)
@@ -617,35 +730,102 @@ def exec_inline_metric_relay(left, right, a, b, match, identify_fn, *, prev_dura
                 base_pt=l_pt,
             )
 
-    # Non-relay shapes part cleanly outward along non-crossing lanes (not a rigid whole-slide sweep!)
+    # Non-relay shapes exit/enter along full-clearance uniform lanes (zero edge leak, zero overlap!)
     moved_keys = [relay_key]
     l_relay_obb = _sh_obb(l_sh)
     r_relay_obb = _sh_obb(r_sh)
-    out_shapes = [s for s in left.slide.shapes if int(s.shape_id) != int(l_sh.shape_id) and s.left.inches + s.width.inches > 0 and s.left.inches < left.w and (getattr(s, "has_text_frame", False) or (s.name or "").startswith("!!bar_")) and not getattr(s, "has_table", False)]
-    in_shapes = [s for s in right.slide.shapes if int(s.shape_id) != int(r_sh.shape_id) and s.left.inches + s.width.inches > 0 and s.left.inches < right.w and (getattr(s, "has_text_frame", False) or (s.name or "").startswith("!!bar_")) and not getattr(s, "has_table", False)]
+    out_shapes = [
+        s for s in left.slide.shapes
+        if int(s.shape_id) != int(l_sh.shape_id)
+        and s.left.inches + s.width.inches > 0 and s.left.inches < left.w
+        and s.top.inches + s.height.inches > 0 and s.top.inches < left.h
+        and (getattr(s, "has_text_frame", False) or (s.name or "").startswith("!!bar_"))
+        and not getattr(s, "has_table", False)
+        and not (s.name or "").startswith(("glow_", "bg_"))
+    ]
+    in_shapes = [
+        s for s in right.slide.shapes
+        if int(s.shape_id) != int(r_sh.shape_id)
+        and s.left.inches + s.width.inches > 0 and s.left.inches < right.w
+        and s.top.inches + s.height.inches > 0 and s.top.inches < right.h
+        and (getattr(s, "has_text_frame", False) or (s.name or "").startswith("!!bar_"))
+        and not getattr(s, "has_table", False)
+        and not (s.name or "").startswith(("glow_", "bg_"))
+    ]
 
-    def _safe_move(sh, dx, dy, is_out):
-        s0, s1 = (_sh_obb(sh), _sh_obb(sh, dx, dy)) if is_out else (_sh_obb(sh, dx, dy), _sh_obb(sh))
-        return _overlap_window(s0, s1, l_relay_obb, r_relay_obb) is None
+    # Partition outgoing & incoming non-relay shapes cleanly away from the moving relay token
+    # so zero shapes cross the relay token AND shapes within each subgroup keep uniform relative spacing!
+    l_rcx = (l_relay_obb[0] + l_relay_obb[2]) / 2.0
+    l_rcy = (l_relay_obb[1] + l_relay_obb[3]) / 2.0
+    r_rcx = (r_relay_obb[0] + r_relay_obb[2]) / 2.0
+    r_rcy = (r_relay_obb[1] + r_relay_obb[3]) / 2.0
+    relay_moves_up = r_rcy < l_rcy - 0.15
 
+    def _stage_subgroup(src_stage, dst_stage, grp, lane: str) -> None:
+        if not grp:
+            return
+        obbs = [_sh_obb(s) for s in grp]
+        gx0, gy0, gx1, gy1 = _group_obb(obbs)
+        if lane == "left":
+            dx, dy, axis, d = -max(gx1 + 0.85, src_stage.w * 1.15), 0.0, "x", -1
+        elif lane == "right":
+            dx, dy, axis, d = max(src_stage.w - gx0 + 0.85, src_stage.w * 1.15), 0.0, "x", 1
+        elif lane == "up":
+            dx, dy, axis, d = 0.0, -(gy1 + 0.85), "y", -1
+        else:
+            dx, dy, axis, d = 0.0, (src_stage.h - gy0 + 0.85), "y", 1
+        dx, dy = _ensure_group_clear(dst_stage, obbs, dx, dy, axis=axis, direction=d, pad=0.45)
+        for sh in grp:
+            k = _clone_text_offstage(src_stage, dst_stage, sh, dx, dy, identify_fn)
+            if k:
+                moved_keys.append(k)
+
+    def _best_lane(src_stage, dst_stage, sh, is_out: bool, preferred: list[str]) -> str:
+        s_obb = _sh_obb(sh)
+        for lane in preferred:
+            if lane == "left":
+                dx, dy = -(s_obb[2] + 0.85), 0.0
+            elif lane == "right":
+                dx, dy = (src_stage.w - s_obb[0] + 0.85), 0.0
+            elif lane == "up":
+                dx, dy = 0.0, -(s_obb[3] + 0.85)
+            else:
+                dx, dy = 0.0, (src_stage.h - s_obb[1] + 0.85)
+            s0, s1 = (s_obb, _sh_obb(sh, dx, dy)) if is_out else (_sh_obb(sh, dx, dy), s_obb)
+            if _overlap_window(s0, s1, l_relay_obb, r_relay_obb) is None:
+                return lane
+        return preferred[0]
+
+    out_groups: dict[str, list[Any]] = {}
     for sh in out_shapes:
-        cx = sh.left.inches + sh.width.inches / 2
-        candidates = [(-left.w * 0.9, 0.0), (0.0, -left.h * 0.9)] if cx <= left.w * 0.55 else [(left.w * 0.9, 0.0), (0.0, -left.h * 0.9)]
-        for dx, dy in candidates:
-            if _safe_move(sh, dx, dy, True):
-                k = _clone_text_offstage(left, right, sh, dx, dy, identify_fn)
-                if k:
-                    moved_keys.append(k)
-                break
+        cx = sh.left.inches + sh.width.inches / 2.0
+        prefs = ["up", "left"] if (cx >= l_rcx - 0.5 or relay_moves_up) else ["left", "up"]
+        # Slide 3-style inline token moving up-left: shapes strictly above/right exit up/right safely
+        if sh.top.inches + sh.height.inches <= l_relay_obb[1] + 0.05:
+            prefs = ["up", "left"]
+        elif sh.top.inches >= l_relay_obb[3] - 0.05 and cx >= l_rcx:
+            prefs = ["right", "up", "left"]
+        elif sh.left.inches >= l_relay_obb[2] - 0.05:
+            prefs = ["right", "down", "up", "left"]
+        lane = _best_lane(left, right, sh, True, prefs)
+        out_groups.setdefault(lane, []).append(sh)
+    for lane, grp in out_groups.items():
+        _stage_subgroup(left, right, grp, lane)
+
+    in_groups: dict[str, list[Any]] = {}
     for sh in in_shapes:
-        cx = sh.left.inches + sh.width.inches / 2
-        candidates = [(-right.w * 0.85, 0.0), (0.0, right.h * 0.85)] if cx < right.w * 0.45 else [(right.w * 0.85, 0.0), (0.0, right.h * 0.85)]
-        for dx, dy in candidates:
-            if _safe_move(sh, dx, dy, False):
-                k = _clone_text_offstage(right, left, sh, dx, dy, identify_fn)
-                if k:
-                    moved_keys.append(k)
-                break
+        cx = sh.left.inches + sh.width.inches / 2.0
+        cy = sh.top.inches + sh.height.inches / 2.0
+        if cy >= r_relay_obb[3] - 0.05:
+            prefs = ["down", "right"]
+        elif cx >= r_rcx:
+            prefs = ["right", "down"]
+        else:
+            prefs = ["down", "right"]
+        lane = _best_lane(right, left, sh, False, prefs)
+        in_groups.setdefault(lane, []).append(sh)
+    for lane, grp in in_groups.items():
+        _stage_subgroup(right, left, grp, lane)
 
     action = "object_to_typography" if r_pt > l_pt else "typography_to_object"
     dist = math.hypot(r_sh.left.inches - l_sh.left.inches, r_sh.top.inches - l_sh.top.inches)
@@ -668,40 +848,58 @@ def exec_inline_metric_relay(left, right, a, b, match, identify_fn, *, prev_dura
     }
 
 
+def _visible_movable_non_table(shapes, stage) -> list[Any]:
+    return [
+        s for s in shapes
+        if not getattr(s, "has_table", False)
+        and (getattr(s, "has_text_frame", False) or (s.name or "").startswith("!!bar_"))
+        and not (s.name or "").startswith(("glow_", "bg_"))
+        and s.left.inches + s.width.inches > 0 and s.left.inches < stage.w
+        and s.top.inches + s.height.inches > 0 and s.top.inches < stage.h
+    ]
+
+
 def exec_bilateral_split_reveal(left, right, a, b, identify_fn, *, action="split_gate", prev_durations=None) -> dict[str, Any] | None:
-    """Part outgoing left/right outward and bring incoming left/right together from opposite sides."""
-    if not a or not b or left.photo_shapes or right.photo_shapes:
+    """Vertical-axis quadrant separation (OUT=TOP, IN=BOTTOM) with uniform bilateral horizontal parting."""
+    l_items = _visible_movable_non_table(a, left)
+    r_items = _visible_movable_non_table(b, right)
+    if not l_items or not r_items or left.photo_shapes or right.photo_shapes:
         return None
-    l_title_free = [s for s in a if not getattr(s, "has_table", False)]
-    r_title_free = [s for s in b if not getattr(s, "has_table", False)]
-    if not l_title_free or not r_title_free:
-        return None
-    head = r_title_free[0]
+    head = r_items[0]
     head_key = identify_fn(right, head)
     moved_keys: list[str] = []
 
-    mid = left.w * 0.50
-    for i_s, sh in enumerate(l_title_free):
-        cx = sh.left.inches + sh.width.inches / 2
-        if i_s == 0 and sh.top.inches < left.h * 0.35 and sh.width.inches > left.w * 0.55:
-            dx, dy = 0.0, -sh.bottom if hasattr(sh, "bottom") else -(sh.top.inches + sh.height.inches + 0.65)
-        elif cx < mid:
-            dx, dy = -(sh.left.inches + sh.width.inches + 1.1), 0.0
-        else:
-            dx, dy = (left.w - sh.left.inches + 1.1), 0.0
-        k = _clone_text_offstage(left, right, sh, dx, dy, identify_fn)
+    def _plan_bilateral(shapes, w_slide, is_out: bool):
+        obbs = [_sh_obb(s) for s in shapes]
+        _, gy0, _, gy1 = _group_obb(obbs)
+        dy_base = -(gy1 + 0.85) if is_out else (left.h - gy0 + 0.85)
+        aspect = w_slide / max(1.0, left.h)
+        split_dx = max(w_slide * 0.90, abs(dy_base) * aspect * 1.18)
+        offsets: list[tuple[Any, float, float]] = []
+        for i_s, sh in enumerate(shapes):
+            cx = sh.left.inches + sh.width.inches / 2.0
+            if i_s == 0 and sh.top.inches < left.h * 0.35 and sh.width.inches > w_slide * 0.55:
+                dx = -split_dx * 0.85 if is_out else split_dx * 0.85
+            elif cx < w_slide * 0.50:
+                dx = -split_dx
+            else:
+                dx = split_dx
+            offsets.append((sh, dx, dy_base))
+        return offsets
+
+    out_plan = _plan_bilateral(l_items, left.w, True)
+    in_plan = _plan_bilateral(r_items, right.w, False)
+    out_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in out_plan]
+    in_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in in_plan]
+    _, extra_dy_out = _ensure_group_clear(right, out_shifted, 0.0, 0.0, axis="y", direction=-1, pad=0.45)
+    _, extra_dy_in = _ensure_group_clear(left, in_shifted, 0.0, 0.0, axis="y", direction=1, pad=0.45)
+
+    for sh, dx, dy in out_plan:
+        k = _clone_text_offstage(left, right, sh, dx, dy + extra_dy_out, identify_fn)
         if k:
             moved_keys.append(k)
-
-    for i_s, sh in enumerate(r_title_free):
-        cx = sh.left.inches + sh.width.inches / 2
-        if i_s == 0 and sh.top.inches < right.h * 0.35 and sh.width.inches > right.w * 0.55:
-            dx, dy = 0.0, -(sh.top.inches + sh.height.inches + 0.70)
-        elif cx < mid:
-            dx, dy = -(sh.left.inches + sh.width.inches + 1.15), 0.0
-        else:
-            dx, dy = (right.w - sh.left.inches + 1.15), 0.0
-        k = _clone_text_offstage(right, left, sh, dx, dy, identify_fn)
+    for sh, dx, dy in in_plan:
+        k = _clone_text_offstage(right, left, sh, dx, dy + extra_dy_in, identify_fn)
         if k:
             moved_keys.append(k)
 
@@ -725,48 +923,58 @@ def exec_bilateral_split_reveal(left, right, a, b, identify_fn, *, action="split
 
 
 def exec_radial_fan_columns(left, right, a, b, identify_fn, *, action="radial_explode", prev_durations=None) -> dict[str, Any] | None:
-    """Fan 3-4 parallel/ordered columns in from distinct non-collinear perimeter vectors."""
-    if not a or len(b) < 3 or left.photo_shapes or right.photo_shapes:
+    """Vertical-axis quadrant separation (OUT=TOP, IN=BOTTOM) fanning 3-4 columns along diverging vectors."""
+    l_items = _visible_movable_non_table(a, left)
+    r_items = _visible_movable_non_table(b, right)
+    if not l_items or len(r_items) < 3 or left.photo_shapes or right.photo_shapes:
         return None
-    head = b[0]
+    head = r_items[0]
     head_key = identify_fn(right, head)
     moved_keys: list[str] = []
 
-    # Outgoing shapes retract slightly upward-outward around center so incoming columns fan into open stage
-    for i_s, sh in enumerate(a):
-        cx = sh.left.inches + sh.width.inches / 2
+    _, _, _, out_gy1 = _group_obb([_sh_obb(s) for s in l_items])
+    dy_out_base = -(out_gy1 + 0.85)
+    aspect_l = left.w / max(1.0, left.h)
+    out_fan_dx = max(left.w * 0.88, abs(dy_out_base) * aspect_l * 1.18)
+    out_plan: list[tuple[Any, float, float]] = []
+    for i_s, sh in enumerate(l_items):
+        cx = sh.left.inches + sh.width.inches / 2.0
         if i_s == 0:
-            dx, dy = 0.0, -(sh.top.inches + sh.height.inches + 0.7)
+            dx = -out_fan_dx * 0.85
         elif cx < left.w * 0.45:
-            dx, dy = -(sh.left.inches + sh.width.inches + 0.9), -0.35
+            dx = -out_fan_dx
         elif cx > left.w * 0.55:
-            dx, dy = (left.w - sh.left.inches + 0.9), -0.35
+            dx = out_fan_dx
         else:
-            dx, dy = 0.0, -(sh.top.inches + sh.height.inches + 0.9)
-        k = _clone_text_offstage(left, right, sh, dx, dy, identify_fn)
+            dx = out_fan_dx * 0.85
+        out_plan.append((sh, dx, dy_out_base))
+
+    _, in_gy0, _, _ = _group_obb([_sh_obb(s) for s in r_items])
+    dy_in_base = right.h - in_gy0 + 0.85
+    aspect_r = right.w / max(1.0, right.h)
+    in_fan_step = max(right.w * 0.82, abs(dy_in_base) * aspect_r * 1.15)
+    body = r_items[1:]
+    col_buckets = sorted({round((s.left.inches + s.width.inches / 2.0) / 1.8) for s in body})
+    n_cols = max(1, len(col_buckets))
+    center_idx = (n_cols - 1) / 2.0
+    in_plan: list[tuple[Any, float, float]] = [(head, in_fan_step * 0.85, dy_in_base)]
+    for sh in body:
+        col_i = col_buckets.index(round((sh.left.inches + sh.width.inches / 2.0) / 1.8))
+        raw_d = col_i - center_idx
+        dx = (-in_fan_step * 0.85 if raw_d == 0 else raw_d * in_fan_step)
+        in_plan.append((sh, dx, dy_in_base))
+
+    out_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in out_plan]
+    in_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in in_plan]
+    _, extra_dy_out = _ensure_group_clear(right, out_shifted, 0.0, 0.0, axis="y", direction=-1, pad=0.45)
+    _, extra_dy_in = _ensure_group_clear(left, in_shifted, 0.0, 0.0, axis="y", direction=1, pad=0.45)
+
+    for sh, dx, dy in out_plan:
+        k = _clone_text_offstage(left, right, sh, dx, dy + extra_dy_out, identify_fn)
         if k:
             moved_keys.append(k)
-
-    # Group incoming body shapes by horizontal column center
-    k_head = _clone_text_offstage(right, left, head, 0.0, -(head.top.inches + head.height.inches + 0.75), identify_fn)
-    if k_head:
-        moved_keys.append(k_head)
-    body = [s for s in b[1:] if not getattr(s, "has_table", False)]
-    col_buckets = sorted({round((s.left.inches + s.width.inches / 2) / 1.8) for s in body})
-    n_cols = max(1, len(col_buckets))
-    for sh in body:
-        col_i = col_buckets.index(round((sh.left.inches + sh.width.inches / 2) / 1.8))
-        if n_cols == 1:
-            dx, dy = 0.0, right.h - sh.top.inches + 0.6
-        elif col_i == 0:
-            dx, dy = -(sh.left.inches + sh.width.inches + 0.95), 0.25
-        elif col_i == n_cols - 1:
-            dx, dy = (right.w - sh.left.inches + 0.95), 0.25
-        elif col_i == 1 and n_cols == 4:
-            dx, dy = -0.35, (right.h - sh.top.inches + 0.85)
-        else:
-            dx, dy = 0.35, (right.h - sh.top.inches + 0.95)
-        k = _clone_text_offstage(right, left, sh, dx, dy, identify_fn)
+    for sh, dx, dy in in_plan:
+        k = _clone_text_offstage(right, left, sh, dx, dy + extra_dy_in, identify_fn)
         if k:
             moved_keys.append(k)
 
@@ -790,38 +998,42 @@ def exec_radial_fan_columns(left, right, a, b, identify_fn, *, action="radial_ex
 
 
 def exec_bento_converge(left, right, a, b, identify_fn, *, action="bento_magnetic_merge", prev_durations=None) -> dict[str, Any] | None:
-    """Converge incoming shapes from perimeter quadrants while outgoing parts cleanly outward (native tables untouched)."""
-    if not a or not b or left.photo_shapes or right.photo_shapes:
+    """Horizontal-axis quadrant separation (OUT=LEFT, IN=RIGHT) with subtle vertical top/bottom fan."""
+    l_items = _visible_movable_non_table(a, left)
+    r_items = _visible_movable_non_table(b, right)
+    if not l_items or not r_items or left.photo_shapes or right.photo_shapes:
         return None
-    head = b[0]
+    head = r_items[0]
     head_key = identify_fn(right, head)
     moved_keys: list[str] = []
 
-    for sh in a:
-        cx = sh.left.inches + sh.width.inches / 2
-        cy = sh.top.inches + sh.height.inches / 2
-        if cy < left.h * 0.42:
-            dx, dy = (0.0, -(sh.top.inches + sh.height.inches + 0.85))
-        elif cx < left.w * 0.50:
-            dx, dy = -(sh.left.inches + sh.width.inches + 0.9), 0.0
-        else:
-            dx, dy = (left.w - sh.left.inches + 0.9), 0.0
-        k = _clone_text_offstage(left, right, sh, dx, dy, identify_fn)
+    _, _, out_gx1, _ = _group_obb([_sh_obb(s) for s in l_items])
+    dx_out_base = -(out_gx1 + 0.85)
+    out_plan: list[tuple[Any, float, float]] = []
+    for sh in l_items:
+        cy = sh.top.inches + sh.height.inches / 2.0
+        dy = -0.80 if cy < left.h * 0.45 else 0.80
+        out_plan.append((sh, dx_out_base, dy))
+
+    in_gx0, _, _, _ = _group_obb([_sh_obb(s) for s in r_items])
+    dx_in_base = right.w - in_gx0 + 0.85
+    in_plan: list[tuple[Any, float, float]] = []
+    for sh in r_items:
+        cy = sh.top.inches + sh.height.inches / 2.0
+        dy = -0.80 if cy < right.h * 0.45 else 0.80
+        in_plan.append((sh, dx_in_base, dy))
+
+    out_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in out_plan]
+    in_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in in_plan]
+    extra_dx_out, _ = _ensure_group_clear(right, out_shifted, 0.0, 0.0, axis="x", direction=-1, pad=0.45)
+    extra_dx_in, _ = _ensure_group_clear(left, in_shifted, 0.0, 0.0, axis="x", direction=1, pad=0.45)
+
+    for sh, dx, dy in out_plan:
+        k = _clone_text_offstage(left, right, sh, dx + extra_dx_out, dy, identify_fn)
         if k:
             moved_keys.append(k)
-
-    for i_s, sh in enumerate(b):
-        cx = sh.left.inches + sh.width.inches / 2
-        cy = sh.top.inches + sh.height.inches / 2
-        if i_s == 0:
-            dx, dy = 0.0, -(sh.top.inches + sh.height.inches + 0.80)
-        elif cy >= right.h * 0.58:
-            dx, dy = 0.0, (right.h - sh.top.inches + 0.85)
-        elif cx < right.w * 0.50:
-            dx, dy = -(sh.left.inches + sh.width.inches + 0.95), 0.0
-        else:
-            dx, dy = (right.w - sh.left.inches + 0.95), 0.0
-        k = _clone_text_offstage(right, left, sh, dx, dy, identify_fn)
+    for sh, dx, dy in in_plan:
+        k = _clone_text_offstage(right, left, sh, dx + extra_dx_in, dy, identify_fn)
         if k:
             moved_keys.append(k)
 
@@ -844,28 +1056,134 @@ def exec_bento_converge(left, right, a, b, identify_fn, *, action="bento_magneti
     }
 
 
-def exec_closing_curtain_settle(left, right, a, b, identify_fn, *, prev_durations=None) -> dict[str, Any] | None:
-    """Part preceding slide outward while closing thesis settles gently up into center (calm, restrained)."""
-    if not a or not b or left.photo_shapes or right.photo_shapes:
+def exec_text_parallax_glide(left, right, a, b, identify_fn, *, prev_durations=None) -> dict[str, Any] | None:
+    """Pure-text layered depth parallax (OUT=LEFT, IN=RIGHT) with guaranteed zero vertical overlap between speed tiers."""
+    l_items = _visible_movable_non_table(a, left)
+    r_items = _visible_movable_non_table(b, right)
+    if not l_items or not r_items or left.photo_shapes or right.photo_shapes:
         return None
-    head = b[0]
+    if len(l_items) < 2 and len(r_items) < 2:
+        return None
+
+    head = r_items[0]
     head_key = identify_fn(right, head)
     moved_keys: list[str] = []
 
-    for sh in a:
-        cx = sh.left.inches + sh.width.inches / 2
-        if cx < left.w * 0.48:
-            dx, dy = -(sh.left.inches + sh.width.inches + 1.0), 0.0
-        else:
-            dx, dy = (left.w - sh.left.inches + 1.0), 0.0
-        k = _clone_text_offstage(left, right, sh, dx, dy, identify_fn)
+    def _split_non_overlapping_bands(items):
+        if len(items) < 2:
+            return items, []
+        ordered = sorted(items, key=lambda s: (s.top.inches, s.left.inches))
+        best_idx = 1
+        found = False
+        for idx in range(1, len(ordered)):
+            top_bot = max(s.top.inches + s.height.inches for s in ordered[:idx])
+            bot_top = min(s.top.inches for s in ordered[idx:])
+            if bot_top >= top_bot - 0.02:
+                best_idx = idx
+                found = True
+                break
+        if not found:
+            return ordered, []
+        return ordered[:best_idx], ordered[best_idx:]
+
+    l_top, l_bot = _split_non_overlapping_bands(l_items)
+    r_top, r_bot = _split_non_overlapping_bands(r_items)
+    if not l_bot and not r_bot:
+        return None
+
+    _, _, out_gx1, _ = _group_obb([_sh_obb(s) for s in l_items])
+    base_out = -(out_gx1 + 0.85)
+    fast_out = base_out * 1.48 if l_bot else base_out
+    out_plan = [(s, fast_out, 0.0) for s in l_top] + [(s, base_out, 0.0) for s in l_bot]
+
+    in_gx0, _, _, _ = _group_obb([_sh_obb(s) for s in r_items])
+    base_in = right.w - in_gx0 + 0.85
+    fast_in = base_in * 1.48 if r_bot else base_in
+    in_plan = [(s, fast_in, 0.0) for s in r_top] + [(s, base_in, 0.0) for s in r_bot]
+
+    out_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in out_plan]
+    in_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in in_plan]
+    extra_dx_out, _ = _ensure_group_clear(right, out_shifted, 0.0, 0.0, axis="x", direction=-1, pad=0.45)
+    extra_dx_in, _ = _ensure_group_clear(left, in_shifted, 0.0, 0.0, axis="x", direction=1, pad=0.45)
+
+    for sh, dx, dy in out_plan:
+        k = _clone_text_offstage(left, right, sh, dx + extra_dx_out, dy, identify_fn)
+        if k:
+            moved_keys.append(k)
+    for sh, dx, dy in in_plan:
+        k = _clone_text_offstage(right, left, sh, dx + extra_dx_in, dy, identify_fn)
         if k:
             moved_keys.append(k)
 
-    # Closing title rises gently from lower-center with subtle 0.84x scale (zero full-canvas sweep!)
-    for sh in b:
-        dy = max(2.1, right.h - sh.top.inches - 0.1)
-        k = _clone_text_offstage(right, left, sh, 0.0, dy, identify_fn, scale=0.84)
+    if head_key not in moved_keys:
+        return None
+    ms = compute_motif_duration_ms(
+        "multi_layer_parallax",
+        travel_ratio=0.70,
+        reading_weight=right.spec.reading_weight,
+        actor_count=len(moved_keys),
+        prev_durations=prev_durations,
+    )
+    return {
+        "action": "multi_layer_parallax",
+        "family_tag": "parallax",
+        "key": head_key,
+        "ms": ms,
+        "all_keys": [head_key, *(k for k in moved_keys if k != head_key)],
+        "timing_basis": f"text_parallax_glide:{ms}ms",
+    }
+
+
+def exec_closing_curtain_settle(left, right, a, b, identify_fn, *, prev_durations=None) -> dict[str, Any] | None:
+    """Part preceding slide cleanly into TOP while closing thesis settles from BOTTOM scaled around group center."""
+    l_items = _visible_movable_non_table(a, left)
+    r_items = _visible_movable_non_table(b, right)
+    if not l_items or not r_items or left.photo_shapes or right.photo_shapes:
+        return None
+    head = r_items[0]
+    head_key = identify_fn(right, head)
+    moved_keys: list[str] = []
+
+    _, _, _, out_gy1 = _group_obb([_sh_obb(s) for s in l_items])
+    dy_out_base = -(out_gy1 + 0.85)
+    aspect_l = left.w / max(1.0, left.h)
+    part_dx = max(left.w * 0.90, abs(dy_out_base) * aspect_l * 1.18)
+    out_plan: list[tuple[Any, float, float]] = []
+    for sh in l_items:
+        cx = sh.left.inches + sh.width.inches / 2.0
+        dx = -part_dx if cx < left.w * 0.48 else part_dx
+        out_plan.append((sh, dx, dy_out_base))
+
+    # Scale incoming closing group around its shared group center (preserves spacing, zero overlap, zero straddle!)
+    gx0, gy0, gx1, gy1 = _group_obb([_sh_obb(s) for s in r_items])
+    gcx, gcy = (gx0 + gx1) / 2.0, (gy0 + gy1) / 2.0
+    scale = 0.80
+    scaled_top = gcy + (gy0 - gcy) * scale
+    dy_in_base = right.h - scaled_top + 0.90
+
+    def _scaled_obb(sh, dy_add: float):
+        cx0 = sh.left.inches + sh.width.inches / 2.0
+        cy0 = sh.top.inches + sh.height.inches / 2.0
+        nw = sh.width.inches * scale
+        nh = sh.height.inches * scale
+        ncx = gcx + (cx0 - gcx) * scale
+        ncy = gcy + (cy0 - gcy) * scale + dy_add
+        return (ncx - nw / 2.0, ncy - nh / 2.0, ncx + nw / 2.0, ncy + nh / 2.0)
+
+    out_shifted = [_sh_obb(s, dx, dy) for s, dx, dy in out_plan]
+    in_shifted = [_scaled_obb(s, dy_in_base) for s in r_items]
+    _, extra_dy_out = _ensure_group_clear(right, out_shifted, 0.0, 0.0, axis="y", direction=-1, pad=0.45)
+    _, extra_dy_in = _ensure_group_clear(left, in_shifted, 0.0, 0.0, axis="y", direction=1, pad=0.45)
+
+    for sh, dx, dy in out_plan:
+        k = _clone_text_offstage(left, right, sh, dx, dy + extra_dy_out, identify_fn)
+        if k:
+            moved_keys.append(k)
+    for sh in r_items:
+        k = _clone_text_offstage(
+            right, left, sh, 0.0, dy_in_base + extra_dy_in, identify_fn,
+            scale=scale, scale_origin=(gcx, gcy),
+        )
         if k:
             moved_keys.append(k)
 
@@ -873,8 +1191,8 @@ def exec_closing_curtain_settle(left, right, a, b, identify_fn, *, prev_duration
         return None
     ms = compute_motif_duration_ms(
         "stack_collapse",
-        travel_ratio=0.36,
-        scale_ratio=1.19,
+        travel_ratio=0.38,
+        scale_ratio=1.16,
         reading_weight=right.spec.reading_weight,
         actor_count=len(moved_keys),
         prev_durations=prev_durations,
@@ -899,28 +1217,35 @@ def exec_photo_bilateral_swap(left, right, a, b, identify_fn, *, prev_durations=
     if lp.name in {s.name for s in right.slide.shapes} or rp.name in {s.name for s in left.slide.shapes}:
         return None
 
-    l_pic_left = (lp.left.inches + lp.width.inches / 2) < left.w * 0.50
-    r_pic_left = (rp.left.inches + rp.width.inches / 2) < right.w * 0.50
+    l_pic_left = (lp.left.inches + lp.width.inches / 2.0) < left.w * 0.50
+    r_pic_left = (rp.left.inches + rp.width.inches / 2.0) < right.w * 0.50
     if l_pic_left == r_pic_left:
         return None
 
-    # Each photo leaves/enters from its OWN near edge (opposite directions, half the travel!)
-    lp_dx = -(lp.left.inches + lp.width.inches + 0.65) if l_pic_left else (left.w - lp.left.inches + 0.65)
-    rp_dx = -(rp.left.inches + rp.width.inches + 0.65) if r_pic_left else (right.w - rp.left.inches + 0.65)
-    lp_box = (lp.left.inches + lp_dx, lp.top.inches, lp.width.inches, lp.height.inches)
-    rp_box = (rp.left.inches + rp_dx, rp.top.inches, rp.width.inches, rp.height.inches)
+    lp_dx = -(lp.left.inches + lp.width.inches + 0.85) if l_pic_left else (left.w - lp.left.inches + 0.85)
+    rp_dx = -(rp.left.inches + rp.width.inches + 0.85) if r_pic_left else (right.w - rp.left.inches + 0.85)
+    lp_box = _ensure_box_clear(right, (lp.left.inches + lp_dx, lp.top.inches, lp.width.inches, lp.height.inches), axis="x", direction=(-1 if l_pic_left else 1))
+    rp_box = _ensure_box_clear(left, (rp.left.inches + rp_dx, rp.top.inches, rp.width.inches, rp.height.inches), axis="x", direction=(-1 if r_pic_left else 1))
     _clone_pic_offstage(left, right, lp, lp_box)
     _clone_pic_offstage(right, left, rp, rp_box)
 
     moved_keys = [rp.name, lp.name]
-    for sh in a:
-        if getattr(sh, "has_text_frame", False) and sh.name not in {s.name for s in right.slide.shapes}:
-            k = _clone_text_offstage(left, right, sh, -lp_dx * 0.45, -(sh.top.inches + sh.height.inches + 0.6), identify_fn)
+    l_txt = [s for s in _visible_movable_non_table(a, left) if s.name not in {sh.name for sh in right.slide.shapes}]
+    r_txt = [s for s in _visible_movable_non_table(b, right) if s.name not in {sh.name for sh in left.slide.shapes}]
+    if l_txt:
+        _, _, _, gy1 = _group_obb([_sh_obb(s) for s in l_txt])
+        dy_out = -(gy1 + 0.85)
+        _, ex = _ensure_group_clear(right, [_sh_obb(s, 0.0, dy_out) for s in l_txt], 0.0, 0.0, axis="y", direction=-1, pad=0.45)
+        for sh in l_txt:
+            k = _clone_text_offstage(left, right, sh, 0.0, dy_out + ex, identify_fn)
             if k:
                 moved_keys.append(k)
-    for sh in b:
-        if getattr(sh, "has_text_frame", False) and sh.name not in {s.name for s in left.slide.shapes}:
-            k = _clone_text_offstage(right, left, sh, -rp_dx * 0.45, right.h - sh.top.inches + 0.6, identify_fn)
+    if r_txt:
+        _, gy0, _, _ = _group_obb([_sh_obb(s) for s in r_txt])
+        dy_in = right.h - gy0 + 0.85
+        _, ex = _ensure_group_clear(left, [_sh_obb(s, 0.0, dy_in) for s in r_txt], 0.0, 0.0, axis="y", direction=1, pad=0.45)
+        for sh in r_txt:
+            k = _clone_text_offstage(right, left, sh, 0.0, dy_in + ex, identify_fn)
             if k:
                 moved_keys.append(k)
 
@@ -942,11 +1267,7 @@ def exec_photo_bilateral_swap(left, right, a, b, identify_fn, *, prev_durations=
 
 
 def exec_photo_parallax_handoff(left, right, a, b, identify_fn, *, direction: int = -1, prev_durations=None) -> dict[str, Any] | None:
-    """Multi-layer depth parallax for distinct-photo or one-side photo<->text/table boundaries.
-
-    Background photos travel slower with subtle depth scale (0.84x / zoom 1.14->1.0),
-    while foreground typography glides faster across clean non-crossing corridors.
-    """
+    """Multi-layer depth parallax for distinct-photo or one-side photo<->text/table boundaries."""
     l_pics, r_pics = left.photo_shapes, right.photo_shapes
     if len(l_pics) > 1 or len(r_pics) > 1 or (not l_pics and not r_pics):
         return None
@@ -963,36 +1284,50 @@ def exec_photo_parallax_handoff(left, right, a, b, identify_fn, *, direction: in
     moved_keys: list[str] = []
     lead = ""
     sign = -1.0 if direction < 0 else 1.0
+    dx_p_out_mag = 0.0
+    dx_p_in_mag = 0.0
 
     # Background photo layer: slower shorter drift + subtle depth scale
     if l_pics:
         lp = l_pics[0]
         sw_f, sh_f = lp.width.inches * 0.82, lp.height.inches * 0.82
-        dx_p = sign * (lp.width.inches + lp.left.inches + 0.55) if sign < 0 else (left.w - lp.left.inches + 0.55)
+        dx_p = -(lp.left.inches + lp.width.inches + 0.80) if sign < 0 else (left.w - lp.left.inches + 0.80)
         dy_p = (lp.height.inches - sh_f) / 2.0
-        _clone_pic_offstage(left, right, lp, (lp.left.inches + dx_p, lp.top.inches + dy_p, sw_f, sh_f), zoom=1.10)
+        lp_box = _ensure_box_clear(right, (lp.left.inches + dx_p, lp.top.inches + dy_p, sw_f, sh_f), axis="x", direction=(-1 if sign < 0 else 1))
+        dx_p_out_mag = abs(lp_box[0] - lp.left.inches)
+        _clone_pic_offstage(left, right, lp, lp_box, zoom=1.10)
         moved_keys.append(lp.name)
         lead = lp.name
     if r_pics:
         rp = r_pics[0]
         sw_f, sh_f = rp.width.inches * 0.86, rp.height.inches * 0.86
-        dx_p = -sign * (right.w - rp.left.inches + 0.55) if sign < 0 else -(rp.left.inches + rp.width.inches + 0.55)
+        dx_p = (right.w - rp.left.inches + 0.80) if sign < 0 else -(rp.left.inches + rp.width.inches + 0.80)
         dy_p = (rp.height.inches - sh_f) / 2.0
-        _clone_pic_offstage(right, left, rp, (rp.left.inches + dx_p, rp.top.inches + dy_p, sw_f, sh_f), zoom=1.14)
+        rp_box = _ensure_box_clear(left, (rp.left.inches + dx_p, rp.top.inches + dy_p, sw_f, sh_f), axis="x", direction=(1 if sign < 0 else -1))
+        dx_p_in_mag = abs(rp_box[0] - rp.left.inches)
+        _clone_pic_offstage(right, left, rp, rp_box, zoom=1.14)
         moved_keys.insert(0, rp.name)
         lead = rp.name
 
-    # Foreground text layer: faster longer drift (speed ratio >= 1.45x relative to background photo!)
-    for sh in a:
-        if getattr(sh, "has_text_frame", False) and not getattr(sh, "has_table", False):
-            dx_t = sign * left.w * 1.32
-            k = _clone_text_offstage(left, right, sh, dx_t, 0.0, identify_fn)
+    # Foreground text layer: faster uniform group drift (speed ratio >= 1.48x relative to background photo!)
+    l_txt = [s for s in _visible_movable_non_table(a, left) if s.name not in {sh.name for sh in right.slide.shapes}]
+    r_txt = [s for s in _visible_movable_non_table(b, right) if s.name not in {sh.name for sh in left.slide.shapes}]
+    if l_txt:
+        gx0, _, gx1, _ = _group_obb([_sh_obb(s) for s in l_txt])
+        base = (gx1 + 0.85) if sign < 0 else (left.w - gx0 + 0.85)
+        dx_t = sign * max(base, dx_p_out_mag * 1.48, left.w * 1.32)
+        ex, _ = _ensure_group_clear(right, [_sh_obb(s, dx_t, 0.0) for s in l_txt], 0.0, 0.0, axis="x", direction=(-1 if sign < 0 else 1), pad=0.45)
+        for sh in l_txt:
+            k = _clone_text_offstage(left, right, sh, dx_t + ex, 0.0, identify_fn)
             if k:
                 moved_keys.append(k)
-    for sh in b:
-        if getattr(sh, "has_text_frame", False) and not getattr(sh, "has_table", False):
-            dx_t = -sign * right.w * 1.32
-            k = _clone_text_offstage(right, left, sh, dx_t, 0.0, identify_fn)
+    if r_txt:
+        gx0, _, gx1, _ = _group_obb([_sh_obb(s) for s in r_txt])
+        base = (right.w - gx0 + 0.85) if sign < 0 else (gx1 + 0.85)
+        dx_t = -sign * max(base, dx_p_in_mag * 1.48, right.w * 1.32)
+        ex, _ = _ensure_group_clear(left, [_sh_obb(s, dx_t, 0.0) for s in r_txt], 0.0, 0.0, axis="x", direction=(1 if sign < 0 else -1), pad=0.45)
+        for sh in r_txt:
+            k = _clone_text_offstage(right, left, sh, dx_t + ex, 0.0, identify_fn)
             if k:
                 moved_keys.append(k)
 
@@ -1031,36 +1366,44 @@ def exec_photo_aperture_reveal(left, right, a, b, identify_fn, *, geometry: str 
         return None
 
     action = "portal_zoom" if geometry == "ellipse" else "shape_mask_expansion"
-    # Stage incoming photo just outside its destination edge as a compact aperture (no Slide A overlap!)
     side = min(rp.width.inches, rp.height.inches) * 0.56
-    r_on_left = (rp.left.inches + rp.width.inches / 2) < right.w * 0.50
-    ap_x = -side - 0.55 if r_on_left else right.w + 0.55
-    ap_y = max(0.4, min(right.h - side - 0.4, rp.top.inches + (rp.height.inches - side) / 2))
+    r_on_left = (rp.left.inches + rp.width.inches / 2.0) < right.w * 0.50
+    ap_x = -side - 0.85 if r_on_left else right.w + 0.85
+    ap_y = max(0.4, min(right.h - side - 0.4, rp.top.inches + (rp.height.inches - side) / 2.0))
+    ap_box = _ensure_box_clear(left, (ap_x, ap_y, side, side), axis="x", direction=(-1 if r_on_left else 1))
     _clone_pic_offstage(
         right, left, rp,
-        (ap_x, ap_y, side, side),
+        ap_box,
         zoom=1.28,
         geometry=geometry,
     )
     moved_keys = [rp.name]
 
-    # Outgoing photo retracts cleanly upward-opposite so lanes stay calm & uncluttered
     if left.photo_shapes:
         lp = left.photo_shapes[0]
-        l_on_left = (lp.left.inches + lp.width.inches / 2) < left.w * 0.50
-        out_x = -(lp.width.inches + 0.8) if l_on_left else (left.w + 0.8)
-        out_y = max(-lp.height.inches, lp.top.inches - 0.8)
-        _clone_pic_offstage(left, right, lp, (out_x, out_y, lp.width.inches * 0.84, lp.height.inches * 0.84), zoom=1.10)
+        l_on_left = (lp.left.inches + lp.width.inches / 2.0) < left.w * 0.50
+        out_x = -(lp.width.inches * 0.84 + 0.85) if l_on_left else (left.w + 0.85)
+        out_y = -(lp.height.inches * 0.84 + 0.85)
+        out_box = _ensure_box_clear(right, (out_x, out_y, lp.width.inches * 0.84, lp.height.inches * 0.84), axis="y", direction=-1)
+        _clone_pic_offstage(left, right, lp, out_box, zoom=1.10)
         moved_keys.append(lp.name)
 
-    for sh in a:
-        if getattr(sh, "has_text_frame", False) and not getattr(sh, "has_table", False):
-            k = _clone_text_offstage(left, right, sh, 0.0, -(sh.top.inches + sh.height.inches + 0.65), identify_fn)
+    l_txt = [s for s in _visible_movable_non_table(a, left) if s.name not in {sh.name for sh in right.slide.shapes}]
+    r_txt = [s for s in _visible_movable_non_table(b, right) if s.name not in {sh.name for sh in left.slide.shapes}]
+    if l_txt:
+        _, _, _, gy1 = _group_obb([_sh_obb(s) for s in l_txt])
+        dy_out = -(gy1 + 0.85)
+        _, ex = _ensure_group_clear(right, [_sh_obb(s, 0.0, dy_out) for s in l_txt], 0.0, 0.0, axis="y", direction=-1, pad=0.45)
+        for sh in l_txt:
+            k = _clone_text_offstage(left, right, sh, 0.0, dy_out + ex, identify_fn)
             if k:
                 moved_keys.append(k)
-    for sh in b:
-        if getattr(sh, "has_text_frame", False) and not getattr(sh, "has_table", False):
-            k = _clone_text_offstage(right, left, sh, 0.0, right.h - sh.top.inches + 0.65, identify_fn)
+    if r_txt:
+        _, gy0, _, _ = _group_obb([_sh_obb(s) for s in r_txt])
+        dy_in = right.h - gy0 + 0.85
+        _, ex = _ensure_group_clear(left, [_sh_obb(s, 0.0, dy_in) for s in r_txt], 0.0, 0.0, axis="y", direction=1, pad=0.45)
+        for sh in r_txt:
+            k = _clone_text_offstage(right, left, sh, 0.0, dy_in + ex, identify_fn)
             if k:
                 moved_keys.append(k)
 
@@ -1091,7 +1434,6 @@ def exec_chart_to_metric_relay(left, right, a, b, match, identify_fn, *, prev_du
     r_sh = right.metric_shapes.get(match.right_index)
     if r_sh is None:
         return None
-    # Match strictly by value + unit against chart bars
     tok_norm = match.token.replace(" ", "").lower()
     hit = next(
         (item for item in left.chart_bars if item[1] is not None and item[3].replace(" ", "").lower() == tok_norm),
@@ -1113,14 +1455,22 @@ def exec_chart_to_metric_relay(left, right, a, b, match, identify_fn, *, prev_du
     right.boxes[key] = (r_sh.left.inches, r_sh.top.inches, r_sh.width.inches, r_sh.height.inches)
     ensure_source_binding(val_sh)
     moved_keys = [key]
-    for sh in a:
-        if int(sh.shape_id) != int(val_sh.shape_id):
-            k = _clone_text_offstage(left, right, sh, -left.w * 0.9, 0.0, identify_fn)
+    out_other = [s for s in _visible_movable_non_table(a, left) if int(s.shape_id) != int(val_sh.shape_id)]
+    in_other = [s for s in _visible_movable_non_table(b, right) if int(s.shape_id) != int(r_sh.shape_id)]
+    if out_other:
+        _, _, gx1, _ = _group_obb([_sh_obb(s) for s in out_other])
+        dx_out = -(gx1 + 0.85)
+        ex, _ = _ensure_group_clear(right, [_sh_obb(s, dx_out, 0.0) for s in out_other], 0.0, 0.0, axis="x", direction=-1, pad=0.45)
+        for sh in out_other:
+            k = _clone_text_offstage(left, right, sh, dx_out + ex, 0.0, identify_fn)
             if k:
                 moved_keys.append(k)
-    for sh in b:
-        if int(sh.shape_id) != int(r_sh.shape_id):
-            k = _clone_text_offstage(right, left, sh, 0.0, right.h - sh.top.inches + 0.65, identify_fn)
+    if in_other:
+        _, gy0, _, _ = _group_obb([_sh_obb(s) for s in in_other])
+        dy_in = right.h - gy0 + 0.85
+        _, ex = _ensure_group_clear(left, [_sh_obb(s, 0.0, dy_in) for s in in_other], 0.0, 0.0, axis="y", direction=1, pad=0.45)
+        for sh in in_other:
+            k = _clone_text_offstage(right, left, sh, 0.0, dy_in + ex, identify_fn)
             if k:
                 moved_keys.append(k)
     ms = compute_motif_duration_ms(

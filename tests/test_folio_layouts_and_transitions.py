@@ -429,9 +429,16 @@ def test_embedded_hero_no_duplicate_badge_or_next_heading(tmp_path):
     dst = tmp_path / "figures.pptx"
     deck.save(dst)
     prs = Presentation(dst)
-    for i, forbidden in [(0, {"28 ms"}), (3, {"42 ms", "Recheck"})]:
-        visible = {s.text for s in prs.slides[i].shapes if s.has_text_frame
-                   and s.left + s.width > 0 and s.top + s.height > 0
-                   and s.left < prs.slide_width and s.top < prs.slide_height}
-        assert not visible.intersection(forbidden)
+    for i, token, forbidden in [(0, "28 ms", set()), (3, "42 ms", {"Recheck"})]:
+        visible_texts = [
+            s.text for s in prs.slides[i].shapes if s.has_text_frame
+            and s.left + s.width > 0 and s.top + s.height > 0
+            and s.left < prs.slide_width and s.top < prs.slide_height
+        ]
+        # MOTIF splits single-line edge quantities inline (no duplicate corner badge!),
+        # so the token must appear at most once across all visible shapes on the slide.
+        assert sum(t.count(token) for t in visible_texts) == 1
+        assert not set(visible_texts).intersection(forbidden)
+    assert any("The delay is" in s.text for s in prs.slides[0].shapes if s.has_text_frame)
     assert audit_structure(dst)["transition_mix"]["morph_count"] == 5
+    assert audit_structure(dst)["warnings"] == 0

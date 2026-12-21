@@ -47,6 +47,12 @@ _FAMILY_MAP = {
     "layer_separation": "choreography",
     "multi_actor_reflow": "choreography",
     "bento_magnetic_merge": "choreography",
+    "stack_peel": "choreography",
+    "stack_collapse": "closing_settle",
+    "split_gate": "bilateral_split",
+    "hero_to_feature": "bilateral_split",
+    "chart_to_metric": "data_chart",
+    "number_to_chart": "data_chart",
 }
 
 
