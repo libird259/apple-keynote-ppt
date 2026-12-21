@@ -143,7 +143,7 @@ def _classify_observed_motion(
     elif has_explicit_camera:
         cls = "crop_or_scale_camera"
     elif len(vectors) >= 2 and (
-        (has_pic_vec and has_txt_vec and (speed_spread >= 1.28 or scale_spread >= 0.08))
+        (has_pic_vec and has_txt_vec and coherence >= 0.72 and (speed_spread >= 1.28 or scale_spread >= 0.08))
         or (speed_spread >= 1.38 and coherence >= 0.72 and med_mag >= 0.35)
     ):
         cls = "layered_parallax"

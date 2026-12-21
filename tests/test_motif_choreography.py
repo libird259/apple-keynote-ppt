@@ -31,7 +31,7 @@ def test_catalog_frozen_36_and_matrix_complete():
     catalog = list_transitions()
     assert len(catalog) == 36
     assert set(CAPABILITY_MATRIX_36.keys()) == set(catalog)
-    assert scripts.__version__ == "3.4.1"
+    assert scripts.__version__ == "3.5.0"
     for tid, meta in CAPABILITY_MATRIX_36.items():
         assert meta["auto_tier"] in ("auto_primary", "auto_conditional", "explicit_only"), tid
         assert meta["native_editable"] is True
@@ -107,6 +107,11 @@ def test_pure_text_12_slide_inline_relay_sync_diversity_and_zero_warnings(tmp_pa
     assert st["warnings"] == 0
     assert st["transition_mix"]["morph_count"] == len(pages) - 1
     assert ct["advisories"] == []
+    for beat in deck.direction_plan.storyboard:
+        if beat.candidates_considered:
+            selected = [r["transition_id"] for r in beat.candidates_considered if r["selected"]]
+            assert selected == [beat.recommended_transition]
+
 
     obs_classes = [t["observed_motion_class"] for t in ct["transitions"]]
     assert obs_classes.count("whole_slide_sweep") <= 3
@@ -133,6 +138,11 @@ def test_pure_text_12_slide_inline_relay_sync_diversity_and_zero_warnings(tmp_pa
     assert qa1["autofix_rounds"] == 1
     fixed = Presentation(qa1["audited_pptx"])
     assert any(sh.text.strip() == "16 min" for sh in fixed.slides[2].shapes if sh.has_text_frame)
+
+    # Both neighbours also carry a copy used during entry/exit.
+    key = next(s.name for s in fixed.slides[2].shapes if s.has_text_frame and s.text.strip() == "16 min")
+    copies = [(i, s.text.strip()) for i, page in enumerate(fixed.slides) for s in page.shapes if s.name == key]
+    assert copies == [(i, "16 min") for i in range(1, 5)]
 
     # Second pass strictly idempotent
     qa2 = run_qa(qa1["audited_pptx"], out_dir=tmp_path / "qa2", auto_fix=True)
@@ -183,6 +193,9 @@ def test_distinct_photo_12_slide_deck_avoids_sweep_runs_and_plateaus(tmp_path):
     codes = {a["code"] for a in ct["advisories"]}
     assert "WHOLE_SLIDE_SWEEP_RUN" not in codes
     assert "PACING_PLATEAU_VISIBLE" not in codes
+    findings = {item["code"] for item in st["findings"]}
+    assert "MORPH_TRAJECTORY_CROSSING" not in findings
+    assert "MORPH_IMAGE_ASSET_SWAP" not in findings
     assert "MORPH_IMAGE_ASSET_SWAP" not in codes
     assert "TEXT_ONLY_MORPH_OVER_IMAGE_CHANGE" not in codes
 
@@ -281,3 +294,48 @@ def test_negative_controls_units_roles_reduced_motion_static_and_determinism(tmp
     sig2 = [(b.recommended_transition, b.duration_ms) for b in r2.direction_plan.storyboard]
     assert sig1 == sig2
     assert json.dumps(sig1) == json.dumps(sig2)
+
+
+def test_preview_promotion_preserves_existing_child_and_conflict(tmp_path):
+    """Test the order where the offstage copy is created before the preview."""
+    from pptx.util import Inches
+
+    from scripts.morph_engine import inspect_transition
+    from scripts.replica_sync import (
+        bind_offstage_replica,
+        bind_preview_replica,
+        inspect_replicas,
+        read_binding,
+        sync_replicas,
+    )
+
+    deck = DeckBuilder.from_brief(PresentationBrief(
+        "Schedule", slides_input=[SlideInput(n, summary="Window " + n) for n in ("Alpha", "Beta", "Gamma")],
+        allow_bridge_slides=False, target_slides=3,
+    ), cache_dir=tmp_path / "sync")
+    f = tmp_path / "link.pptx"
+    deck.save(f)
+    prs = Presentation(f)
+    assert all(inspect_transition(prs.slides[i]).is_morph for i in (1, 2))
+    children = []
+    for i, page in enumerate(prs.slides):
+        for sh in list(page.shapes):
+            sh._element.getparent().remove(sh._element)
+        box = page.shapes.add_textbox(Inches(-5 if i == 0 else 2), Inches(2), Inches(3), Inches(.8))
+        box.name = "!!metric_link"
+        box.text = "20 ms"
+        children.append(box)
+    off, preview, source = children
+    bind_offstage_replica(preview, off, dx_emu=int(off.left-preview.left), dy_emu=0)
+    bind_preview_replica(source, preview, anchor_side="left", anchor_edge_emu=int(preview.left),
+                         max_w_emu=int(preview.width), base_pt=24)
+    assert read_binding(off)["sourceUid"] == read_binding(preview)["uid"]
+    source.text = "30 ms"
+    sync_replicas(prs)
+    assert preview.text == off.text == "30 ms"
+    assert not sync_replicas(prs)
+    off.text = "Local correction"
+    source.text = "40 ms"
+    sync_replicas(prs)
+    assert off.text == "Local correction"
+    assert inspect_replicas(prs)["conflict_count"] >= 1

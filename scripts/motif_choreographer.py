@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .layout_candidates import parse_ordered_steps
 from .motif_adapters import (
     CAPABILITY_MATRIX_36,
     compute_motif_duration_ms,
@@ -94,6 +95,14 @@ def _score_candidate(
         score -= 0.14
     else:
         score += 0.18
+
+    # Break short repeating sequences even when adjacent IDs all differ.
+    for period in (2, 3, 4):
+        if len(buckets) >= period * 2 - 1:
+            window = buckets[-(period * 2 - 1):] + [cand_bucket]
+            if window[:period] == window[period:]:
+                score -= .72
+                break
 
     if len(prev_durations) >= 3:
         recent = prev_durations[-3:]
@@ -224,13 +233,13 @@ def _text_candidates(left, right, a, b, *, is_closing: bool, is_grid_target: boo
         cands.append(("continuous_vertical_scroll", "deepen_scroll_y", 0.56, True))
         return cands
 
-    if rp in ("parallel_columns", "column_trio"):
+    if rp in ("parallel_columns", "column_trio") and not parse_ordered_steps(right.content.points):
         cands.append(("radial_explode", "choreography", 0.94, False))
         cands.append(("stack_peel", "choreography", 0.88, False))
         cands.append(("multi_layer_parallax", "parallax", 0.86, False))
         cands.append(("bento_magnetic_merge", "choreography", 0.82, False))
-    elif rp in ("ordered_steps", "numbered_steps", "step_grid"):
-        cands.append(("stack_peel", "choreography", 0.95, False))
+    elif rp in ("ordered_steps", "numbered_steps", "step_grid", "parallel_columns", "column_trio"):
+        cands.append(("stack_peel", "choreography", 1.22, False))
         cands.append(("multi_layer_parallax", "parallax", 0.87, False))
         cands.append(("radial_explode", "choreography", 0.85, False))
         cands.append(("bento_magnetic_merge", "choreography", 0.82, False))

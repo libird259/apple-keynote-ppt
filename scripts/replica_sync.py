@@ -271,7 +271,10 @@ def _moved(shape, meta, prefix):
 
 def bind_offstage_replica(src_shape, rep_shape, *, dx_emu: int, dy_emu: int) -> str:
     """Bind an offstage Morph replica to its canonical source with exact EMU displacement."""
-    src_uid = ensure_source_binding(src_shape)
+    # A visible inline label can be both a preview and the parent of a
+    # neighbouring offstage copy. Preserve its upstream link and local style.
+    parent = read_binding(src_shape) or {}
+    src_uid = parent["uid"] if parent.get("role") == "preview" else ensure_source_binding(src_shape)
     src_hash = _shape_content_hash(src_shape)
     rep_hash = _shape_content_hash(rep_shape)
     rep_uid = _new_uid("off")
@@ -305,7 +308,10 @@ def bind_preview_replica(
     """Bind an on-slide preview label (e.g. upcoming heading or data chip) to its source."""
     src_uid = ensure_source_binding(src_shape)
     src_hash = _shape_content_hash(src_shape, include_geometry=False, text_only=True)
-    rep_uid = _new_uid("prv")
+    # A later edge can promote an existing source into a preview.
+    # Keep its identity so existing offstage children remain linked.
+    existing = read_binding(preview_shape) or {}
+    rep_uid = existing["uid"] if existing.get("role") in ("source", "preview") else _new_uid("prv")
     arrow_uid = None
     if arrow_shape is not None:
         arrow_uid = _new_uid("arw")
@@ -1064,6 +1070,14 @@ def _evaluate_bound_deck(prs: Presentation) -> dict[str, Any]:
         if src_uid in bad_source_uids:
             continue
         srcs = sources_by_uid.get(src_uid, [])
+        if not srcs and role == "offstage":
+            previews = [e for e in by_uid.get(src_uid, []) if e[2].get("role") == "preview"]
+            if len(previews) == 1:
+                # A hand edit to a preview is a conflict, never a new source.
+                _, preview, meta = previews[0]
+                if _shape_preview_text_hash(preview) != meta.get("repHash"):
+                    continue
+                srcs = previews
         if not srcs:
             # Allow offstage replicas of a chart_bar (sourceUid points to the chart_bar's uid)
             srcs = [entry for entry in by_uid.get(src_uid, []) if entry[2].get("role") in ("source", "chart_bar")]
@@ -1430,11 +1444,11 @@ def sync_replicas(prs: Presentation) -> list[dict[str, Any]]:
         # A bar can itself be a source. Re-evaluate its children after sizing
         # so they go through the same conflict and adjacency checks as text.
         actions = _evaluate_bound_deck(prs)["sync_actions"]
-        bars = [a for a in actions if a["action"] == "sync_chart_bar"]
-        if bars:
-            yield from bars
+        parents = [a for a in actions if a["action"] in ("sync_chart_bar", "sync_preview")]
+        if parents:
+            yield from parents
             actions = _evaluate_bound_deck(prs)["sync_actions"]
-        yield from (a for a in actions if a["action"] != "sync_chart_bar")
+        yield from (a for a in actions if a["action"] == "sync_offstage")
 
     for act in ordered_actions():
         kind = act["action"]

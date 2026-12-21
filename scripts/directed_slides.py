@@ -26,7 +26,7 @@ from .layout_candidates import (
 )
 from .layout_evidence import stamp_layout
 from .morph_engine import mark_cut_intent, set_slide_dwell
-from .motif_adapters import exec_inline_metric_relay, split_inline_quantity_shape
+from .motif_adapters import _ensure_group_clear, _sh_obb, exec_inline_metric_relay, split_inline_quantity_shape
 from .motif_choreographer import select_and_execute_photo_edge, select_and_execute_text_edge
 from .picture_moves import picture_cover, validate_picture
 from .replica_sync import (
@@ -1884,7 +1884,10 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
                     moved_keys.append(sh.name)
         else:
             stage_panel(left, right, a, -left.w, 0)
-            stage_panel(right, left, [b[0]], left.w, 0)
+            # The previous boundary may have left an exiting title on
+            # the right rail. Reserve space for the next title as well.
+            title_dx, _ = _ensure_group_clear(left, [_sh_obb(b[0])], left.w, 0, axis="x", direction=1, pad=.01)
+            stage_panel(right, left, [b[0]], title_dx, 0)
             bands: dict[float, list[Any]] = {}
             for sh in b[1:]:
                 if int(sh.shape_id) == anchor_id or not getattr(sh, "has_text_frame", False):
@@ -2466,6 +2469,22 @@ def _report_motion(stages, plan, *, strategy: str = "focal_anchor", hybrid=False
             stage.spec.subjects.extend(k for k in beat.persisting_actors if k not in stage.spec.subjects)
 
     for left, right, beat in zip(stages, stages[1:], plan.storyboard):
+        # A safe fallback may use the existing layout planner. Keep the
+        # recorded choice consistent with the action that actually ran.
+        if beat.candidates_considered:
+            found = False
+            for row in beat.candidates_considered:
+                if row["transition_id"] == beat.recommended_transition and beat.transition_kind == "morph":
+                    row.update(selected=True, elimination_reason="")
+                    found = True
+                elif row["selected"] or not row["elimination_reason"]:
+                    row.update(selected=False, elimination_reason="layout_fallback")
+            if not found and beat.transition_kind == "morph":
+                beat.candidates_considered.append({
+                    "transition_id": beat.recommended_transition, "motion_family": "layout_fallback",
+                    "estimated_ms": beat.duration_ms, "score": None, "auto_tier": "auto_conditional",
+                    "selected": True, "elimination_reason": "",
+                })
         if beat.reason in ("report_reading", "semantic_quantity_relay", "semantic_entity_relay", "dual_photo_handoff", "text_photo_handoff"):
             beat.exiting_actors = [k for k in left.spec.subjects if k not in beat.persisting_actors]
             beat.entering_actors = [k for k in right.spec.subjects if k not in beat.persisting_actors]
@@ -2531,7 +2550,7 @@ def render_brief(deck, items, plan, *, auto_advance, brief=None, _report_strateg
         from .art_director import _profile
 
         prof = _profile(brief)
-        if prof == "research":
+        if prof == "research" and not deck.reduced_motion:
             _report_motion(stages, plan, strategy=_report_strategy, semantic_matches=semantic_matches)
         elif prof == "hybrid" and not deck.reduced_motion:
             _report_motion(stages, plan, hybrid=True, semantic_matches=semantic_matches)
