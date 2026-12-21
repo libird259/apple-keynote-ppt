@@ -37,7 +37,9 @@ def test_layout_evidence_survives_live_copy_but_detects_edits(tmp_path):
     reopened = DeckBuilder.from_existing(live)
     reopened.prs.slides[0].shapes[0].text = "Edited by hand"
     reopened.new_slide()
-    reopened.save(tmp_path / "edited.pptx")
+    # Default decks now link offstage replicas for continuous pure-text Morph; skip auto-sync
+    # here so this test isolates single-slide layout-evidence drift detection on Slide 1.
+    reopened.save(tmp_path / "edited.pptx", sync_replicas=False)
     qa = run_qa(tmp_path / "edited.pptx", out_dir=tmp_path / "qa")
     assert qa["qa_coverage"]["composition_mode"] == "from_brief"
     evidence = qa["qa_coverage"]["layout_evidence"]
